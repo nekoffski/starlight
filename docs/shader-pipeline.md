@@ -118,23 +118,28 @@ creation reports not-ready until asset update publishes it. Pending or failed
 replacement preserves the previous handle. Successful replacement publishes a
 new handle; existing materials and request bytes must be rebuilt explicitly.
 
-[`Material`](../src/engine/starlight/asset/Material.hh) is a CPU value
-containing a non-owning shader handle and `ShaderParameters`: reusable named
-blocks plus explicit texture/sampler dependencies. Construction rejects an
-invalid handle value, but does not check resource liveness or shader compatibility.
+`MaterialRef` shares a read-only [`Material`](../src/engine/starlight/asset/Material.hh).
+Materials retain shader/texture/sampler references and blocks from `MaterialDescription`;
+creation requires published assets. Use and lifetimes remain engine-thread confined.
 Materials store no reflected shader layout. The backend shader description is
 the authoritative metadata for the created shader. `ShaderDescription::validateParameterNames()` rejects
 empty or duplicate parameter names; renderer creation calls it before the device.
 
 [`MaterialBuilder`](../src/engine/starlight/asset/MaterialBuilder.hh)
-provides fluent construction from a shader handle. It adds
-named blocks and explicit texture/sampler dependencies, then delegates `build()`
-to `Material::create()` to reject invalid handle values. Each build copies an independent material
+provides fluent construction from a shader reference. It adds
+named blocks and texture/sampler bindings, then delegates `build()`
+to `Material::create()` to resolve references. Each build copies an independent material
 value; extending the builder does not change earlier materials. The typed
 `addParameter()` overload uses `ShaderParameterBlock::fromValue()` without
-repacking data. Dependency methods do not write shader indices into blocks.
+repacking data.
 
-Materials expose read-only access to their captured shader handle and parameters;
+`withBaseColorTexture(texture, sampler)` uses the engine's textured shader contract.
+It records a named texture/sampler binding in `MaterialDescription::textureBindings`.
+Build resolves each binding before deriving its 16-byte index block and resource
+dependencies. This collection is the only source of texture/sampler ownership.
+Explicit parameter blocks remain available for custom shader data.
+
+Materials expose read-only access to their shader reference and parameters;
 they do not accept or compose draw inputs.
 
 [`RenderRequestBuilder`](../src/engine/starlight/scene/RenderRequestBuilder.hh)
@@ -142,12 +147,12 @@ collects views, a clear color, and `MaterialDraw` descriptions through fluent
 `addView()`, `setClearColor()`, and `addDraw()` calls. The builder owns the
 primitive handles, draw/view parameter bytes, and dependency declarations it collects;
 changing or destroying the original draw description does not change them.
-Only the material is borrowed. Its owner must keep it alive and at a stable
-address through every `build()` using that draw, including later builds if the
-builder is retained. Material access must not race with modification/destruction.
+Draw descriptions retain a `MaterialRef`; the original caller can release its
+copy after adding the draw. Primitive handles and extra draw/frame dependencies
+remain non-owning and require separate owners through submission acceptance.
 
-`build() const` reads current material values and returns an owned `RenderRequest`
-directly. It combines material and draw blocks; views remain separate. Building
+`build() const` returns `Result<RenderRequest>`, rejecting null or stale materials.
+It combines material and draw blocks; views remain separate. Building
 does not validate shader compatibility or query the renderer. Repeated builds
 read current material values without changing previously built requests.
 
@@ -180,9 +185,9 @@ Scope comes from where blocks are supplied: the demo's `draw` texture-index
 block belongs to its material, `transform` is supplied per draw and `view` per
 render view. Block names do not prescribe scope; overlapping names are errors.
 
-Materials do not own shaders, textures, samplers, or primitives. External owners
-must keep handles usable for subsequent submissions. Backend validation still
-checks live resources and actual bindings. Previously accepted frames retain
+Materials retain assets, not superseded GPU versions. Keep owners through
+submission acceptance and release them before asset shutdown. Geometry needs separate owners.
+Backend validation still checks live resources and actual bindings. Previously accepted frames retain
 the shader, texture, sampler, and primitive retirement guarantee described in
 [Renderer messaging](renderer-messaging.md). Replacing a material value affects subsequent
 preparation; already prepared requests remain unchanged. Using a replacement
@@ -348,8 +353,8 @@ handle remain available for retry. Allocation exceptions propagate to the caller
 accepted creation remains owned by the store.
 The asset system has no private polling thread or per-resource locks.
 
-Renderer handles and CPU materials remain non-owning snapshots. Callers retain
-asset references through request preparation and submission. After asset
+Renderer requests hold non-owning handles. CPU materials and builders retain
+asset references; keep those owners through submission acceptance. After asset
 replacement, callers must explicitly rebuild materials/parameter bytes and
 unsubmitted requests that captured the previous handles; `version()` allows
 callers to detect publication. Renderer requests contain no asset references.
@@ -383,9 +388,9 @@ the allocation injector from other executables. They check replacement retry,
 shader-cache setup failure, and allocation points through texture/sampler/geometry
 creation, verifying that every accepted creation is released at shutdown.
 
-[`Materials.test.cpp`](../src/engine/tests/scene/Materials.test.cpp) covers
-material values, invalid handle values, dependency union and independent owned
-request snapshots. [`Textures.test.cpp`](../src/engine/tests/renderer/Textures.test.cpp)
+[`AssetSystem.test.cpp`](../src/engine/tests/asset/AssetSystem.test.cpp) covers
+shared material retention, request snapshots, readiness errors and replacement
+checks through the real asset/renderer command path. [`Textures.test.cpp`](../src/engine/tests/renderer/Textures.test.cpp)
 checks raw-request block errors and completeness for every item/view.
 [`AssetSystem.test.cpp`](../src/engine/tests/asset/AssetSystem.test.cpp) checks
 material assembly followed by submission validation, error replies without

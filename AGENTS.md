@@ -65,6 +65,9 @@ its compiler profile; bootstrap again afterward.
 
 ## Change discipline
 
+- After each implementation phase, stop for review and summarize where to start,
+  which files to read next, and the key behaviors or tradeoffs to focus on.
+- Do not use raw `new`; use `std::make_shared` or `std::make_unique`.
 - Read affected code and callers first. Reuse existing helpers, keep changes
   focused, and preserve unrelated working-tree edits.
 - Match surrounding C++ conventions: `.hh` headers, `.cpp` sources, namespace
@@ -179,8 +182,9 @@ its compiler profile; bootstrap again afterward.
   GeometryRef retains one immutable uploaded primitive. Preserve upload byte/index
   validation and primitive retirement: drain accepted frames, wait for GPU idle,
   then release buffers and erase the primitive record. See `docs/geometry.md`.
-  Callers retain assets alongside non-owning renderer materials and rebuild
-  captured bindings after a successful asset version change. Release references,
+  CPU materials retain shader/texture/sampler references and are shared through
+  MaterialRef. Request preparation rejects captured handles after successful
+  asset replacement; rebuild bindings and packed indices. Release material and other asset references,
   finish asset shutdown, then stop rendering. Renderer messages remain independent
   of asset wrappers. See `docs/shader-pipeline.md` for the full contract.
 - For the texture milestone, the goal is the existing triangle sampling a

@@ -31,7 +31,7 @@ policy (including no ADRs), see [Maintaining knowledge nodes](README.md#maintain
   and projection matrices supplied per view; the sandbox updates a model matrix
   per item/frame. [simple.slang](../assets/shaders/simple.slang) combines them.
 - **CPU materials:** [Material](../src/engine/starlight/asset/Material.cpp)
-  stores a shader handle and reusable blocks. Frontend
+  retains asset references and shares reusable blocks through `MaterialRef`. Frontend
   [request building](../src/engine/starlight/scene/RenderRequestBuilder.cpp)
   collects owned draw/view descriptions and composes material/draw/view blocks and declared
   dependencies at build time, before queueing.

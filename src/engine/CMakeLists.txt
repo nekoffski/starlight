@@ -3,6 +3,7 @@ add_library(starlight STATIC
     # -- asset
     "starlight/asset/AssetSystem.cpp"
     "starlight/asset/Material.cpp"
+    "starlight/asset/MaterialBuilder.cpp"
     "starlight/asset/Geometry.cpp"
     "starlight/asset/Shader.cpp"
     "starlight/asset/Sampler.cpp"

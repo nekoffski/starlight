@@ -97,7 +97,7 @@ are errors; view values do not override material or draw values. With no views,
 renderer acceptance requires complete material/draw blocks. Raw requests and
 builder-produced requests use the same acceptance validation.
 
-The builder copies view blocks when added and borrows materials until build.
+The builder copies view blocks when added and retains shared materials.
 Later camera edits do not change collected view bytes. Requests retain view and
 draw blocks separately; [`Renderer::recordFrame()`](../src/engine/starlight/renderer/frontend/Renderer.cpp)
 combines the current view's blocks with each item's blocks before the existing
@@ -116,7 +116,7 @@ attachments/testing are not implemented by this camera path.
 rotation order, perspective depth/aspect, rejected inputs, independent snapshots,
 and controller movement/drag/focus behavior, plus orbit targeting, radius and
 elevation limits, and rejected orbit inputs. Renderer
-[builder tests](../src/engine/tests/scene/Materials.test.cpp) check per-view
+[builder tests](../src/engine/tests/asset/AssetSystem.test.cpp) check per-view
 snapshots; renderer acceptance tests check parameter validation, and [recording tests](../src/engine/tests/renderer/Textures.test.cpp)
 check independent view blocks after queueing. The
 [Metal pixel test](../src/engine/tests/renderer/MetalTextures.test.cpp) binds both

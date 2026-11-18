@@ -1,7 +1,8 @@
 #pragma once
 
-#include "starlight/renderer/core/Shader.hh"
-#include "starlight/renderer/core/Texture.hh"
+#include "Sampler.hh"
+#include "Shader.hh"
+#include "Texture.hh"
 
 namespace sl {
 
@@ -10,19 +11,40 @@ struct ShaderParameters {
     ShaderResourceDependencies resources;
 };
 
+// Generates a 16-byte block of texture/sampler indices and padding.
+struct MaterialTextureBinding {
+    Str name;
+    TextureRef texture;
+    SamplerRef sampler;
+};
+
+struct MaterialDescription {
+    ShaderRef shader;
+    std::vector<ShaderParameterBlock> parameters;
+    std::vector<MaterialTextureBinding> textureBindings;
+};
+
+class Material;
+using MaterialRef = std::shared_ptr<const Material>;
+
 class Material {
    public:
-    static Result<Material> create(
-        ShaderHandle shader, ShaderParameters parameters
-    );
+    static Result<MaterialRef> create(MaterialDescription description);
 
-    ShaderHandle shader() const { return m_shader; }
+    const ShaderRef& shader() const { return m_shader; }
     const ShaderParameters& parameters() const { return m_parameters; }
 
-   private:
-    explicit Material(ShaderHandle shader, ShaderParameters parameters);
+    // Published replacements invalidate captured handles and packed indices.
+    Result<void> validateResources() const;
 
-    ShaderHandle m_shader;
+   private:
+    explicit Material(
+        MaterialDescription description, ShaderParameters parameters
+    );
+
+    ShaderRef m_shader;
+    std::vector<MaterialTextureBinding> m_textureBindings;
+    u64 m_shaderVersion;
     ShaderParameters m_parameters;
 };
 

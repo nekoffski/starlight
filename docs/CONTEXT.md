@@ -76,17 +76,16 @@ A named block of bytes supplied for a draw item or render view, matching a compi
 reflected parameter name and size.
 
 **Material**:
-A CPU value combining a shader handle, reusable named blocks, and declared
-resource dependencies. Its blocks have distinct ownership from draw blocks;
-its GPU handles are non-owning.
+A shared read-only CPU object retaining shader/texture/sampler asset references,
+reusable named blocks and captured renderer handles. Rebuild after successful
+asset replacement. `MaterialRef` shares this object without copying its blocks.
 
 **Material draw**:
 A CPU description of primitives and draw-specific parameters/dependencies,
-with a non-owning material reference. The caller keeps the material alive through
-every request build using the description.
+with a strong material reference retained through request preparation.
 
 **Render request builder**:
 Collects owned draw descriptions and view settings. At build time it reads
-borrowed materials, combines parameter blocks and dependencies, and produces an
+retained materials, checks captured resource versions, combines parameter blocks and dependencies, and produces an
 owned render request with no material references. Shader compatibility is checked
 at renderer acceptance.

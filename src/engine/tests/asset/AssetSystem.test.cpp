@@ -15,6 +15,7 @@
 #include <thread>
 #include <type_traits>
 
+#include "starlight/asset/MaterialBuilder.hh"
 #include "starlight/geometry/GeometryDataBuilder.hh"
 #include "starlight/geometry/Vertex.hh"
 #include "starlight/renderer/executor/RenderExecutor.hh"
@@ -405,28 +406,178 @@ TEST(ShaderLayout, RejectsInvalidUniformNamesBeforeDeviceCreation) {
     }
 }
 
-TEST_F(Assets, MaterialAssemblyDefersShaderCompatibilityToSubmission) {
-    const auto shader = proxy.createShader({
-        .byteCode = Bytes{'A'},
-        .uniforms = {{0, sizeof(u32), "surface"}},
-    });
+TEST_F(Assets, SharedMaterialsRetainAssetsThroughRequestPreparation) {
+    std::ofstream(directory / "shader.bin.json") << R"({
+        "entryPoints": [{"stage": "vertex", "name": "vertexMain", "parameters": []}],
+        "globalScope": {"parameters": [{"name": "draw", "binding": {"index": 0},
+            "type": {"kind": "constantBuffer", "elementVarLayout": {"type": {
+                "sizes": [{"kind": "uniform", "value": 16}], "fields": []
+            }}}}]}
+    })";
+    std::weak_ptr<const Material> weak;
+    {
+        auto shader = assets->loadShader("shader.bin");
+        auto texture = assets->createTexture(*makeCheckerboard(4, 2));
+        auto sampler = assets->createSampler({});
+        ASSERT_TRUE(shader);
+        ASSERT_TRUE(texture);
+        ASSERT_TRUE(sampler);
+        publish();
+        auto material = MaterialBuilder{*shader}
+                            .withBaseColorTexture(*texture, *sampler)
+                            .build();
+        ASSERT_TRUE(material);
+        weak = *material;
+        RenderRequestBuilder builder;
+        builder.addView({.target = SurfaceHandle{0}})
+            .addDraw({.material = *material})
+            .addDraw({.material = *material});
+        shader = ShaderRef{};
+        texture = TextureRef{};
+        sampler = SamplerRef{};
+        material->reset();
+        publish();
+        EXPECT_FALSE(weak.expired());
+        EXPECT_EQ(device.shaders.size(), 1);
+        EXPECT_EQ(device.textures.size(), 1);
+        EXPECT_EQ(device.samplers.size(), 1);
+        EXPECT_EQ(assets->shutdown().error().code(), ErrorCode::assetInUse);
+        const auto request = builder.build();
+        ASSERT_TRUE(request);
+        ASSERT_EQ(request->scene.items.size(), 2);
+        EXPECT_EQ(request->resources.textures.size(), 1);
+        EXPECT_EQ(request->resources.samplers.size(), 1);
+        ASSERT_TRUE(proxy.submit(*request));
+    }
+    EXPECT_TRUE(weak.expired());
+    publish();
+    EXPECT_TRUE(device.shaders.empty());
+    EXPECT_TRUE(device.textures.empty());
+    EXPECT_TRUE(device.samplers.empty());
+    EXPECT_EQ(device.recorder.encoder.parameterBindings.size(), 2);
+}
+
+TEST_F(
+    Assets, MaterialCreationChecksReadinessAndReplacementInvalidatesBindings
+) {
+    const auto expectPending = [](const auto& result) {
+        ASSERT_FALSE(result);
+        EXPECT_EQ(result.error().code(), ErrorCode::assetNotReady);
+    };
+    EXPECT_FALSE(MaterialBuilder{ShaderRef{}}.build());
+    auto shader = assets->loadShader("shader.bin");
     ASSERT_TRUE(shader);
-    const auto material = Material::create(
-        *shader,
-        {.blocks = {ShaderParameterBlock::fromValue("surface", u64{3})}}
+    expectPending(MaterialBuilder{*shader}.build());
+    publish();
+    auto texture = assets->createTexture(*makeCheckerboard(4, 2));
+    auto sampler = assets->createSampler({});
+    ASSERT_TRUE(texture);
+    ASSERT_TRUE(sampler);
+    expectPending(
+        MaterialBuilder{*shader}
+            .withBaseColorTexture(*texture, *sampler)
+            .build()
     );
+    publish();
+    auto pendingSampler = assets->createSampler({});
+    ASSERT_TRUE(pendingSampler);
+    expectPending(
+        MaterialBuilder{*shader}
+            .withBaseColorTexture(*texture, *pendingSampler)
+            .build()
+    );
+    publish();
+    EXPECT_FALSE(
+        MaterialBuilder{*shader}
+            .withBaseColorTexture(TextureRef{}, *sampler)
+            .build()
+    );
+    EXPECT_FALSE(
+        MaterialBuilder{*shader}
+            .withBaseColorTexture(*texture, SamplerRef{})
+            .build()
+    );
+    MaterialBuilder builder{*shader};
+    builder.withBaseColorTexture(TextureRef{}, SamplerRef{})
+        .withBaseColorTexture(*texture, *sampler);
+    const auto material = builder.build();
     ASSERT_TRUE(material);
-    const auto request = RenderRequestBuilder{}
-                             .addView({.target = SurfaceHandle{0}})
-                             .addDraw({.material = *material})
-                             .build();
-    const auto r = proxy.submit(request);
-    ASSERT_FALSE(r);
-    EXPECT_EQ(r.error().code(), kc::ErrorCode::invalidArgument);
-    EXPECT_NE(r.error().message().find("size mismatch for surface"), Str::npos);
-    ASSERT_TRUE(proxy.flushRenderer());
-    EXPECT_TRUE(device.recorder.encoder.parameterBindings.empty());
-    EXPECT_TRUE(proxy.destroyShader(*shader));
+    ASSERT_EQ((*material)->parameters().blocks.size(), 1);
+    const std::array<u32, 4> indices{
+        texture->handle()->id, sampler->handle()->id, 0, 0
+    };
+    EXPECT_EQ(
+        (*material)->parameters().blocks.front().bytes,
+        ShaderParameterBlock::fromValue("draw", indices).bytes
+    );
+    RenderRequestBuilder requestBuilder;
+    requestBuilder.addDraw({.material = *material});
+    ASSERT_TRUE(texture->replace({}));
+    publish();
+    EXPECT_TRUE(requestBuilder.build());
+    ASSERT_TRUE(texture->replace(*makeCheckerboard(8, 2)));
+    EXPECT_TRUE(requestBuilder.build());
+    publish();
+    const auto stale = requestBuilder.build();
+    ASSERT_FALSE(stale);
+    EXPECT_EQ(
+        stale.error().message(), "Rebuild material after asset replacement"
+    );
+    const auto rebuilt = builder.build();
+    ASSERT_TRUE(rebuilt);
+    EXPECT_EQ(
+        (*rebuilt)->parameters().resources.textures.back(), *texture->handle()
+    );
+    const std::array<u32, 4> replacementIndices{
+        texture->handle()->id, sampler->handle()->id, 0, 0
+    };
+    EXPECT_EQ(
+        (*rebuilt)->parameters().blocks.front().bytes,
+        ShaderParameterBlock::fromValue("draw", replacementIndices).bytes
+    );
+    EXPECT_TRUE(RenderRequestBuilder{}.addDraw({.material = *rebuilt}).build());
+    EXPECT_FALSE(RenderRequestBuilder{}.addDraw({}).build());
+}
+
+TEST_F(Assets, MaterialAndRequestSnapshotsOwnTheirParameterBytes) {
+    auto shader = assets->loadShader("shader.bin");
+    ASSERT_TRUE(shader);
+    publish();
+    auto block = ShaderParameterBlock::fromValue("surface", u32{3});
+    MaterialBuilder builder{*shader};
+    builder.addParameter(block);
+    const auto first = builder.build();
+    ASSERT_TRUE(first);
+    block.bytes.clear();
+    builder.addParameter("extra", u32{9});
+    const auto second = builder.build();
+    ASSERT_TRUE(second);
+    EXPECT_EQ((*first)->parameters().blocks.size(), 1);
+    EXPECT_EQ((*second)->parameters().blocks.size(), 2);
+    MaterialDraw draw{
+        .material = *first,
+        .parameters = {
+            .blocks = {
+                ShaderParameterBlock::fromValue("transform", Mat4f{1.0f})
+            }
+        }
+    };
+    RenderView view{
+        .target = SurfaceHandle{0},
+        .parameters = {ShaderParameterBlock::fromValue("view", u32{1})}
+    };
+    RenderRequestBuilder requests;
+    requests.addView(view).addDraw(draw);
+    draw.parameters.blocks.clear();
+    view.parameters.clear();
+    const auto snapshot = requests.build();
+    ASSERT_TRUE(snapshot);
+    EXPECT_EQ(snapshot->scene.items.front().parameters.size(), 2);
+    EXPECT_EQ(
+        snapshot->scene.items.front().parameters.front().bytes,
+        ShaderParameterBlock::fromValue("surface", u32{3}).bytes
+    );
+    EXPECT_EQ(snapshot->views.front().parameters.size(), 1);
 }
 
 TEST(RendererProxy, AbandonedSynchronousRepliesBecomeErrors) {
@@ -903,32 +1054,25 @@ TEST(GeometryRanges, SharesBuffersAcrossMaterialsAndRetainsAcceptedSections) {
     });
     ASSERT_TRUE(primitive);
     ASSERT_TRUE(shader);
-    const auto left = Material::create(
-        *shader,
-        {.blocks = {ShaderParameterBlock::fromValue("surface", u32{3})}}
-    );
-    const auto right = Material::create(
-        *shader,
-        {.blocks = {ShaderParameterBlock::fromValue("surface", u32{9})}}
-    );
-    ASSERT_TRUE(left);
-    ASSERT_TRUE(right);
-    auto request = RenderRequestBuilder{}
-                       .addView({.target = SurfaceHandle{0}})
-                       .addView({.target = SurfaceHandle{1}})
-                       .addDraw(
-                           {.material = *left,
-                            .primitives =
-                                {{.primitive = *primitive,
-                                  .indexRange = IndexRange{0, 3}}}}
-                       )
-                       .addDraw(
-                           {.material = *right,
-                            .primitives =
-                                {{.primitive = *primitive,
-                                  .indexRange = IndexRange{3, 3}}}}
-                       )
-                       .build();
+    const auto left = ShaderParameterBlock::fromValue("surface", u32{3});
+    const auto right = ShaderParameterBlock::fromValue("surface", u32{9});
+    RenderRequest request{
+        .scene =
+            {.items =
+                 {
+                     {.primitives =
+                          {{.primitive = *primitive,
+                            .indexRange = IndexRange{0, 3}}},
+                      .shader = *shader,
+                      .parameters = {left}},
+                     {.primitives =
+                          {{.primitive = *primitive,
+                            .indexRange = IndexRange{3, 3}}},
+                      .shader = *shader,
+                      .parameters = {right}},
+                 }},
+        .views = {{.target = SurfaceHandle{0}}, {.target = SurfaceHandle{1}}},
+    };
     const auto submitted = request;
     ASSERT_TRUE(renderer.submit(request));
     device.busy = true;
@@ -948,14 +1092,8 @@ TEST(GeometryRanges, SharesBuffersAcrossMaterialsAndRetainsAcceptedSections) {
         EXPECT_EQ(binding.offset, 0);
     }
     ASSERT_EQ(encoder.parameterBindings.size(), 4);
-    EXPECT_EQ(
-        encoder.parameterBindings[0].front().bytes,
-        left->parameters().blocks.front().bytes
-    );
-    EXPECT_EQ(
-        encoder.parameterBindings[1].front().bytes,
-        right->parameters().blocks.front().bytes
-    );
+    EXPECT_EQ(encoder.parameterBindings[0].front().bytes, left.bytes);
+    EXPECT_EQ(encoder.parameterBindings[1].front().bytes, right.bytes);
     EXPECT_EQ(device.bufferAttempts, 2);
     EXPECT_EQ(std::ranges::count(device.events, "destroy buffer"), 2);
     EXPECT_TRUE(device.buffers.empty());
@@ -1161,29 +1299,33 @@ TEST_F(Assets, MaterialsMustBeRebuiltAfterShaderReplacement) {
     publish();
     const auto originalHandle = shader->handle();
     ASSERT_TRUE(originalHandle);
-    const auto material = Material::create(*originalHandle, {});
+    const auto material = Material::create({.shader = *shader});
     ASSERT_TRUE(material);
     const auto request = RenderRequestBuilder{}
                              .addView({.target = SurfaceHandle{0}})
                              .addDraw({.material = *material})
                              .build();
-    ASSERT_TRUE(proxy.submit(request));
+    ASSERT_TRUE(request);
+    ASSERT_TRUE(proxy.submit(*request));
     writeShader('B');
     ASSERT_TRUE(shader->reload());
     publish();
     const auto replacement = shader->handle();
     ASSERT_TRUE(replacement);
     EXPECT_NE(*replacement, *originalHandle);
-    EXPECT_EQ(material->shader(), *originalHandle);
-    EXPECT_FALSE(proxy.submit(request));
-    const auto rebuilt = Material::create(*replacement, {});
+    EXPECT_EQ((*material)->shader(), *shader);
+    EXPECT_FALSE(proxy.submit(*request));
+    EXPECT_FALSE(
+        RenderRequestBuilder{}.addDraw({.material = *material}).build()
+    );
+    const auto rebuilt = Material::create({.shader = *shader});
     ASSERT_TRUE(rebuilt);
-    EXPECT_TRUE(proxy.submit(
-        RenderRequestBuilder{}
-            .addView({.target = SurfaceHandle{0}})
-            .addDraw({.material = *rebuilt})
-            .build()
-    ));
+    const auto rebuiltRequest = RenderRequestBuilder{}
+                                    .addView({.target = SurfaceHandle{0}})
+                                    .addDraw({.material = *rebuilt})
+                                    .build();
+    ASSERT_TRUE(rebuiltRequest);
+    EXPECT_TRUE(proxy.submit(*rebuiltRequest));
 }
 
 TEST_F(Assets, DoesNotCacheUnusedShadersOrDeduplicateProceduralTextures) {

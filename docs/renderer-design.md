@@ -45,9 +45,10 @@ Material values and their builder live in the asset module; renderer production
 code does not depend on either module. This separation changes no handle or
 submission lifetime rules.
 [`Materials`](../src/engine/starlight/asset/Material.hh) hold
-a shader handle, reusable shader blocks and declared resources and expose read-only access to
+asset references, captured resource handles and reusable shader blocks and expose read-only access to
 that data; draws supply the remaining blocks. The builder copies draw inputs
-when added and borrows materials until each build. Building combines blocks and
+when added and retains shared materials until destruction. It rejects stale
+material bindings before building. Building combines blocks and
 dependencies into an owned request without copying or querying shader layouts.
 The renderer's acceptance path validates each item's blocks plus
 each view's blocks against the live shader description, including raw requests.

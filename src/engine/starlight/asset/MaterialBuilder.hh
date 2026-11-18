@@ -9,10 +9,11 @@ namespace sl {
 
 class MaterialBuilder {
    public:
-    explicit MaterialBuilder(ShaderHandle shader) : m_shader(shader) {}
+    explicit MaterialBuilder(ShaderRef shader)
+        : m_description{.shader = std::move(shader)} {}
 
     MaterialBuilder& addParameter(ShaderParameterBlock block) {
-        m_parameters.blocks.push_back(std::move(block));
+        m_description.parameters.push_back(std::move(block));
         return *this;
     }
 
@@ -24,23 +25,15 @@ class MaterialBuilder {
         );
     }
 
-    MaterialBuilder& addTextureDependency(TextureHandle texture) {
-        m_parameters.resources.textures.push_back(texture);
-        return *this;
-    }
+    // Uses the engine's base-color texture block; resolved during build().
+    MaterialBuilder& withBaseColorTexture(
+        TextureRef texture, SamplerRef sampler
+    );
 
-    MaterialBuilder& addSamplerDependency(SamplerHandle sampler) {
-        m_parameters.resources.samplers.push_back(sampler);
-        return *this;
-    }
-
-    Result<Material> build() const {
-        return Material::create(m_shader, m_parameters);
-    }
+    Result<MaterialRef> build() const;
 
    private:
-    ShaderHandle m_shader;
-    ShaderParameters m_parameters;
+    MaterialDescription m_description;
 };
 
 }  // namespace sl

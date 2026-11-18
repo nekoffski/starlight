@@ -1,11 +1,10 @@
 #include <gtest/gtest.h>
 
-#include "starlight/asset/Material.hh"
 #include "starlight/asset/Texture.hh"
 #include "starlight/camera/Camera.hh"
 #include "starlight/math/Math.hh"
 #include "starlight/platform/metal/MetalRenderPass.hh"
-#include "starlight/scene/RenderRequestBuilder.hh"
+#include "starlight/renderer/frontend/RenderRequest.hh"
 
 namespace {
 
@@ -123,30 +122,15 @@ TEST(MetalTextures, SamplesNonzeroIndicesAndRejectsStaleHandles) {
           {sl::ShaderResourceKind::sampler, 2, 16, 8, 0}}}
     );
     const std::array<sl::u32, 4> indices{texture->id, sampler->id, 0, 0};
-    const auto material = sl::Material::create(
-        sl::ShaderHandle{0},
-        {
-            .blocks = {sl::ShaderParameterBlock::fromValue("draw", indices)},
-            .resources = {{*texture}, {*sampler}},
-        }
-    );
-    ASSERT_TRUE(material);
-    sl::MaterialDraw draw{
-        .material = *material,
-        .parameters = {
-            .blocks = {sl::ShaderParameterBlock::fromValue(
-                "transform", sl::Mat4f{1.0f}
-            )}
-        },
+    sl::RenderRequest request;
+    request.scene.items.emplace_back().parameters = {
+        sl::ShaderParameterBlock::fromValue("draw", indices),
+        sl::ShaderParameterBlock::fromValue("transform", sl::Mat4f{1.0f}),
     };
-    sl::RenderView view{
-        .target = sl::SurfaceHandle{0},
-        .parameters = {
-            sl::ShaderParameterBlock::fromValue("view", sl::CameraMatrices{})
-        },
+    request.views.emplace_back().parameters = {
+        sl::ShaderParameterBlock::fromValue("view", sl::CameraMatrices{})
     };
-    const auto request =
-        sl::RenderRequestBuilder{}.addView(view).addDraw(draw).build();
+    request.resources = {.textures = {*texture}, .samplers = {*sampler}};
     const auto& usage = request.resources;
     {
         sl::MetalRenderPassEncoder encoder{resources, nativeEncoder};
@@ -218,13 +202,13 @@ TEST(MetalTextures, SamplesNonzeroIndicesAndRejectsStaleHandles) {
         glm::translate(sl::Mat4f{1.0f}, sl::Vec3f{0.5f, 0.0f, 0.0f});
     const auto modelToWorld =
         glm::scale(sl::Mat4f{1.0f}, sl::Vec3f{0.5f, 0.5f, 1.0f});
-    draw.parameters.blocks.front() =
+    auto transformedRequest = request;
+    transformedRequest.scene.items.front().parameters.back() =
         sl::ShaderParameterBlock::fromValue("transform", modelToWorld);
-    view.parameters.front() = sl::ShaderParameterBlock::fromValue(
-        "view", sl::CameraMatrices{.worldToView = translation}
-    );
-    const auto transformedRequest =
-        sl::RenderRequestBuilder{}.addView(view).addDraw(draw).build();
+    transformedRequest.views.front().parameters.front() =
+        sl::ShaderParameterBlock::fromValue(
+            "view", sl::CameraMatrices{.worldToView = translation}
+        );
     auto* transformedCommands = context.commandQueue().commandBuffer();
     auto* transformedEncoder = transformedCommands->renderCommandEncoder(pass);
     ASSERT_NE(transformedEncoder, nullptr);

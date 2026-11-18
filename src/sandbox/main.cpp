@@ -22,22 +22,6 @@
 
 using namespace sl;
 
-namespace {
-
-Result<Material> makeCheckerboardMaterial(
-    ShaderHandle shader, TextureHandle texture, SamplerHandle sampler
-) {
-    // Shader table indices are logical IDs, not native Metal bindings.
-    const std::array<u32, 4> drawParameters{texture.id, sampler.id, 0, 0};
-    return MaterialBuilder{shader}
-        .addParameter("draw", drawParameters)
-        .addTextureDependency(texture)
-        .addSamplerDependency(sampler)
-        .build();
-}
-
-}  // namespace
-
 int main() {
     Config cfg;
 
@@ -87,27 +71,18 @@ int main() {
     log::expect(smoothSampler);
 
     log::expect(as.waitForPending());
-    const auto textureHandle = texture->handle();
-    const auto samplerHandle = sampler->handle();
-    const auto smoothSamplerHandle = smoothSampler->handle();
     const auto primitiveHandle = geometry->handle();
-    log::expect(textureHandle);
-    log::expect(samplerHandle);
-    log::expect(smoothSamplerHandle);
     log::expect(primitiveHandle);
-
-    const auto shaderHandle = shader->handle();
-    log::expect(shaderHandle);
-    const auto material =
-        makeCheckerboardMaterial(*shaderHandle, *textureHandle, *samplerHandle);
-    const auto smoothMaterial = makeCheckerboardMaterial(
-        *shaderHandle, *textureHandle, *smoothSamplerHandle
-    );
+    const auto material = MaterialBuilder{*shader}
+                              .withBaseColorTexture(*texture, *sampler)
+                              .build();
+    const auto smoothMaterial =
+        MaterialBuilder{*shader}
+            .withBaseColorTexture(*texture, *smoothSampler)
+            .build();
     log::expect(material);
     log::expect(smoothMaterial);
-    const std::array sectionMaterials{
-        std::cref(*material), std::cref(*smoothMaterial)
-    };
+    const std::array sectionMaterials{*material, *smoothMaterial};
     constexpr u32 indicesPerFace = 6;
 
     constexpr f32 wheelScaleStep = 0.05f;
@@ -179,7 +154,7 @@ int main() {
             const auto materialIndex =
                 (firstIndex / indicesPerFace) % sectionMaterials.size();
             requestBuilder.addDraw({
-                .material = sectionMaterials[materialIndex].get(),
+                .material = sectionMaterials[materialIndex],
                 .primitives =
                     {{.primitive = *primitiveHandle,
                       .indexRange = IndexRange{firstIndex, indicesPerFace}}},
@@ -192,7 +167,8 @@ int main() {
         }
 
         auto request = requestBuilder.build();
-        const auto r = proxy.submit(request);
+        log::expect(request);
+        const auto r = proxy.submit(*request);
         if (not r) {
             if (r.error().code() == ErrorCode::tooManyFrameRequests) {
                 log::debug(

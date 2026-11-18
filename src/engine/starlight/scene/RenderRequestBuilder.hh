@@ -1,6 +1,5 @@
 #pragma once
 
-#include <functional>
 #include <utility>
 #include <vector>
 
@@ -9,9 +8,10 @@
 
 namespace sl {
 
-// Only the material is borrowed; it must outlive every build using this draw.
+// Retains the material; primitive handles and extra resource handles are
+// non-owning.
 struct MaterialDraw {
-    std::reference_wrapper<const Material> material;
+    MaterialRef material;
     std::vector<PrimitiveDraw> primitives;
     ShaderParameters parameters;
 };
@@ -36,7 +36,7 @@ class RenderRequestBuilder {
         return *this;
     }
 
-    RenderRequest build() const;
+    Result<RenderRequest> build() const;
 
    private:
     RenderRequest m_request;

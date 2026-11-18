@@ -79,10 +79,11 @@ draw parameters. The CPU scene module's
 [`RenderRequestBuilder::build()`](../src/engine/starlight/scene/RenderRequestBuilder.cpp)
 combines these with existing frame
 dependencies before submission. Collection owns draw bytes and handles but
-borrows materials until each build; builds return owned request snapshots.
+retains shared CPU materials; builds return owned request snapshots and reject
+bindings superseded by asset replacement.
 Compatibility is validated at submission, not while building.
 Raw requests still require complete manual
-declarations. Handles stored by materials are non-owning, and preparation does
+declarations. Materials retain asset references; request handles are non-owning. Preparation does
 not prove GPU resource liveness; render-thread validation remains authoritative.
 
 [`Renderer::submit()`](../src/engine/starlight/renderer/frontend/Renderer.cpp)
