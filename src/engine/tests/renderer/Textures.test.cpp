@@ -4,6 +4,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <string_view>
 
 #include "starlight/asset/Texture.hh"
 #include "starlight/asset/loaders/ShaderLoader.hh"
@@ -185,6 +186,115 @@ class RecordingDevice : public BusyDevice {
     }
 };
 
+TEST(RendererValidation, RejectsInvalidParameterBlocksBeforeAcceptance) {
+    RecordingDevice device;
+    device.shaderDescription.uniforms = {{0, sizeof(sl::u32), "surface"}};
+    sl::Renderer renderer{{}, device};
+    const auto surface =
+        sl::ShaderParameterBlock::fromValue("surface", sl::u32{3});
+    const auto rejects = [&](std::vector<sl::ShaderParameterBlock> blocks,
+                             std::string_view message) {
+        SCOPED_TRACE(message);
+        const auto r = renderer.submit({
+            .scene =
+                {.items =
+                     {{.shader = device.shader,
+                       .parameters = std::move(blocks)}}},
+            .views = {{.target = sl::SurfaceHandle{0}}},
+        });
+        ASSERT_FALSE(r);
+        EXPECT_EQ(r.error().code(), kc::ErrorCode::invalidArgument);
+        EXPECT_NE(r.error().message().find(message), std::string::npos);
+        EXPECT_FALSE(renderer.tick());
+        EXPECT_TRUE(device.frame.bindings.empty());
+        EXPECT_TRUE(device.frame.targets.empty());
+    };
+    rejects({}, "Missing shader parameter block: surface");
+    rejects(
+        {sl::ShaderParameterBlock::fromValue("unknown", sl::u32{3})},
+        "Unknown shader parameter block: unknown"
+    );
+    rejects(
+        {sl::ShaderParameterBlock::fromValue("surface", sl::u64{3})},
+        "size mismatch for surface"
+    );
+    rejects({surface, surface}, "Duplicate shader parameter block: surface");
+
+    ASSERT_TRUE(renderer.submit({
+        .scene =
+            {.items = {{.shader = device.shader, .parameters = {surface}}}},
+        .views = {{.target = sl::SurfaceHandle{0}}},
+    }));
+    ASSERT_TRUE(renderer.tick());
+    ASSERT_EQ(device.frame.bindings.size(), 1);
+    EXPECT_EQ(device.frame.bindings.front().front().bytes, surface.bytes);
+}
+
+TEST(RendererValidation, RequiresCompleteParametersForEveryItemAndView) {
+    RecordingDevice device;
+    device.shaderDescription.uniforms = {
+        {0, sizeof(sl::u32), "surface"}, {1, sizeof(sl::u32), "view"}
+    };
+    sl::Renderer renderer{{}, device};
+    const auto surface =
+        sl::ShaderParameterBlock::fromValue("surface", sl::u32{3});
+    const auto view = sl::ShaderParameterBlock::fromValue("view", sl::u32{1});
+    const sl::RenderRequest valid{
+        .scene =
+            {.items = {{.shader = device.shader, .parameters = {surface}}}},
+        .views = {
+            {.target = sl::SurfaceHandle{0}, .parameters = {view}},
+            {.target = sl::SurfaceHandle{1}, .parameters = {view}},
+        },
+    };
+    const auto rejectsView = [&](std::vector<sl::ShaderParameterBlock> blocks) {
+        auto request = valid;
+        request.views.back().parameters = std::move(blocks);
+        const auto r = renderer.submit(request);
+        ASSERT_FALSE(r);
+        EXPECT_EQ(r.error().code(), kc::ErrorCode::invalidArgument);
+        EXPECT_FALSE(renderer.tick());
+        EXPECT_TRUE(device.frame.targets.empty());
+    };
+    rejectsView({});
+    rejectsView({sl::ShaderParameterBlock::fromValue("view", sl::u64{1})});
+    rejectsView({sl::ShaderParameterBlock::fromValue("unknown", sl::u32{1})});
+    rejectsView({view, view});
+    rejectsView({view, surface});
+
+    auto request = valid;
+    request.scene.items.push_back({.shader = device.shader});
+    EXPECT_FALSE(renderer.submit(request));
+    EXPECT_FALSE(renderer.tick());
+    EXPECT_TRUE(device.frame.bindings.empty());
+    request.scene.items.back().parameters = {
+        sl::ShaderParameterBlock::fromValue("surface", sl::u32{9})
+    };
+    ASSERT_TRUE(renderer.submit(request));
+    ASSERT_TRUE(renderer.tick());
+    ASSERT_EQ(device.frame.bindings.size(), 4);
+    EXPECT_EQ(device.frame.bindings[0][0].bytes, surface.bytes);
+    EXPECT_EQ(
+        device.frame.bindings[1][0].bytes,
+        request.scene.items.back().parameters.front().bytes
+    );
+}
+
+TEST(RendererValidation, ValidatesItemParametersWithoutViews) {
+    RecordingDevice device;
+    device.shaderDescription.uniforms = {{0, sizeof(sl::u32), "surface"}};
+    sl::Renderer renderer{{}, device};
+    sl::RenderRequest request{.scene = {.items = {{.shader = device.shader}}}};
+    EXPECT_FALSE(renderer.submit(request));
+    EXPECT_FALSE(renderer.tick());
+    request.scene.items.front().parameters = {
+        sl::ShaderParameterBlock::fromValue("surface", sl::u32{3})
+    };
+    EXPECT_TRUE(renderer.submit(request));
+    EXPECT_TRUE(renderer.tick());
+    EXPECT_TRUE(device.frame.bindings.empty());
+}
+
 TEST(RenderViews, RecordsIndependentViewSnapshotsForTheSameScene) {
     RecordingDevice device;
     device.shaderDescription.vertexInputs = sl::ShaderVertexInputs{};
@@ -226,6 +336,7 @@ TEST(RenderViews, RecordsIndependentViewSnapshotsForTheSameScene) {
 TEST(RenderViews, SkipsUnavailableTargetAndRecordsTheNextView) {
     RecordingDevice device;
     device.frame.unavailableTarget = sl::SurfaceHandle{0};
+    device.shaderDescription.uniforms = {{0, sizeof(sl::u32), "view"}};
     sl::Renderer renderer{{}, device};
     const auto first = sl::ShaderParameterBlock::fromValue("view", sl::u32{1});
     const auto second = sl::ShaderParameterBlock::fromValue("view", sl::u32{2});

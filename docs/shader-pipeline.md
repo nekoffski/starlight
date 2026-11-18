@@ -166,8 +166,9 @@ or infer resource use. Material and draw declarations must include every
 resource their bytes can select, including indirect candidates.
 
 Block validation is shared with material construction through
-[`validateShaderParameterBlocks()`](../src/engine/starlight/renderer/core/Shader.cpp).
-Material construction validates its own subset; building a request additionally
+[`ShaderParameterValidator::validateProvided()`](../src/engine/starlight/renderer/core/Shader.cpp).
+Material construction validates its own subset; the request builder uses the
+same validator's `validateAll()` method and additionally
 requires every shader block to be supplied for each draw/view pair. A failed build returns no partial
 request and leaves the builder inputs unchanged. Builds can be repeated without
 consuming the builder. A material value replaced before a later build is read
@@ -183,7 +184,15 @@ The resulting request owns all bytes and dependencies and uses the existing
 submission path; there are no material commands or GPU material handles.
 Request assembly belongs to the renderer frontend; the material module has no
 dependency on render requests. A successful build does not prove GPU resource
-liveness or renderer acceptance; render-thread validation still applies.
+liveness or renderer acceptance. `Renderer::submit()` independently checks
+complete item/view parameter sets against the device shader's own reflected
+uniforms through `ShaderParameterValidator::validateAll()`. The
+caller merges item/view blocks into one list before validation; the validator
+has no knowledge of their original scopes and does not construct another layout.
+Missing, unknown, wrong-sized and overlapping blocks reject acceptance, including
+those in raw requests or later views/items. Requests without views require
+complete item blocks. Backend-native binding restrictions are still checked
+when recording.
 
 Materials do not own shaders, textures, samplers, or primitives. External owners
 must keep handles usable for subsequent submissions. Backend validation still
@@ -390,7 +399,12 @@ creation, verifying that every accepted creation is released at shutdown.
 
 [`Materials.test.cpp`](../src/engine/tests/renderer/Materials.test.cpp) covers
 material/draw block validation, dependency union, and independent owned draw
-snapshots. The shader-interface test in
+snapshots. [`Textures.test.cpp`](../src/engine/tests/renderer/Textures.test.cpp)
+also checks raw-request rejection for invalid blocks, completeness for every
+item/view, overlap across scopes, and viewless requests. The proxy test in
+[`AssetSystem.test.cpp`](../src/engine/tests/asset/AssetSystem.test.cpp) verifies
+parameter errors reach submission replies without recording a frame.
+The shader-interface test in
 [`Textures.test.cpp`](../src/engine/tests/renderer/Textures.test.cpp) checks the
 command reply's copied metadata and invalid handles.
 [`Textures.test.cpp`](../src/engine/tests/renderer/Textures.test.cpp) covers CPU

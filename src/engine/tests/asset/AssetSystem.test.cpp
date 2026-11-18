@@ -375,6 +375,24 @@ TEST(RendererProxy, SynchronousCallsReturnRenderThreadResults) {
     EXPECT_TRUE(device.shaders.empty());
 }
 
+TEST_F(Assets, InvalidMaterialParametersReachTheSubmissionReply) {
+    const auto shader = proxy.createShader({
+        .byteCode = Bytes{'A'},
+        .uniforms = {{0, sizeof(u32), "surface"}},
+    });
+    ASSERT_TRUE(shader);
+    const auto r = proxy.submit({
+        .scene = {.items = {{.shader = *shader}}},
+        .views = {{.target = SurfaceHandle{0}}},
+    });
+    ASSERT_FALSE(r);
+    EXPECT_EQ(r.error().code(), kc::ErrorCode::invalidArgument);
+    EXPECT_EQ(r.error().message(), "Missing shader parameter block: surface");
+    ASSERT_TRUE(proxy.flushRenderer());
+    EXPECT_TRUE(device.recorder.encoder.parameterBindings.empty());
+    EXPECT_TRUE(proxy.destroyShader(*shader));
+}
+
 TEST(RendererProxy, AbandonedSynchronousRepliesBecomeErrors) {
     const auto checkReply = [](auto operation) {
         auto queue = std::make_shared<kc::ThreadSafeQueue<RendererCommand>>();

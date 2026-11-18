@@ -88,7 +88,14 @@ not prove GPU resource liveness; render-thread validation remains authoritative.
 [`Renderer::submit()`](../src/engine/starlight/renderer/frontend/Renderer.cpp)
 calls `validateRequest()` to check queue capacity, declared texture/sampler
 handle IDs/generations, and scene shader/primitive handles before copying a
-request into the pending queue. It also checks that each primitive supplies
+request into the pending queue. For each item/view pair, it validates the
+combined parameter blocks directly against the device shader's reflected
+uniforms: every required name must appear exactly once with the expected byte
+size, and unknown names are rejected. With no views, item blocks must be
+complete on their own. This applies to raw requests and builder-produced
+requests; parameter-contract errors reach the synchronous submission reply.
+Native binding restrictions and later device failures still belong to recording.
+It also checks that each primitive supplies
 every required shader vertex input by location/type; extra attributes are allowed.
 Primitive index ranges must be nonempty, aligned to complete triangles, and
 within the uploaded index count. An absent range selects the whole primitive.

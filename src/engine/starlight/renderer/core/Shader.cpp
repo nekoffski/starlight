@@ -17,15 +17,18 @@ std::vector<ShaderParameterBlock> combineShaderParameterBlocks(
     return blocks;
 }
 
-Result<void> validateShaderParameterBlocks(
-    std::span<const ShaderParameterLayout> layout,
-    std::span<const ShaderParameterBlock> blocks
+namespace {
+
+template <typename Parameter>
+Result<void> validateParameters(
+    std::span<const Parameter> layout,
+    std::span<const ShaderParameterBlock> blocks, bool requireComplete
 ) {
     std::unordered_set<std::string_view> names;
     names.reserve(blocks.size());
     for (const auto& block : blocks) {
         const auto parameter =
-            std::ranges::find(layout, block.name, &ShaderParameterLayout::name);
+            std::ranges::find(layout, block.name, &Parameter::name);
         if (parameter == layout.end()) {
             return Error::unexpected(
                 kc::ErrorCode::invalidArgument,
@@ -40,15 +43,47 @@ Result<void> validateShaderParameterBlocks(
                 block.name, parameter->size, block.bytes.size()
             );
         }
-        const bool uniqueName = names.insert(block.name).second;
-        if (not uniqueName) {
+        if (not names.insert(block.name).second) {
             return Error::unexpected(
                 kc::ErrorCode::invalidArgument,
                 "Duplicate shader parameter block: {}", block.name
             );
         }
     }
+    if (requireComplete) {
+        for (const auto& parameter : layout) {
+            if (not names.contains(parameter.name)) {
+                return Error::unexpected(
+                    kc::ErrorCode::invalidArgument,
+                    "Missing shader parameter block: {}", parameter.name
+                );
+            }
+        }
+    }
     return {};
+}
+
+}  // namespace
+
+Result<void> ShaderParameterValidator::validateProvided(
+    std::span<const ShaderParameterLayout> layout,
+    std::span<const ShaderParameterBlock> blocks
+) {
+    return validateParameters(layout, blocks, false);
+}
+
+Result<void> ShaderParameterValidator::validateAll(
+    std::span<const ShaderParameterLayout> layout,
+    std::span<const ShaderParameterBlock> blocks
+) {
+    return validateParameters(layout, blocks, true);
+}
+
+Result<void> ShaderParameterValidator::validateAll(
+    std::span<const ShaderUniform> uniforms,
+    std::span<const ShaderParameterBlock> blocks
+) {
+    return validateParameters(uniforms, blocks, true);
 }
 
 Str shaderStageToStr(ShaderStage stage) {

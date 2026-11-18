@@ -47,6 +47,12 @@ that data; draws supply the remaining blocks. The builder copies draw inputs
 when added and borrows materials until each build. Building validates
 block names/sizes/completeness across material, draw, and view scopes for every
 draw/view pair and combines dependencies into an owned request.
+The renderer's acceptance path independently validates each item's blocks plus
+each view's blocks against the live shader description, including raw requests.
+It rejects missing, unknown, duplicate and wrong-sized blocks before queueing.
+Without views, an item's blocks must be complete on their own. This uses
+[`ShaderParameterValidator`](../src/engine/starlight/renderer/core/Shader.cpp)
+and does not copy a shader layout; backend-native checks remain in recording.
 The sandbox spins one procedural cube about a tilted axis. Its six face ranges
 alternate nearest/linear checkerboard materials and share one uploaded primitive.
 See [Shader pipeline](shader-pipeline.md)

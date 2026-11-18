@@ -1,6 +1,5 @@
 #include "RenderRequestBuilder.hh"
 
-#include <algorithm>
 #include <span>
 #include <unordered_set>
 
@@ -35,28 +34,6 @@ ShaderResourceDependencies mergeDependencies(
     };
 }
 
-Result<void> validateCompleteParameters(
-    std::span<const ShaderParameterLayout> layout,
-    std::span<const ShaderParameterBlock> blocks
-) {
-    const auto r = validateShaderParameterBlocks(layout, blocks);
-    if (not r) {
-        return r;
-    }
-    for (const auto& parameter : layout) {
-        const auto block = std::ranges::find(
-            blocks, parameter.name, &ShaderParameterBlock::name
-        );
-        if (block == blocks.end()) {
-            return Error::unexpected(
-                kc::ErrorCode::invalidArgument,
-                "Missing shader parameter block: {}", parameter.name
-            );
-        }
-    }
-    return {};
-}
-
 Result<ShaderParameters> prepareParameters(
     const Material& material, const ShaderParameters& draw,
     std::span<const RenderView> views
@@ -68,7 +45,8 @@ Result<ShaderParameters> prepareParameters(
     };
     const auto& layout = material.shaderInterface().parameters;
     if (views.empty()) {
-        const auto r = validateCompleteParameters(layout, parameters.blocks);
+        const auto r =
+            ShaderParameterValidator::validateAll(layout, parameters.blocks);
         if (not r) {
             return Error::unexpected(r.error());
         }
@@ -76,7 +54,7 @@ Result<ShaderParameters> prepareParameters(
     for (const auto& view : views) {
         const auto blocks =
             combineShaderParameterBlocks(parameters.blocks, view.parameters);
-        const auto r = validateCompleteParameters(layout, blocks);
+        const auto r = ShaderParameterValidator::validateAll(layout, blocks);
         if (not r) {
             return Error::unexpected(r.error());
         }

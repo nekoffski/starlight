@@ -125,6 +125,12 @@ its compiler profile; bootstrap again afterward.
 
 ## Renderer evolution constraints
 
+- Renderer code must not include or depend on `asset/` or `scene/`. CPU scene
+  and asset ownership belongs above the renderer. Higher-level code produces
+  renderer requests containing owned snapshot data and non-owning resource
+  handles; renderer command ownership and safe GPU retirement remain renderer
+  responsibilities.
+
 - Vulkan is a target backend even while its implementation is absent. Evaluate
   renderer contracts against both Metal and Vulkan; keep native objects,
   binding locations, upload mechanics, and synchronization inside the backend.

@@ -44,7 +44,7 @@ Result<Material> Material::create(
         return validateLayout(shaderInterface.parameters);
     };
     const auto validateParameters = [&] {
-        return validateShaderParameterBlocks(
+        return ShaderParameterValidator::validateProvided(
             shaderInterface.parameters, parameters.blocks
         );
     };

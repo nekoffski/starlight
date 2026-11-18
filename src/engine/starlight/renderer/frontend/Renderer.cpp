@@ -7,6 +7,30 @@
 #include "starlight/renderer/core/RenderResource.hh"
 
 namespace sl {
+namespace {
+
+Result<void> validateItemParameters(
+    const ShaderDescription& shader, const RenderItem& item,
+    std::span<const RenderView> views
+) {
+    if (views.empty()) {
+        return ShaderParameterValidator::validateAll(
+            shader.uniforms, item.parameters
+        );
+    }
+    for (const auto& view : views) {
+        const auto blocks =
+            combineShaderParameterBlocks(item.parameters, view.parameters);
+        const auto r =
+            ShaderParameterValidator::validateAll(shader.uniforms, blocks);
+        if (not r) {
+            return r;
+        }
+    }
+    return {};
+}
+
+}  // namespace
 
 Renderer::Renderer(const Config& config, RenderDevice& device)
     : m_config(config), m_device(device), m_resourcePool(config, device) {}
@@ -52,6 +76,10 @@ Result<void> Renderer::validateRequest(const RenderRequest& request) {
             return Error::unexpected(
                 kc::ErrorCode::invalidArgument, "Invalid shader dependency"
             );
+        }
+        const auto r = validateItemParameters(*shader, item, request.views);
+        if (not r) {
+            return r;
         }
         for (const auto& draw : item.primitives) {
             const auto* geometry = m_resourcePool.getPrimitive(draw.primitive);
