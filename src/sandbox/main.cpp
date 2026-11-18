@@ -4,6 +4,7 @@
 #include <kcore/io/FileSystem.hh>
 
 #include "starlight/asset/AssetSystem.hh"
+#include "starlight/asset/MaterialBuilder.hh"
 #include "starlight/asset/Texture.hh"
 #include "starlight/camera/OrbitCameraController.hh"
 #include "starlight/core/Config.hh"
@@ -16,8 +17,7 @@
 #include "starlight/platform/Platform.hh"
 #include "starlight/platform/sdl/SDLWindow.hh"
 #include "starlight/renderer/RenderingSystem.hh"
-#include "starlight/renderer/frontend/RenderRequestBuilder.hh"
-#include "starlight/renderer/shading/MaterialBuilder.hh"
+#include "starlight/scene/RenderRequestBuilder.hh"
 #include "starlight/window/WindowEvents.hh"
 
 using namespace sl;

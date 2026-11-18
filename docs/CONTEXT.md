@@ -81,7 +81,7 @@ resource dependencies. Its blocks have distinct ownership from draw blocks;
 its GPU handles are non-owning.
 
 **Material draw**:
-A frontend description of primitives and draw-specific parameters/dependencies,
+A CPU description of primitives and draw-specific parameters/dependencies,
 with a non-owning material reference. The caller keeps the material alive through
 every request build using the description.
 

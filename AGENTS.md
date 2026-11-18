@@ -26,17 +26,17 @@ Starlight is a C++23 game engine built with CMake and Conan 2. Start with
   logging, and profiling. Both Starlight and Anchor consume kcore `main`.
 - `src/engine/starlight/`: engine library. `core/` has foundational aliases,
   engine configuration and error codes; `runtime/` has the polling event loop,
-  `event/` event dispatch, and `asset/` assets and loaders.
+  `event/` event dispatch, and `asset/` assets, loaders, and CPU material values.
 - `src/engine/starlight/window/`: the window interface and physical input types.
   SDL supplies native keyboard/mouse state; window/input events live in `WindowEvents.hh`.
 - `src/engine/starlight/camera/`: camera matrix interface, Euler perspective camera,
   and window-driven fly/orbit controllers. Rendering receives copied blocks.
 - `src/engine/starlight/geometry/`: owned CPU geometry data, typed procedural
   builders, and vertex definitions. Assets and renderer uploads consume the same data.
-- `src/engine/starlight/renderer/`: `frontend/` handles draw preparation, requests,
-  and graphs, `executor/` dispatches render-thread commands, `rhi/` defines device interfaces,
-  `core/` contains resource descriptions and handles, and `shading/` stores
-  reusable CPU material data.
+- `src/engine/starlight/scene/`: CPU material-aware render request assembly.
+- `src/engine/starlight/renderer/`: `frontend/` handles request acceptance, draw
+  recording, and graphs; `executor/` dispatches render-thread commands; `rhi/`
+  defines device interfaces; `core/` contains resource descriptions and handles.
 - `src/engine/starlight/platform/`: SDL windows and backend code. Metal has a
   device implementation; Vulkan device selection currently returns null.
 - `src/sandbox/main.cpp`: engine rendering example. `src/editor/main.cpp` is

@@ -2,11 +2,11 @@
 
 #include <array>
 
+#include "starlight/asset/Material.hh"
+#include "starlight/asset/MaterialBuilder.hh"
 #include "starlight/camera/EulerCamera.hh"
 #include "starlight/math/Math.hh"
-#include "starlight/renderer/frontend/RenderRequestBuilder.hh"
-#include "starlight/renderer/shading/Material.hh"
-#include "starlight/renderer/shading/MaterialBuilder.hh"
+#include "starlight/scene/RenderRequestBuilder.hh"
 
 namespace {
 

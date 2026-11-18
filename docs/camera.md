@@ -89,7 +89,7 @@ The [shader](../assets/shaders/simple.slang) declares a 128-byte view block
 their bindings. Neither the renderer nor the backend reserves a camera block
 name or depends on an Euler camera type.
 
-[`RenderRequestBuilder`](../src/engine/starlight/renderer/frontend/RenderRequestBuilder.cpp)
+[`RenderRequestBuilder`](../src/engine/starlight/scene/RenderRequestBuilder.cpp)
 assembles the request; renderer acceptance validates the complete
 material/draw/view block union for every draw/view pair.
 Unknown names, missing blocks, size mismatches and duplicate names across scopes
@@ -116,7 +116,7 @@ attachments/testing are not implemented by this camera path.
 rotation order, perspective depth/aspect, rejected inputs, independent snapshots,
 and controller movement/drag/focus behavior, plus orbit targeting, radius and
 elevation limits, and rejected orbit inputs. Renderer
-[builder tests](../src/engine/tests/renderer/Materials.test.cpp) check per-view
+[builder tests](../src/engine/tests/scene/Materials.test.cpp) check per-view
 snapshots; renderer acceptance tests check parameter validation, and [recording tests](../src/engine/tests/renderer/Textures.test.cpp)
 check independent view blocks after queueing. The
 [Metal pixel test](../src/engine/tests/renderer/MetalTextures.test.cpp) binds both

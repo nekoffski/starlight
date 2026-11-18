@@ -39,9 +39,12 @@ copied into the renderer's pending queue; successful `RendererProxy::submit()`
 means the renderer accepted the request, not that the GPU finished it.
 
 The optional CPU
-[`RenderRequestBuilder`](../src/engine/starlight/renderer/frontend/RenderRequestBuilder.hh)
-collects draw descriptions and builds those same requests before queueing.
-[`Materials`](../src/engine/starlight/renderer/shading/Material.hh) hold
+[`RenderRequestBuilder`](../src/engine/starlight/scene/RenderRequestBuilder.hh)
+lives in the CPU scene module and builds those same requests before queueing.
+Material values and their builder live in the asset module; renderer production
+code does not depend on either module. This separation changes no handle or
+submission lifetime rules.
+[`Materials`](../src/engine/starlight/asset/Material.hh) hold
 a shader handle, reusable shader blocks and declared resources and expose read-only access to
 that data; draws supply the remaining blocks. The builder copies draw inputs
 when added and borrows materials until each build. Building combines blocks and

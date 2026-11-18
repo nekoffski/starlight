@@ -118,7 +118,7 @@ creation reports not-ready until asset update publishes it. Pending or failed
 replacement preserves the previous handle. Successful replacement publishes a
 new handle; existing materials and request bytes must be rebuilt explicitly.
 
-[`Material`](../src/engine/starlight/renderer/shading/Material.hh) is a CPU value
+[`Material`](../src/engine/starlight/asset/Material.hh) is a CPU value
 containing a non-owning shader handle and `ShaderParameters`: reusable named
 blocks plus explicit texture/sampler dependencies. Construction rejects an
 invalid handle value, but does not check resource liveness or shader compatibility.
@@ -126,7 +126,7 @@ Materials store no reflected shader layout. The backend shader description is
 the authoritative metadata for the created shader. `ShaderDescription::validateParameterNames()` rejects
 empty or duplicate parameter names; renderer creation calls it before the device.
 
-[`MaterialBuilder`](../src/engine/starlight/renderer/shading/MaterialBuilder.hh)
+[`MaterialBuilder`](../src/engine/starlight/asset/MaterialBuilder.hh)
 provides fluent construction from a shader handle. It adds
 named blocks and explicit texture/sampler dependencies, then delegates `build()`
 to `Material::create()` to reject invalid handle values. Each build copies an independent material
@@ -137,7 +137,7 @@ repacking data. Dependency methods do not write shader indices into blocks.
 Materials expose read-only access to their captured shader handle and parameters;
 they do not accept or compose draw inputs.
 
-[`RenderRequestBuilder`](../src/engine/starlight/renderer/frontend/RenderRequestBuilder.hh)
+[`RenderRequestBuilder`](../src/engine/starlight/scene/RenderRequestBuilder.hh)
 collects views, a clear color, and `MaterialDraw` descriptions through fluent
 `addView()`, `setClearColor()`, and `addDraw()` calls. The builder owns the
 primitive handles, draw/view parameter bytes, and dependency declarations it collects;
@@ -151,7 +151,7 @@ directly. It combines material and draw blocks; views remain separate. Building
 does not validate shader compatibility or query the renderer. Repeated builds
 read current material values without changing previously built requests.
 
-[`RenderRequestBuilder::build()`](../src/engine/starlight/renderer/frontend/RenderRequestBuilder.cpp)
+[`RenderRequestBuilder::build()`](../src/engine/starlight/scene/RenderRequestBuilder.cpp)
 combines material, draw, and frame dependencies, deduplicating complete handles
 including their generations. An optional existing request can seed the builder;
 its raw items are preserved and use the same acceptance validation.
@@ -160,7 +160,7 @@ merges into the destination in place, removes duplicates using temporary hash
 sets, and preserves first-seen order. Source lists remain unchanged.
 The resulting request owns all bytes and dependencies and uses the existing
 submission path; there are no material commands or GPU material handles.
-Request assembly belongs to the renderer frontend; the material module has no
+Request assembly belongs to the CPU scene module; the material module has no
 dependency on render requests. A successful build does not prove GPU resource
 liveness or renderer acceptance. `Renderer::submit()` independently checks
 complete item/view parameter sets against the device shader's own reflected
@@ -383,7 +383,7 @@ the allocation injector from other executables. They check replacement retry,
 shader-cache setup failure, and allocation points through texture/sampler/geometry
 creation, verifying that every accepted creation is released at shutdown.
 
-[`Materials.test.cpp`](../src/engine/tests/renderer/Materials.test.cpp) covers
+[`Materials.test.cpp`](../src/engine/tests/scene/Materials.test.cpp) covers
 material values, invalid handle values, dependency union and independent owned
 request snapshots. [`Textures.test.cpp`](../src/engine/tests/renderer/Textures.test.cpp)
 checks raw-request block errors and completeness for every item/view.

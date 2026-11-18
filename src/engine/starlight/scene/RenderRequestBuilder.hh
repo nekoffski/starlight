@@ -4,8 +4,8 @@
 #include <utility>
 #include <vector>
 
-#include "RenderRequest.hh"
-#include "starlight/renderer/shading/Material.hh"
+#include "starlight/asset/Material.hh"
+#include "starlight/renderer/frontend/RenderRequest.hh"
 
 namespace sl {
 

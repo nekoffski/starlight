@@ -75,8 +75,8 @@ code. Shader indices must address declared resources within reflected array
 bounds; absent entries in a table snapshot are zero.
 
 For the CPU material path, callers declare dependencies alongside material and
-draw parameters. The frontend's
-[`RenderRequestBuilder::build()`](../src/engine/starlight/renderer/frontend/RenderRequestBuilder.cpp)
+draw parameters. The CPU scene module's
+[`RenderRequestBuilder::build()`](../src/engine/starlight/scene/RenderRequestBuilder.cpp)
 combines these with existing frame
 dependencies before submission. Collection owns draw bytes and handles but
 borrows materials until each build; builds return owned request snapshots.

@@ -2,6 +2,7 @@
 add_library(starlight STATIC
     # -- asset
     "starlight/asset/AssetSystem.cpp"
+    "starlight/asset/Material.cpp"
     "starlight/asset/Geometry.cpp"
     "starlight/asset/Shader.cpp"
     "starlight/asset/Sampler.cpp"
@@ -26,16 +27,16 @@ add_library(starlight STATIC
     "starlight/renderer/core/Texture.cpp"
     "starlight/renderer/core/Shader.cpp"
     "starlight/renderer/core/ShaderDataLayout.cpp"
-    "starlight/renderer/shading/Material.cpp"
     "starlight/renderer/RendererProxy.cpp"
     "starlight/renderer/RenderingSystem.cpp"
     "starlight/renderer/frontend/Renderer.cpp"
     "starlight/renderer/frontend/RendererResourcePool.cpp"
     "starlight/renderer/frontend/RenderGraph.cpp"
-    "starlight/renderer/frontend/RenderRequestBuilder.cpp"
     "starlight/renderer/executor/RenderExecutor.cpp"
     "starlight/renderer/executor/RendererCommandDispatcher.cpp"
     "starlight/renderer/executor/RendererCommandSubmitter.cpp"
+    # -- scene
+    "starlight/scene/RenderRequestBuilder.cpp"
     # -- platform
     "starlight/platform/Platform.cpp"
     "starlight/platform/sdl/SDLWindow.cpp"

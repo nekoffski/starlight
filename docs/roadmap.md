@@ -30,9 +30,9 @@ policy (including no ADRs), see [Maintaining knowledge nodes](README.md#maintain
   copy typed values into owned bytes. [Euler cameras](camera.md) calculate view
   and projection matrices supplied per view; the sandbox updates a model matrix
   per item/frame. [simple.slang](../assets/shaders/simple.slang) combines them.
-- **CPU materials:** [Material](../src/engine/starlight/renderer/shading/Material.cpp)
+- **CPU materials:** [Material](../src/engine/starlight/asset/Material.cpp)
   stores a shader handle and reusable blocks. Frontend
-  [request building](../src/engine/starlight/renderer/frontend/RenderRequestBuilder.cpp)
+  [request building](../src/engine/starlight/scene/RenderRequestBuilder.cpp)
   collects owned draw/view descriptions and composes material/draw/view blocks and declared
   dependencies at build time, before queueing.
   Renderer acceptance validates blocks against its shader description. The

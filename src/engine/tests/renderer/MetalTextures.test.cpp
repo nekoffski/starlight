@@ -1,11 +1,11 @@
 #include <gtest/gtest.h>
 
+#include "starlight/asset/Material.hh"
 #include "starlight/asset/Texture.hh"
 #include "starlight/camera/Camera.hh"
 #include "starlight/math/Math.hh"
 #include "starlight/platform/metal/MetalRenderPass.hh"
-#include "starlight/renderer/frontend/RenderRequestBuilder.hh"
-#include "starlight/renderer/shading/Material.hh"
+#include "starlight/scene/RenderRequestBuilder.hh"
 
 namespace {
 

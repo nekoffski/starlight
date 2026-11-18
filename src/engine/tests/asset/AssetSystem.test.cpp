@@ -18,8 +18,8 @@
 #include "starlight/geometry/GeometryDataBuilder.hh"
 #include "starlight/geometry/Vertex.hh"
 #include "starlight/renderer/executor/RenderExecutor.hh"
-#include "starlight/renderer/frontend/RenderRequestBuilder.hh"
 #include "starlight/renderer/frontend/Renderer.hh"
+#include "starlight/scene/RenderRequestBuilder.hh"
 
 namespace {
 
