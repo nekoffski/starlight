@@ -143,13 +143,16 @@ Materials expose read-only access to their shader reference and parameters;
 they do not accept or compose draw inputs.
 
 [`RenderRequestBuilder`](../src/engine/starlight/scene/RenderRequestBuilder.hh)
-collects views, a clear color, and `MaterialDraw` descriptions through fluent
+collects views, a clear color, and `PrimitiveBatchDraw` descriptions through fluent
 `addView()`, `setClearColor()`, and `addDraw()` calls. The builder owns the
 primitive handles, draw/view parameter bytes, and dependency declarations it collects;
 changing or destroying the original draw description does not change them.
-Draw descriptions retain a `MaterialRef`; the original caller can release its
-copy after adding the draw. Primitive handles and extra draw/frame dependencies
-remain non-owning and require separate owners through submission acceptance.
+Primitive batch draw descriptions retain a `MaterialRef`; the original caller can release
+its copy after adding the draw. Their primitive handles and extra draw/frame
+dependencies remain non-owning and require separate owners through acceptance.
+`addMesh()` collects a `MeshDraw`, retaining a shared mesh and all its geometry
+and materials. Build expands its parts in insertion order into the same material
+preparation path; per-draw blocks apply to each part. See [CPU meshes](geometry.md#cpu-meshes).
 
 `build() const` returns `Result<RenderRequest>`, rejecting null or stale materials.
 It combines material and draw blocks; views remain separate. Building

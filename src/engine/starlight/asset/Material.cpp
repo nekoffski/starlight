@@ -46,7 +46,9 @@ Result<void> validateHandle(const Reference& reference, Handle captured) {
 
 }  // namespace
 
-Material::Material(MaterialDescription description, ShaderParameters parameters)
+Material::Material(
+    MaterialDescription description, ShaderParameters parameters, Guard
+)
     : m_shader(std::move(description.shader)),
       m_textureBindings(std::move(description.textureBindings)),
       m_shaderVersion(m_shader.version()),
@@ -58,7 +60,7 @@ Result<MaterialRef> Material::create(MaterialDescription description) {
     };
     const auto createMaterial = [&](ShaderParameters parameters) {
         return std::make_shared<const Material>(
-            Material{std::move(description), std::move(parameters)}
+            std::move(description), std::move(parameters), Guard{}
         );
     };
     return kc::startPipeline([&] { return description.shader.handle(); })

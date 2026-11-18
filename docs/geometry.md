@@ -13,9 +13,10 @@ Copies of a reference retain the same geometry. Independent creation calls make
 distinct assets. References expose the shared asset readiness/error/version
 interface; they stay on the asset system's engine thread. Retain a reference
 through draw preparation and submission, then release it before asset shutdown.
-The [sandbox](../src/sandbox/main.cpp) uploads one procedural cube and spins it
-about a tilted axis. Its six face ranges alternate nearest/linear checkerboard
-materials while sharing the same uploaded vertex/index buffers.
+The [sandbox](../src/sandbox/main.cpp) uploads one procedural cube and creates a
+shared CPU mesh once at startup. Its six face ranges alternate nearest/linear
+checkerboard materials while sharing the same uploaded vertex/index buffers.
+Each frame supplies a rotation/scale block to draw that mesh.
 
 ## CPU geometry data
 
@@ -39,6 +40,31 @@ The proxy copies it into the owned renderer command. Source data can be modified
 or discarded after the call. `GeometryAsset` retains the uploaded handle rather
 than keeping a permanent CPU copy; source-data retention belongs to the caller.
 Draw selections and GPU-backed primitive handles remain renderer concepts.
+
+## CPU meshes
+
+[`Mesh`](../src/engine/starlight/asset/Mesh.hh) is a shared read-only collection of
+`MeshPart` values. Each part retains one `GeometryRef`, an optional index range,
+and a `MaterialRef`. Parts can share an upload or use separate uploads; multiple
+meshes can share geometry and materials without copying GPU buffers or material
+blocks. `MeshRef` shares the CPU mesh itself. Meshes are CPU compositions, not
+records in `AssetSystem`.
+
+`Mesh::create()` rejects empty collections, missing materials and unpublished or
+invalid geometry. It copies/moves the part descriptions; subsequent edits to the
+source collection do not change the mesh. Index bounds remain renderer validation.
+
+[`RenderRequestBuilder::addMesh()`](../src/engine/starlight/scene/RenderRequestBuilder.cpp)
+collects a `MeshDraw`: a strong mesh reference plus copied per-draw blocks and
+extra dependencies. Build resolves each part into an existing renderer item,
+combining its material with those blocks. Reusing one mesh with different blocks
+produces independent instances. Mixed `addDraw()` and `addMesh()` calls retain
+insertion order. Materials still undergo resource-version validation at build.
+
+The builder retains mesh geometry and materials; keep it or another owner alive
+through submission acceptance. Produced requests contain only copied bytes and
+non-owning handles. Releasing CPU owners after acceptance uses the existing
+renderer retirement guarantee. Meshes contain no instance transform or hierarchy.
 
 ## Procedural cube
 
@@ -89,7 +115,7 @@ both buffers and their record are created.
 
 [`PrimitiveDraw`](../src/engine/starlight/renderer/core/Primitive.hh) pairs a
 non-owning primitive handle with an optional `IndexRange`. `RenderItem` and
-`MaterialDraw` store these selections; the request builder copies them into the
+`PrimitiveBatchDraw` store these selections; the request builder copies them into the
 owned request. Omitting the range draws the whole primitive:
 
 ```cpp
@@ -107,7 +133,7 @@ rejects invalid ranges before accepting a frame. Explicit zero counts are
 invalid; they do not mean the whole primitive. Indices still address the full
 uploaded vertex array; range selection does not rebase them.
 
-Different material draws can reference different ranges of one primitive.
+Different primitive batch draws can reference different ranges of one primitive.
 Selections do not allocate or own buffers. The renderer resolves each range and
 passes an `IndexedDrawDescription` with named `indexCount`, `firstIndex`, and
 `instanceCount` fields through `RenderPassEncoder::drawIndexed()`. The first index
@@ -129,7 +155,9 @@ blocking retirement approach used for shaders, textures, and samplers.
 ## Checks
 
 [`AssetSystem.test.cpp`](../src/engine/tests/asset/AssetSystem.test.cpp) checks
-owned upload bytes, readiness, last-reference cleanup, shutdown, invalid uploads,
+shared mesh/geometry/material ownership, multiple uploads and sections, per-instance
+snapshots, mixed draw order, mesh validation, owned upload bytes, readiness,
+last-reference cleanup, shutdown, invalid uploads,
 partial allocation errors/exceptions, stale handles, rejected creation commands,
 and accepted-frame release ordering. The
 [`allocation tests`](../src/engine/tests/asset/AssetAllocation.test.cpp) inject

@@ -1,35 +1,94 @@
 #include "RenderRequestBuilder.hh"
 
 namespace sl {
+namespace {
+
+std::vector<PrimitiveBatchDraw> resolveDraws(const PrimitiveBatchDraw& draw) {
+    return {draw};
+}
+
+Result<std::vector<PrimitiveBatchDraw>> resolveDraws(const MeshDraw& draw) {
+    if (not draw.mesh) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Mesh draw requires a mesh"
+        );
+    }
+    std::vector<PrimitiveBatchDraw> draws;
+    draws.reserve(draw.mesh->parts().size());
+    for (const auto& part : draw.mesh->parts()) {
+        const auto primitive = part.geometry.handle();
+        if (not primitive) {
+            return Error::unexpected(primitive.error());
+        }
+        const PrimitiveDraw primitiveDraw{
+            .primitive = *primitive, .indexRange = part.indexRange
+        };
+        draws.push_back({
+            .material = part.material,
+            .primitives = {primitiveDraw},
+            .parameters = draw.parameters,
+        });
+    }
+    return draws;
+}
+
+struct PreparedDraw {
+    RenderItem item;
+    ShaderResourceDependencies resources;
+};
+
+Result<PreparedDraw> prepareDraw(const PrimitiveBatchDraw& draw) {
+    if (not draw.material) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Primitive batch draw requires a material"
+        );
+    }
+    const auto& material = *draw.material;
+    const auto r = material.validateResources();
+    if (not r) {
+        return Error::unexpected(r.error());
+    }
+    const auto shader = material.shader().handle();
+    if (not shader) {
+        return Error::unexpected(shader.error());
+    }
+    auto resources = material.parameters().resources;
+    resources.mergeWith(draw.parameters.resources);
+    RenderItem item{
+        .primitives = draw.primitives,
+        .shader = *shader,
+        .parameters = combineShaderParameterBlocks(
+            material.parameters().blocks, draw.parameters.blocks
+        ),
+    };
+    return PreparedDraw{
+        .item = std::move(item), .resources = std::move(resources)
+    };
+}
+
+}  // namespace
 
 Result<RenderRequest> RenderRequestBuilder::build() const {
     auto request = m_request;
-    for (const auto& draw : m_draws) {
-        if (not draw.material) {
-            return Error::unexpected(
-                kc::ErrorCode::invalidArgument,
-                "Material draw requires a material"
-            );
-        }
-        const auto& material = *draw.material;
-        const auto r = material.validateResources();
-        if (not r) {
-            return Error::unexpected(r.error());
-        }
-        const auto shader = material.shader().handle();
-        if (not shader) {
-            return Error::unexpected(shader.error());
-        }
-        auto blocks = combineShaderParameterBlocks(
-            material.parameters().blocks, draw.parameters.blocks
+    for (const auto& entry : m_draws) {
+        const auto draws = std::visit(
+            [](const auto& draw) -> Result<std::vector<PrimitiveBatchDraw>> {
+                return resolveDraws(draw);
+            },
+            entry
         );
-        request.resources.mergeWith(material.parameters().resources);
-        request.resources.mergeWith(draw.parameters.resources);
-        request.scene.items.push_back({
-            .primitives = draw.primitives,
-            .shader = *shader,
-            .parameters = std::move(blocks),
-        });
+        if (not draws) {
+            return Error::unexpected(draws.error());
+        }
+        for (const auto& draw : *draws) {
+            auto prepared = prepareDraw(draw);
+            if (not prepared) {
+                return Error::unexpected(prepared.error());
+            }
+            request.resources.mergeWith(prepared->resources);
+            request.scene.items.push_back(std::move(prepared->item));
+        }
     }
     return request;
 }

@@ -28,8 +28,14 @@ class Material;
 using MaterialRef = std::shared_ptr<const Material>;
 
 class Material {
+    struct Guard {};
+
    public:
     static Result<MaterialRef> create(MaterialDescription description);
+
+    explicit Material(
+        MaterialDescription description, ShaderParameters parameters, Guard
+    );
 
     const ShaderRef& shader() const { return m_shader; }
     const ShaderParameters& parameters() const { return m_parameters; }
@@ -38,10 +44,6 @@ class Material {
     Result<void> validateResources() const;
 
    private:
-    explicit Material(
-        MaterialDescription description, ShaderParameters parameters
-    );
-
     ShaderRef m_shader;
     std::vector<MaterialTextureBinding> m_textureBindings;
     u64 m_shaderVersion;

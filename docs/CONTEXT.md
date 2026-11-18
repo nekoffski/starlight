@@ -80,7 +80,7 @@ A shared read-only CPU object retaining shader/texture/sampler asset references,
 reusable named blocks and captured renderer handles. Rebuild after successful
 asset replacement. `MaterialRef` shares this object without copying its blocks.
 
-**Material draw**:
+**Primitive batch draw**:
 A CPU description of primitives and draw-specific parameters/dependencies,
 with a strong material reference retained through request preparation.
 
@@ -89,3 +89,12 @@ Collects owned draw descriptions and view settings. At build time it reads
 retained materials, checks captured resource versions, combines parameter blocks and dependencies, and produces an
 owned render request with no material references. Shader compatibility is checked
 at renderer acceptance.
+
+**Mesh**:
+A shared read-only CPU collection of geometry sections and their material
+references. Parts retain geometry assets and optional index ranges; meshes
+contain no instance transform. See [`Mesh`](../src/engine/starlight/asset/Mesh.hh).
+
+**Mesh draw**:
+A retained mesh reference and copied per-draw parameters. Request building
+expands each part into a renderer item, using that part's material and geometry.

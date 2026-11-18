@@ -5,6 +5,7 @@
 
 #include "starlight/asset/AssetSystem.hh"
 #include "starlight/asset/MaterialBuilder.hh"
+#include "starlight/asset/Mesh.hh"
 #include "starlight/asset/Texture.hh"
 #include "starlight/camera/OrbitCameraController.hh"
 #include "starlight/core/Config.hh"
@@ -71,8 +72,6 @@ int main() {
     log::expect(smoothSampler);
 
     log::expect(as.waitForPending());
-    const auto primitiveHandle = geometry->handle();
-    log::expect(primitiveHandle);
     const auto material = MaterialBuilder{*shader}
                               .withBaseColorTexture(*texture, *sampler)
                               .build();
@@ -84,6 +83,19 @@ int main() {
     log::expect(smoothMaterial);
     const std::array sectionMaterials{*material, *smoothMaterial};
     constexpr u32 indicesPerFace = 6;
+    std::vector<MeshPart> cubeParts;
+    for (u32 firstIndex = 0; firstIndex < cubeData.indexCount;
+         firstIndex += indicesPerFace) {
+        const auto materialIndex =
+            (firstIndex / indicesPerFace) % sectionMaterials.size();
+        cubeParts.push_back({
+            .geometry = *geometry,
+            .indexRange = IndexRange{firstIndex, indicesPerFace},
+            .material = sectionMaterials[materialIndex],
+        });
+    }
+    const auto cube = Mesh::create(std::move(cubeParts));
+    log::expect(cube);
 
     constexpr f32 wheelScaleStep = 0.05f;
     f32 geometryScale = 1.0f;
@@ -149,22 +161,14 @@ int main() {
             Mat4f{1.0f}, angle, glm::normalize(Vec3f{0.5f, 1.0f, 0.25f})
         );
         modelToWorld = glm::scale(modelToWorld, Vec3f{geometryScale});
-        for (u32 firstIndex = 0; firstIndex < cubeData.indexCount;
-             firstIndex += indicesPerFace) {
-            const auto materialIndex =
-                (firstIndex / indicesPerFace) % sectionMaterials.size();
-            requestBuilder.addDraw({
-                .material = sectionMaterials[materialIndex],
-                .primitives =
-                    {{.primitive = *primitiveHandle,
-                      .indexRange = IndexRange{firstIndex, indicesPerFace}}},
-                .parameters = {
-                    .blocks = {ShaderParameterBlock::fromValue(
-                        "transform", modelToWorld
-                    )}
-                },
-            });
-        }
+        requestBuilder.addMesh({
+            .mesh = *cube,
+            .parameters = {
+                .blocks = {
+                    ShaderParameterBlock::fromValue("transform", modelToWorld)
+                }
+            },
+        });
 
         auto request = requestBuilder.build();
         log::expect(request);

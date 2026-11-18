@@ -554,7 +554,7 @@ TEST_F(Assets, MaterialAndRequestSnapshotsOwnTheirParameterBytes) {
     ASSERT_TRUE(second);
     EXPECT_EQ((*first)->parameters().blocks.size(), 1);
     EXPECT_EQ((*second)->parameters().blocks.size(), 2);
-    MaterialDraw draw{
+    PrimitiveBatchDraw draw{
         .material = *first,
         .parameters = {
             .blocks = {
@@ -578,6 +578,155 @@ TEST_F(Assets, MaterialAndRequestSnapshotsOwnTheirParameterBytes) {
         ShaderParameterBlock::fromValue("surface", u32{3}).bytes
     );
     EXPECT_EQ(snapshot->views.front().parameters.size(), 1);
+}
+
+TEST_F(Assets, MeshDrawsRetainSharedGeometryAndMaterials) {
+    std::weak_ptr<const Mesh> weak;
+    {
+        auto shader = assets->loadShader("shader.bin");
+        auto geometry = assets->createGeometry(quadGeometry());
+        ASSERT_TRUE(shader);
+        ASSERT_TRUE(geometry);
+        publish();
+        auto left = MaterialBuilder{*shader}.build();
+        auto right = MaterialBuilder{*shader}.build();
+        ASSERT_TRUE(left);
+        ASSERT_TRUE(right);
+        auto mesh = Mesh::create({
+            {.geometry = *geometry,
+             .indexRange = IndexRange{0, 3},
+             .material = *left},
+            {.geometry = *geometry,
+             .indexRange = IndexRange{3, 3},
+             .material = *right},
+        });
+        ASSERT_TRUE(mesh);
+        weak = *mesh;
+        const auto primitive = geometry->handle();
+        ASSERT_TRUE(primitive);
+        RenderRequestBuilder builder;
+        builder.addView({.target = SurfaceHandle{0}})
+            .addMesh({.mesh = *mesh})
+            .addDraw({.material = *left})
+            .addMesh({.mesh = *mesh});
+        shader = ShaderRef{};
+        geometry = GeometryRef{};
+        left->reset();
+        right->reset();
+        mesh->reset();
+        publish();
+        EXPECT_FALSE(weak.expired());
+        EXPECT_EQ(device.buffers.size(), 2);
+        EXPECT_EQ(assets->shutdown().error().code(), ErrorCode::assetInUse);
+        const auto request = builder.build();
+        ASSERT_TRUE(request);
+        ASSERT_EQ(request->scene.items.size(), 5);
+        EXPECT_TRUE(request->scene.items[2].primitives.empty());
+        for (const auto i : {0, 1, 3, 4}) {
+            const auto& draws = request->scene.items[i].primitives;
+            ASSERT_EQ(draws.size(), 1);
+            EXPECT_EQ(draws.front().primitive, *primitive);
+            const bool firstPart = i == 0 || i == 3;
+            EXPECT_EQ(
+                draws.front().indexRange,
+                (IndexRange{firstPart ? u32{0} : u32{3}, 3})
+            );
+        }
+        ASSERT_TRUE(proxy.submit(*request));
+    }
+    EXPECT_TRUE(weak.expired());
+    publish();
+    EXPECT_TRUE(device.buffers.empty());
+    EXPECT_TRUE(device.shaders.empty());
+    EXPECT_EQ(device.recorder.encoder.indexedDraws.size(), 4);
+}
+
+TEST_F(Assets, MeshPreparationCopiesPerInstanceParametersAndResolvesEachPart) {
+    auto shader = assets->loadShader("shader.bin");
+    auto firstGeometry = assets->createGeometry(quadGeometry());
+    auto secondGeometry = assets->createGeometry(triangleGeometry());
+    ASSERT_TRUE(shader);
+    ASSERT_TRUE(firstGeometry);
+    ASSERT_TRUE(secondGeometry);
+    publish();
+    const auto material = MaterialBuilder{*shader}.build();
+    ASSERT_TRUE(material);
+    std::vector<MeshPart> parts{
+        {.geometry = *firstGeometry,
+         .indexRange = IndexRange{3, 3},
+         .material = *material},
+        {.geometry = *secondGeometry, .material = *material},
+    };
+    const auto mesh = Mesh::create(parts);
+    ASSERT_TRUE(mesh);
+    parts.clear();
+    MeshDraw draw{
+        .mesh = *mesh,
+        .parameters = {
+            .blocks = {ShaderParameterBlock::fromValue("instance", u32{3})}
+        },
+    };
+    RenderRequestBuilder builder;
+    builder.addMesh(draw);
+    draw.parameters.blocks.front() =
+        ShaderParameterBlock::fromValue("instance", u32{9});
+    builder.addMesh(draw);
+    draw.parameters.blocks.clear();
+    const auto request = builder.build();
+    ASSERT_TRUE(request);
+    ASSERT_EQ(request->scene.items.size(), 4);
+    for (size_t i = 0; i < request->scene.items.size(); ++i) {
+        const auto& item = request->scene.items[i];
+        ASSERT_EQ(item.primitives.size(), 1);
+        EXPECT_EQ(
+            item.primitives.front().primitive,
+            *(i % 2 == 0 ? firstGeometry->handle() : secondGeometry->handle())
+        );
+        ASSERT_EQ(item.parameters.size(), 1);
+        EXPECT_EQ(
+            item.parameters.front().bytes,
+            ShaderParameterBlock::fromValue("instance", i < 2 ? u32{3} : u32{9})
+                .bytes
+        );
+    }
+    ASSERT_TRUE(shader->reload());
+    publish();
+    EXPECT_FALSE(builder.build());
+    EXPECT_EQ(
+        request->scene.items.front().parameters.front().bytes,
+        ShaderParameterBlock::fromValue("instance", u32{3}).bytes
+    );
+}
+
+TEST_F(Assets, MeshCreationRejectsEmptyPartsMissingAssetsAndPendingGeometry) {
+    EXPECT_FALSE(Mesh::create({}));
+    EXPECT_FALSE(RenderRequestBuilder{}.addMesh({}).build());
+    auto shader = assets->loadShader("shader.bin");
+    ASSERT_TRUE(shader);
+    publish();
+    const auto material = MaterialBuilder{*shader}.build();
+    ASSERT_TRUE(material);
+    EXPECT_FALSE(Mesh::create({{.material = *material}}));
+    auto geometry = assets->createGeometry(triangleGeometry());
+    ASSERT_TRUE(geometry);
+    const auto pending =
+        Mesh::create({{.geometry = *geometry, .material = *material}});
+    ASSERT_FALSE(pending);
+    EXPECT_EQ(pending.error().code(), ErrorCode::assetNotReady);
+    publish();
+    EXPECT_FALSE(Mesh::create({{.geometry = *geometry}}));
+    const auto mesh = Mesh::create({
+        {.geometry = *geometry,
+         .indexRange = IndexRange{0, 6},
+         .material = *material},
+    });
+    ASSERT_TRUE(mesh);
+    const auto request =
+        RenderRequestBuilder{}.addMesh({.mesh = *mesh}).build();
+    ASSERT_TRUE(request);
+    const auto r = proxy.submit(*request);
+    ASSERT_FALSE(r);
+    EXPECT_EQ(r.error().code(), kc::ErrorCode::invalidArgument);
 }
 
 TEST(RendererProxy, AbandonedSynchronousRepliesBecomeErrors) {

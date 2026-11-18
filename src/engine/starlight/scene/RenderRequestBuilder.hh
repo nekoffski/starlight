@@ -1,18 +1,25 @@
 #pragma once
 
 #include <utility>
+#include <variant>
 #include <vector>
 
-#include "starlight/asset/Material.hh"
+#include "starlight/asset/Mesh.hh"
 #include "starlight/renderer/frontend/RenderRequest.hh"
 
 namespace sl {
 
-// Retains the material; primitive handles and extra resource handles are
-// non-owning.
-struct MaterialDraw {
+// Primitive selections sharing one material and parameter set. Retains the
+// material; primitive handles and extra resource handles are non-owning.
+struct PrimitiveBatchDraw {
     MaterialRef material;
     std::vector<PrimitiveDraw> primitives;
+    ShaderParameters parameters;
+};
+
+// Retains the mesh, including its geometry and materials.
+struct MeshDraw {
+    MeshRef mesh;
     ShaderParameters parameters;
 };
 
@@ -31,7 +38,12 @@ class RenderRequestBuilder {
         return *this;
     }
 
-    RenderRequestBuilder& addDraw(MaterialDraw draw) {
+    RenderRequestBuilder& addDraw(PrimitiveBatchDraw draw) {
+        m_draws.push_back(std::move(draw));
+        return *this;
+    }
+
+    RenderRequestBuilder& addMesh(MeshDraw draw) {
         m_draws.push_back(std::move(draw));
         return *this;
     }
@@ -39,8 +51,10 @@ class RenderRequestBuilder {
     Result<RenderRequest> build() const;
 
    private:
+    using Draw = std::variant<PrimitiveBatchDraw, MeshDraw>;
+
     RenderRequest m_request;
-    std::vector<MaterialDraw> m_draws;
+    std::vector<Draw> m_draws;
 };
 
 }  // namespace sl
