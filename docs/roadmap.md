@@ -31,12 +31,12 @@ policy (including no ADRs), see [Maintaining knowledge nodes](README.md#maintain
   and projection matrices supplied per view; the sandbox updates a model matrix
   per item/frame. [simple.slang](../assets/shaders/simple.slang) combines them.
 - **CPU materials:** [Material](../src/engine/starlight/renderer/shading/Material.cpp)
-  validates and stores shared blocks. Frontend
+  stores a shader handle and reusable blocks. Frontend
   [request building](../src/engine/starlight/renderer/frontend/RenderRequestBuilder.cpp)
   collects owned draw/view descriptions and composes material/draw/view blocks and declared
   dependencies at build time, before queueing.
-  Two sandbox triangle instances
-  share one checkerboard material. GPU handles remain non-owning.
+  Renderer acceptance validates blocks against its shader description. The
+  sandbox cube alternates two checkerboard materials. GPU handles remain non-owning.
 - **Vulkan:** source files exist in
   [platform/vulkan](../src/engine/starlight/platform/vulkan/), but
   `Platform::createRenderDevice()` returns null in the Vulkan branch.

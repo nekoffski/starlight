@@ -24,17 +24,8 @@ struct ShaderDescription {
     Opt<ShaderVertexInputs> vertexInputs;
     std::vector<ShaderUniform> uniforms;
     std::vector<ShaderResourceTable> resourceTables;
-};
 
-struct ShaderParameterLayout {
-    Str name;
-    u64 size{0};
-};
-
-// An owned layout snapshot for one shader; it does not retain the GPU resource.
-struct ShaderInterface {
-    ShaderHandle handle;
-    std::vector<ShaderParameterLayout> parameters;
+    Result<void> validateParameterNames() const;
 };
 
 class ShaderParameterValidator : public kc::StaticClass {
@@ -42,20 +33,14 @@ class ShaderParameterValidator : public kc::StaticClass {
     // Each provided block must have a unique name present in the layout
     // and the expected byte size. Layout entries may be omitted.
     static Result<void> validateProvided(
-        std::span<const ShaderParameterLayout> layout,
+        std::span<const ShaderUniform> layout,
         std::span<const ShaderParameterBlock> blocks
     );
 
     // Every layout entry must be supplied exactly once with the expected
     // byte size. Rejects missing, unknown and duplicate block names.
     static Result<void> validateAll(
-        std::span<const ShaderParameterLayout> layout,
-        std::span<const ShaderParameterBlock> blocks
-    );
-
-    // Applies the same completeness checks using the shader's own reflection.
-    static Result<void> validateAll(
-        std::span<const ShaderUniform> uniforms,
+        std::span<const ShaderUniform> layout,
         std::span<const ShaderParameterBlock> blocks
     );
 };

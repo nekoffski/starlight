@@ -79,13 +79,6 @@ Result<void> RendererProxy::destroyShader(ShaderHandle handle) {
     );
 }
 
-Result<ShaderInterface> RendererProxy::getShaderInterface(ShaderHandle handle) {
-    return waitForReply(enqueueWithReply(
-        RendererGetShaderInterface{handle},
-        "Renderer shader interface command rejected"
-    ));
-}
-
 Result<void> RendererProxy::flushRenderer() {
     return waitForReply(enqueueWithReply(
         RendererFlush{}, "Could not submit renderer flush command"

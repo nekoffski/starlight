@@ -36,7 +36,7 @@ class RenderRequestBuilder {
         return *this;
     }
 
-    Result<RenderRequest> build() const;
+    RenderRequest build() const;
 
    private:
     RenderRequest m_request;

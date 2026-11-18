@@ -75,12 +75,8 @@ that occupy the same index.
 A named block of bytes supplied for a draw item or render view, matching a compiled shader's
 reflected parameter name and size.
 
-**Shader interface**:
-An owned snapshot of one device shader handle and its ordinary parameter block
-names and sizes. It does not retain or follow replacement shaders.
-
 **Material**:
-A CPU value combining a shader interface, reusable named blocks, and declared
+A CPU value combining a shader handle, reusable named blocks, and declared
 resource dependencies. Its blocks have distinct ownership from draw blocks;
 its GPU handles are non-owning.
 
@@ -91,5 +87,6 @@ every request build using the description.
 
 **Render request builder**:
 Collects owned draw descriptions and view settings. At build time it reads
-borrowed materials, validates/combines parameter blocks and dependencies, and
-produces an owned render request with no material references.
+borrowed materials, combines parameter blocks and dependencies, and produces an
+owned render request with no material references. Shader compatibility is checked
+at renderer acceptance.

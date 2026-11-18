@@ -23,6 +23,7 @@ add_library(starlight STATIC
     "starlight/geometry/ProceduralGeometry.cpp"
     "starlight/geometry/Vertex.cpp"
     # -- renderer
+    "starlight/renderer/core/Texture.cpp"
     "starlight/renderer/core/Shader.cpp"
     "starlight/renderer/core/ShaderDataLayout.cpp"
     "starlight/renderer/shading/Material.cpp"

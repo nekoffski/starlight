@@ -41,13 +41,12 @@ means the renderer accepted the request, not that the GPU finished it.
 The optional CPU
 [`RenderRequestBuilder`](../src/engine/starlight/renderer/frontend/RenderRequestBuilder.hh)
 collects draw descriptions and builds those same requests before queueing.
-[`Materials`](../src/engine/starlight/renderer/shading/Material.hh) hold validated
-reusable shader blocks and declared resources and expose read-only access to
+[`Materials`](../src/engine/starlight/renderer/shading/Material.hh) hold
+a shader handle, reusable shader blocks and declared resources and expose read-only access to
 that data; draws supply the remaining blocks. The builder copies draw inputs
-when added and borrows materials until each build. Building validates
-block names/sizes/completeness across material, draw, and view scopes for every
-draw/view pair and combines dependencies into an owned request.
-The renderer's acceptance path independently validates each item's blocks plus
+when added and borrows materials until each build. Building combines blocks and
+dependencies into an owned request without copying or querying shader layouts.
+The renderer's acceptance path validates each item's blocks plus
 each view's blocks against the live shader description, including raw requests.
 It rejects missing, unknown, duplicate and wrong-sized blocks before queueing.
 Without views, an item's blocks must be complete on their own. This uses

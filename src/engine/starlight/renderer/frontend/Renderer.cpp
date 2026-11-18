@@ -110,6 +110,16 @@ Result<void> Renderer::validateRequest(const RenderRequest& request) {
     return {};
 }
 
+Result<ShaderHandle> Renderer::createShader(
+    const ShaderDescription& description
+) {
+    const auto r = description.validateParameterNames();
+    if (not r) {
+        return Error::unexpected(r.error());
+    }
+    return m_device.createShader(description);
+}
+
 Result<RenderTarget> Renderer::createTarget(
     std::shared_ptr<RenderSurfaceProvider> surfaceProvider
 ) {
@@ -211,24 +221,6 @@ Result<GraphicsPipelineHandle> Renderer::resolveGraphicsPipeline(
         m_device.destroyGraphicsPipeline(*pipeline);
         throw;
     }
-}
-
-Result<ShaderInterface> Renderer::getShaderInterface(
-    ShaderHandle handle
-) const {
-    const auto* description = m_device.getShaderDescription(handle);
-    if (not description) {
-        return Error::unexpected(
-            kc::ErrorCode::invalidArgument, "Invalid shader handle"
-        );
-    }
-
-    ShaderInterface interface{.handle = handle};
-    interface.parameters.reserve(description->uniforms.size());
-    for (const auto& uniform : description->uniforms) {
-        interface.parameters.push_back({uniform.name, uniform.size});
-    }
-    return interface;
 }
 
 Result<void> Renderer::recordFrame(

@@ -36,14 +36,6 @@ Result<void> ShaderAsset::reload() {
         .result();
 }
 
-Result<ShaderInterface> ShaderAsset::interface() {
-    const auto current = handle();
-    if (not current) {
-        return Error::unexpected(current.error());
-    }
-    return m_proxy.getShaderInterface(*current);
-}
-
 Result<void> ShaderRef::reload() {
     if (not m_record) {
         return Error::unexpected(
@@ -51,15 +43,6 @@ Result<void> ShaderRef::reload() {
         );
     }
     return m_record->reload();
-}
-
-Result<ShaderInterface> ShaderRef::interface() const {
-    if (not m_record) {
-        return Error::unexpected(
-            kc::ErrorCode::invalidArgument, "Empty shader reference"
-        );
-    }
-    return m_record->interface();
 }
 
 }  // namespace sl

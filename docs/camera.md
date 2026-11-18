@@ -90,11 +90,12 @@ their bindings. Neither the renderer nor the backend reserves a camera block
 name or depends on an Euler camera type.
 
 [`RenderRequestBuilder`](../src/engine/starlight/renderer/frontend/RenderRequestBuilder.cpp)
-validates the complete material/draw/view block union for every draw/view pair.
+assembles the request; renderer acceptance validates the complete
+material/draw/view block union for every draw/view pair.
 Unknown names, missing blocks, size mismatches and duplicate names across scopes
 are errors; view values do not override material or draw values. With no views,
-building retains the existing material/draw completeness check. Raw items seeded
-into a builder continue to rely on backend validation.
+renderer acceptance requires complete material/draw blocks. Raw requests and
+builder-produced requests use the same acceptance validation.
 
 The builder copies view blocks when added and borrows materials until build.
 Later camera edits do not change collected view bytes. Requests retain view and
@@ -116,7 +117,7 @@ rotation order, perspective depth/aspect, rejected inputs, independent snapshots
 and controller movement/drag/focus behavior, plus orbit targeting, radius and
 elevation limits, and rejected orbit inputs. Renderer
 [builder tests](../src/engine/tests/renderer/Materials.test.cpp) check per-view
-validation and snapshots; [recording tests](../src/engine/tests/renderer/Textures.test.cpp)
+snapshots; renderer acceptance tests check parameter validation, and [recording tests](../src/engine/tests/renderer/Textures.test.cpp)
 check independent view blocks after queueing. The
 [Metal pixel test](../src/engine/tests/renderer/MetalTextures.test.cpp) binds both
 view matrices and a separate object matrix and checks transformed coverage.

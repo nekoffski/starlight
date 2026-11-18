@@ -25,7 +25,7 @@ using namespace sl;
 namespace {
 
 Result<Material> makeCheckerboardMaterial(
-    const ShaderInterface& shader, TextureHandle texture, SamplerHandle sampler
+    ShaderHandle shader, TextureHandle texture, SamplerHandle sampler
 ) {
     // Shader table indices are logical IDs, not native Metal bindings.
     const std::array<u32, 4> drawParameters{texture.id, sampler.id, 0, 0};
@@ -96,13 +96,12 @@ int main() {
     log::expect(smoothSamplerHandle);
     log::expect(primitiveHandle);
 
-    const auto shaderInterface = shader->interface();
-    log::expect(shaderInterface);
-    const auto material = makeCheckerboardMaterial(
-        *shaderInterface, *textureHandle, *samplerHandle
-    );
+    const auto shaderHandle = shader->handle();
+    log::expect(shaderHandle);
+    const auto material =
+        makeCheckerboardMaterial(*shaderHandle, *textureHandle, *samplerHandle);
     const auto smoothMaterial = makeCheckerboardMaterial(
-        *shaderInterface, *textureHandle, *smoothSamplerHandle
+        *shaderHandle, *textureHandle, *smoothSamplerHandle
     );
     log::expect(material);
     log::expect(smoothMaterial);
@@ -193,8 +192,7 @@ int main() {
         }
 
         auto request = requestBuilder.build();
-        log::expect(request);
-        const auto r = proxy.submit(*request);
+        const auto r = proxy.submit(request);
         if (not r) {
             if (r.error().code() == ErrorCode::tooManyFrameRequests) {
                 log::debug(

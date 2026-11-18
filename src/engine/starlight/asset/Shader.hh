@@ -11,8 +11,6 @@ class ShaderAsset : public AssetRecord<ShaderHandle> {
    public:
     Result<void> reload();
 
-    Result<ShaderInterface> interface();
-
    private:
     template <typename, typename>
     friend class AssetStore;
@@ -30,10 +28,6 @@ class ShaderRef : public AssetRef<ShaderAsset> {
 
     // Reads the original shader path again, then queues a replacement.
     Result<void> reload();
-
-    // Queries the published shader through the renderer and waits for a
-    // snapshot.
-    Result<ShaderInterface> interface() const;
 
    private:
     template <typename, typename>

@@ -57,7 +57,6 @@ already converts those exceptions into `invalidFuture`.
 | Async shader/primitive/texture/sampler creation | `Result<future<Result<Handle>>>`: outer result means queue acceptance; future reports render-thread creation success/failure. |
 | Synchronous creation | `Result<Handle>`: waits for the same creation future, rather than GPU frame completion. |
 | Surface target creation | Waits for the render-thread attach operation. |
-| `getShaderInterface()` | Waits for a copied shader handle and ordinary block names/sizes from the render thread; invalid handles return an error. Does not retain the shader or wait for GPU completion. |
 | Frame submission | Waits for acceptance/rejection by `Renderer::submit()`. Later frame errors are logged without a reply to this caller. |
 | Resource destruction | Reports command acceptance; no destruction acknowledgement. Shader/texture/sampler commands perform the blocking retirement described below. |
 | `flushRenderer()` | Waits for pending frame requests to be submitted or dropped. It does not call `waitIdle()`. |
@@ -80,7 +79,8 @@ draw parameters. The frontend's
 [`RenderRequestBuilder::build()`](../src/engine/starlight/renderer/frontend/RenderRequestBuilder.cpp)
 combines these with existing frame
 dependencies before submission. Collection owns draw bytes and handles but
-borrows materials until each build; successful builds own their snapshot data.
+borrows materials until each build; builds return owned request snapshots.
+Compatibility is validated at submission, not while building.
 Raw requests still require complete manual
 declarations. Handles stored by materials are non-owning, and preparation does
 not prove GPU resource liveness; render-thread validation remains authoritative.

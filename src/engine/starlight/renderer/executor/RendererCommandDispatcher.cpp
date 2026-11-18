@@ -38,12 +38,6 @@ void RendererCommandDispatcher::dispatch(RendererCommand command) {
             m_renderer.destroyShader(command.handle);
         },
 
-        [this](RendererGetShaderInterface command) {
-            command.completion.set_value(
-                m_renderer.getShaderInterface(command.handle)
-            );
-        },
-
         [this](RendererCreatePrimitive command) {
             command.completion.set_value(
                 m_renderer.createPrimitive(command.description)

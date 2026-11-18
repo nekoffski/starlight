@@ -40,11 +40,7 @@ class Renderer : public kc::NonCopyable, public kc::NonMovable {
     void destroyTexture(TextureHandle handle);
     void destroySampler(SamplerHandle handle);
 
-    Result<ShaderHandle> createShader(const ShaderDescription& description) {
-        return m_device.createShader(description);
-    }
-
-    Result<ShaderInterface> getShaderInterface(ShaderHandle handle) const;
+    Result<ShaderHandle> createShader(const ShaderDescription& description);
 
     void destroyShader(ShaderHandle handle);
 

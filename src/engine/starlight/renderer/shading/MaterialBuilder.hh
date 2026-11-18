@@ -9,8 +9,7 @@ namespace sl {
 
 class MaterialBuilder {
    public:
-    explicit MaterialBuilder(ShaderInterface shaderInterface)
-        : m_shaderInterface(std::move(shaderInterface)) {}
+    explicit MaterialBuilder(ShaderHandle shader) : m_shader(shader) {}
 
     MaterialBuilder& addParameter(ShaderParameterBlock block) {
         m_parameters.blocks.push_back(std::move(block));
@@ -36,11 +35,11 @@ class MaterialBuilder {
     }
 
     Result<Material> build() const {
-        return Material::create(m_shaderInterface, m_parameters);
+        return Material::create(m_shader, m_parameters);
     }
 
    private:
-    ShaderInterface m_shaderInterface;
+    ShaderHandle m_shader;
     ShaderParameters m_parameters;
 };
 

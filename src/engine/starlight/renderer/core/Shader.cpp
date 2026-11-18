@@ -6,6 +6,21 @@
 
 namespace sl {
 
+Result<void> ShaderDescription::validateParameterNames() const {
+    std::unordered_set<std::string_view> names;
+    for (const auto& uniform : uniforms) {
+        const bool validName =
+            not uniform.name.empty() && names.insert(uniform.name).second;
+        if (not validName) {
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument,
+                "Invalid shader parameter name: {}", uniform.name
+            );
+        }
+    }
+    return {};
+}
+
 std::vector<ShaderParameterBlock> combineShaderParameterBlocks(
     std::span<const ShaderParameterBlock> draw,
     std::span<const ShaderParameterBlock> view
@@ -17,18 +32,15 @@ std::vector<ShaderParameterBlock> combineShaderParameterBlocks(
     return blocks;
 }
 
-namespace {
-
-template <typename Parameter>
-Result<void> validateParameters(
-    std::span<const Parameter> layout,
-    std::span<const ShaderParameterBlock> blocks, bool requireComplete
+Result<void> ShaderParameterValidator::validateProvided(
+    std::span<const ShaderUniform> layout,
+    std::span<const ShaderParameterBlock> blocks
 ) {
     std::unordered_set<std::string_view> names;
     names.reserve(blocks.size());
     for (const auto& block : blocks) {
         const auto parameter =
-            std::ranges::find(layout, block.name, &Parameter::name);
+            std::ranges::find(layout, block.name, &ShaderUniform::name);
         if (parameter == layout.end()) {
             return Error::unexpected(
                 kc::ErrorCode::invalidArgument,
@@ -50,40 +62,29 @@ Result<void> validateParameters(
             );
         }
     }
-    if (requireComplete) {
-        for (const auto& parameter : layout) {
-            if (not names.contains(parameter.name)) {
-                return Error::unexpected(
-                    kc::ErrorCode::invalidArgument,
-                    "Missing shader parameter block: {}", parameter.name
-                );
-            }
-        }
-    }
     return {};
 }
 
-}  // namespace
-
-Result<void> ShaderParameterValidator::validateProvided(
-    std::span<const ShaderParameterLayout> layout,
-    std::span<const ShaderParameterBlock> blocks
-) {
-    return validateParameters(layout, blocks, false);
-}
-
 Result<void> ShaderParameterValidator::validateAll(
-    std::span<const ShaderParameterLayout> layout,
+    std::span<const ShaderUniform> layout,
     std::span<const ShaderParameterBlock> blocks
 ) {
-    return validateParameters(layout, blocks, true);
-}
-
-Result<void> ShaderParameterValidator::validateAll(
-    std::span<const ShaderUniform> uniforms,
-    std::span<const ShaderParameterBlock> blocks
-) {
-    return validateParameters(uniforms, blocks, true);
+    const auto r = validateProvided(layout, blocks);
+    if (not r) {
+        return r;
+    }
+    for (const auto& parameter : layout) {
+        const auto block = std::ranges::find(
+            blocks, parameter.name, &ShaderParameterBlock::name
+        );
+        if (block == blocks.end()) {
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument,
+                "Missing shader parameter block: {}", parameter.name
+            );
+        }
+    }
+    return {};
 }
 
 Str shaderStageToStr(ShaderStage stage) {

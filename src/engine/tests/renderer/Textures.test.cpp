@@ -31,6 +31,29 @@ TEST(Checkerboard, AlternatesCellsWithOpaqueRgbaPixels) {
     EXPECT_FALSE(sl::makeCheckerboard(16385, 1));
 }
 
+TEST(ShaderResourceDependencies, MergesInPlaceAndHandlesSelfMerge) {
+    sl::ShaderResourceDependencies resources{
+        .textures = {{3, 1}, {3, 1}}, .samplers = {{4, 1}, {4, 1}}
+    };
+    const sl::ShaderResourceDependencies source{
+        .textures = {{3, 1}, {3, 2}}, .samplers = {{4, 1}, {4, 2}}
+    };
+    resources.mergeWith(source);
+    resources.mergeWith(resources);
+    EXPECT_EQ(
+        resources.textures, (std::vector<sl::TextureHandle>{{3, 1}, {3, 2}})
+    );
+    EXPECT_EQ(
+        resources.samplers, (std::vector<sl::SamplerHandle>{{4, 1}, {4, 2}})
+    );
+    EXPECT_EQ(
+        source.textures, (std::vector<sl::TextureHandle>{{3, 1}, {3, 2}})
+    );
+    EXPECT_EQ(
+        source.samplers, (std::vector<sl::SamplerHandle>{{4, 1}, {4, 2}})
+    );
+}
+
 TEST(ShaderParameters, OwnsColumnMajorMatrixCopy) {
     auto matrix =
         glm::translate(sl::Mat4f{1.0f}, sl::Vec3f{0.25f, -0.5f, 0.75f});
@@ -391,28 +414,6 @@ TEST(RenderViews, RecordingErrorStopsTheFrameAndAllowsLaterRequests) {
     EXPECT_FALSE(device.recordingError.valid());
     EXPECT_EQ(device.frame.bindings.size(), 5);
     EXPECT_EQ(device.frame.targets.size(), 3);
-}
-
-TEST(ShaderInterface, CopiesShaderLayoutThroughTheCommandPath) {
-    BusyDevice device;
-    device.shaderDescription.uniforms = {
-        {.binding = 9, .size = sizeof(sl::Mat4f), .name = "transform"}
-    };
-    sl::Renderer renderer{{}, device};
-    sl::RendererCommandDispatcher dispatcher{renderer};
-    sl::RendererGetShaderInterface command{device.shader};
-    auto completion = command.completion.get_future();
-    dispatcher.dispatch(std::move(command));
-    auto interface = completion.get();
-    ASSERT_TRUE(interface);
-    EXPECT_EQ(interface->handle, device.shader);
-    ASSERT_EQ(interface->parameters.size(), 1);
-    EXPECT_EQ(interface->parameters.front().name, "transform");
-    EXPECT_EQ(interface->parameters.front().size, sizeof(sl::Mat4f));
-
-    device.shaderDescription.uniforms.clear();
-    EXPECT_EQ(interface->parameters.size(), 1);
-    EXPECT_FALSE(renderer.getShaderInterface(sl::ShaderHandle{7, 1}));
 }
 
 TEST(TextureLifetime, DrainsAcceptedFramesAndWaitsBeforeRelease) {

@@ -306,7 +306,6 @@ TEST(RendererProxy, ClosedAndExpiredQueuesRejectEveryOperation) {
         rejects(proxy.createShader({}));
         rejects(proxy.createShaderAsync({}));
         rejects(proxy.destroyShader({}));
-        rejects(proxy.getShaderInterface({}));
         rejects(proxy.createTexture({}));
         rejects(proxy.createTextureAsync({}));
         rejects(proxy.destroyTexture({}));
@@ -354,9 +353,6 @@ TEST(RendererProxy, SynchronousCallsReturnRenderThreadResults) {
 
     auto shader = proxy.createShader({.byteCode = Bytes{'A'}});
     ASSERT_TRUE(shader);
-    auto interface = proxy.getShaderInterface(*shader);
-    ASSERT_TRUE(interface);
-    EXPECT_EQ(interface->handle, *shader);
 
     auto failedShader = proxy.createShader({.byteCode = Bytes{'!'}});
     ASSERT_FALSE(failedShader);
@@ -388,6 +384,46 @@ TEST_F(Assets, InvalidMaterialParametersReachTheSubmissionReply) {
     ASSERT_FALSE(r);
     EXPECT_EQ(r.error().code(), kc::ErrorCode::invalidArgument);
     EXPECT_EQ(r.error().message(), "Missing shader parameter block: surface");
+    ASSERT_TRUE(proxy.flushRenderer());
+    EXPECT_TRUE(device.recorder.encoder.parameterBindings.empty());
+    EXPECT_TRUE(proxy.destroyShader(*shader));
+}
+
+TEST(ShaderLayout, RejectsInvalidUniformNamesBeforeDeviceCreation) {
+    TestDevice device;
+    Renderer renderer{{}, device};
+    const ShaderUniform surface{0, sizeof(u32), "surface"};
+    for (const auto& uniforms :
+         {std::vector<ShaderUniform>{{0, sizeof(u32), ""}},
+          std::vector<ShaderUniform>{surface, surface}}) {
+        const auto shader = renderer.createShader(
+            {.byteCode = Bytes{'A'}, .uniforms = uniforms}
+        );
+        ASSERT_FALSE(shader);
+        EXPECT_EQ(shader.error().code(), kc::ErrorCode::invalidArgument);
+        EXPECT_TRUE(device.shaders.empty());
+    }
+}
+
+TEST_F(Assets, MaterialAssemblyDefersShaderCompatibilityToSubmission) {
+    const auto shader = proxy.createShader({
+        .byteCode = Bytes{'A'},
+        .uniforms = {{0, sizeof(u32), "surface"}},
+    });
+    ASSERT_TRUE(shader);
+    const auto material = Material::create(
+        *shader,
+        {.blocks = {ShaderParameterBlock::fromValue("surface", u64{3})}}
+    );
+    ASSERT_TRUE(material);
+    const auto request = RenderRequestBuilder{}
+                             .addView({.target = SurfaceHandle{0}})
+                             .addDraw({.material = *material})
+                             .build();
+    const auto r = proxy.submit(request);
+    ASSERT_FALSE(r);
+    EXPECT_EQ(r.error().code(), kc::ErrorCode::invalidArgument);
+    EXPECT_NE(r.error().message().find("size mismatch for surface"), Str::npos);
     ASSERT_TRUE(proxy.flushRenderer());
     EXPECT_TRUE(device.recorder.encoder.parameterBindings.empty());
     EXPECT_TRUE(proxy.destroyShader(*shader));
@@ -867,14 +903,12 @@ TEST(GeometryRanges, SharesBuffersAcrossMaterialsAndRetainsAcceptedSections) {
     });
     ASSERT_TRUE(primitive);
     ASSERT_TRUE(shader);
-    const auto interface = renderer.getShaderInterface(*shader);
-    ASSERT_TRUE(interface);
     const auto left = Material::create(
-        *interface,
+        *shader,
         {.blocks = {ShaderParameterBlock::fromValue("surface", u32{3})}}
     );
     const auto right = Material::create(
-        *interface,
+        *shader,
         {.blocks = {ShaderParameterBlock::fromValue("surface", u32{9})}}
     );
     ASSERT_TRUE(left);
@@ -895,13 +929,12 @@ TEST(GeometryRanges, SharesBuffersAcrossMaterialsAndRetainsAcceptedSections) {
                                   .indexRange = IndexRange{3, 3}}}}
                        )
                        .build();
-    ASSERT_TRUE(request);
-    const auto submitted = *request;
-    ASSERT_TRUE(renderer.submit(*request));
+    const auto submitted = request;
+    ASSERT_TRUE(renderer.submit(request));
     device.busy = true;
     renderer.tick();
     EXPECT_TRUE(device.recorder.encoder.indexedDraws.empty());
-    request->scene.items.clear();
+    request.scene.items.clear();
     renderer.destroyPrimitive(*primitive);
 
     const auto& encoder = device.recorder.encoder;
@@ -1122,53 +1155,35 @@ TEST_F(Assets, ShaderReloadKeepsPublishedResourceWhenCreationIsRejected) {
     EXPECT_EQ(std::get<RendererDestroyShader>(*release).handle, original);
 }
 
-TEST_F(Assets, ShaderInterfaceFollowsThePublishedVersion) {
-    std::ofstream(directory / "shader.bin.json") << R"({
-        "entryPoints": [{"stage": "vertex", "name": "vertexMain", "parameters": []}],
-        "globalScope": {"parameters": [{
-            "name": "transform", "binding": {"index": 0},
-            "type": {"kind": "constantBuffer", "elementVarLayout": {"type": {
-                "sizes": [{"kind": "uniform", "value": 64}], "fields": []
-            }}}
-        }]}
-    })";
+TEST_F(Assets, MaterialsMustBeRebuiltAfterShaderReplacement) {
     auto shader = assets->loadShader("shader.bin");
     ASSERT_TRUE(shader);
-    EXPECT_EQ(shader->interface().error().code(), ErrorCode::assetNotReady);
     publish();
-
-    const ShaderRef& reference = *shader;
-    const auto original = reference.interface();
-    ASSERT_TRUE(original);
-    EXPECT_EQ(original->handle, *shader->handle());
-    ASSERT_EQ(original->parameters.size(), 1);
-    EXPECT_EQ(original->parameters.front().name, "transform");
-    EXPECT_EQ(original->parameters.front().size, 64);
-
+    const auto originalHandle = shader->handle();
+    ASSERT_TRUE(originalHandle);
+    const auto material = Material::create(*originalHandle, {});
+    ASSERT_TRUE(material);
+    const auto request = RenderRequestBuilder{}
+                             .addView({.target = SurfaceHandle{0}})
+                             .addDraw({.material = *material})
+                             .build();
+    ASSERT_TRUE(proxy.submit(request));
     writeShader('B');
     ASSERT_TRUE(shader->reload());
-    const auto pending = reference.interface();
-    ASSERT_TRUE(pending);
-    EXPECT_EQ(pending->handle, original->handle);
-    ASSERT_EQ(pending->parameters.size(), 1);
-    EXPECT_EQ(pending->parameters.front().name, "transform");
     publish();
-
-    const auto replacement = reference.interface();
+    const auto replacement = shader->handle();
     ASSERT_TRUE(replacement);
-    EXPECT_EQ(replacement->handle, *shader->handle());
-    EXPECT_NE(replacement->handle, original->handle);
-    EXPECT_TRUE(replacement->parameters.empty());
-    // Previously returned snapshots retain their captured layout.
-    EXPECT_EQ(original->parameters.front().name, "transform");
-
-    writeShader('!');
-    ASSERT_TRUE(shader->reload());
-    publish();
-    const auto afterFailure = reference.interface();
-    ASSERT_TRUE(afterFailure);
-    EXPECT_EQ(afterFailure->handle, replacement->handle);
-    EXPECT_TRUE(afterFailure->parameters.empty());
+    EXPECT_NE(*replacement, *originalHandle);
+    EXPECT_EQ(material->shader(), *originalHandle);
+    EXPECT_FALSE(proxy.submit(request));
+    const auto rebuilt = Material::create(*replacement, {});
+    ASSERT_TRUE(rebuilt);
+    EXPECT_TRUE(proxy.submit(
+        RenderRequestBuilder{}
+            .addView({.target = SurfaceHandle{0}})
+            .addDraw({.material = *rebuilt})
+            .build()
+    ));
 }
 
 TEST_F(Assets, DoesNotCacheUnusedShadersOrDeduplicateProceduralTextures) {
@@ -1347,9 +1362,6 @@ TEST(AssetReference, EmptyReferencesCannotAccessResources) {
     EXPECT_FALSE(sampler.handle());
     EXPECT_FALSE(shader.handle());
     EXPECT_FALSE(shader.reload());
-    EXPECT_EQ(
-        shader.interface().error().code(), kc::ErrorCode::invalidArgument
-    );
     EXPECT_FALSE(texture.handle());
     EXPECT_FALSE(texture.replace({}));
     EXPECT_FALSE(shader.pending());

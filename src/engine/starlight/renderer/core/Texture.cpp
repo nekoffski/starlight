@@ -1,0 +1,29 @@
+#include "Texture.hh"
+
+#include <algorithm>
+#include <unordered_set>
+
+namespace sl {
+
+void ShaderResourceDependencies::mergeWith(
+    const ShaderResourceDependencies& other
+) {
+    if (this != &other) {
+        textures.insert(
+            textures.end(), other.textures.begin(), other.textures.end()
+        );
+        samplers.insert(
+            samplers.end(), other.samplers.begin(), other.samplers.end()
+        );
+    }
+    std::unordered_set<TextureHandle> seenTextures;
+    std::erase_if(textures, [&](TextureHandle handle) {
+        return not seenTextures.insert(handle).second;
+    });
+    std::unordered_set<SamplerHandle> seenSamplers;
+    std::erase_if(samplers, [&](SamplerHandle handle) {
+        return not seenSamplers.insert(handle).second;
+    });
+}
+
+}  // namespace sl

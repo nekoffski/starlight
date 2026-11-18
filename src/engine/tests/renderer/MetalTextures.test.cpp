@@ -124,13 +124,7 @@ TEST(MetalTextures, SamplesNonzeroIndicesAndRejectsStaleHandles) {
     );
     const std::array<sl::u32, 4> indices{texture->id, sampler->id, 0, 0};
     const auto material = sl::Material::create(
-        {
-            .handle = sl::ShaderHandle{0},
-            .parameters =
-                {{"draw", sizeof(indices)},
-                 {"transform", sizeof(sl::Mat4f)},
-                 {"view", sizeof(sl::CameraMatrices)}},
-        },
+        sl::ShaderHandle{0},
         {
             .blocks = {sl::ShaderParameterBlock::fromValue("draw", indices)},
             .resources = {{*texture}, {*sampler}},
@@ -153,8 +147,7 @@ TEST(MetalTextures, SamplesNonzeroIndicesAndRejectsStaleHandles) {
     };
     const auto request =
         sl::RenderRequestBuilder{}.addView(view).addDraw(draw).build();
-    ASSERT_TRUE(request);
-    const auto& usage = request->resources;
+    const auto& usage = request.resources;
     {
         sl::MetalRenderPassEncoder encoder{resources, nativeEncoder};
         EXPECT_FALSE(encoder.setShaderParameters(shader, {}, usage));
@@ -177,8 +170,8 @@ TEST(MetalTextures, SamplesNonzeroIndicesAndRejectsStaleHandles) {
             );
         }
         const auto blocks = sl::combineShaderParameterBlocks(
-            request->scene.items.front().parameters,
-            request->views.front().parameters
+            request.scene.items.front().parameters,
+            request.views.front().parameters
         );
         auto invalidShader = shader;
         invalidShader.uniforms.front().binding = sl::metalVertexBufferIndex;
@@ -232,7 +225,6 @@ TEST(MetalTextures, SamplesNonzeroIndicesAndRejectsStaleHandles) {
     );
     const auto transformedRequest =
         sl::RenderRequestBuilder{}.addView(view).addDraw(draw).build();
-    ASSERT_TRUE(transformedRequest);
     auto* transformedCommands = context.commandQueue().commandBuffer();
     auto* transformedEncoder = transformedCommands->renderCommandEncoder(pass);
     ASSERT_NE(transformedEncoder, nullptr);
@@ -240,11 +232,11 @@ TEST(MetalTextures, SamplesNonzeroIndicesAndRejectsStaleHandles) {
     {
         sl::MetalRenderPassEncoder encoder{resources, transformedEncoder};
         const auto blocks = sl::combineShaderParameterBlocks(
-            transformedRequest->scene.items.front().parameters,
-            transformedRequest->views.front().parameters
+            transformedRequest.scene.items.front().parameters,
+            transformedRequest.views.front().parameters
         );
         const auto r = encoder.setShaderParameters(
-            shader, blocks, transformedRequest->resources
+            shader, blocks, transformedRequest.resources
         );
         ASSERT_TRUE(r) << r.error().message();
         encoder.draw(3);

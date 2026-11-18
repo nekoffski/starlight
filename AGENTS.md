@@ -36,7 +36,7 @@ Starlight is a C++23 game engine built with CMake and Conan 2. Start with
 - `src/engine/starlight/renderer/`: `frontend/` handles draw preparation, requests,
   and graphs, `executor/` dispatches render-thread commands, `rhi/` defines device interfaces,
   `core/` contains resource descriptions and handles, and `shading/` stores
-  validated CPU material data.
+  reusable CPU material data.
 - `src/engine/starlight/platform/`: SDL windows and backend code. Metal has a
   device implementation; Vulkan device selection currently returns null.
 - `src/sandbox/main.cpp`: engine rendering example. `src/editor/main.cpp` is

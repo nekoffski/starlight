@@ -29,6 +29,10 @@ struct SamplerDescription {
 struct ShaderResourceDependencies {
     std::vector<TextureHandle> textures;
     std::vector<SamplerHandle> samplers;
+
+    // Merges into this list in first-seen order, deduplicating complete
+    // handles.
+    void mergeWith(const ShaderResourceDependencies& other);
 };
 
 }  // namespace sl

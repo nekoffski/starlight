@@ -13,17 +13,16 @@ struct ShaderParameters {
 class Material {
    public:
     static Result<Material> create(
-        ShaderInterface shaderInterface, ShaderParameters parameters
+        ShaderHandle shader, ShaderParameters parameters
     );
 
-    const ShaderInterface& shaderInterface() const { return m_shaderInterface; }
-
+    ShaderHandle shader() const { return m_shader; }
     const ShaderParameters& parameters() const { return m_parameters; }
 
    private:
-    Material(ShaderInterface shaderInterface, ShaderParameters parameters);
+    explicit Material(ShaderHandle shader, ShaderParameters parameters);
 
-    ShaderInterface m_shaderInterface;
+    ShaderHandle m_shader;
     ShaderParameters m_parameters;
 };
 

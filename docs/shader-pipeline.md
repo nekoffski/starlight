@@ -112,39 +112,29 @@ the single object matrix is 64 bytes. Camera projection does not add depth testi
 
 ## CPU materials and draw preparation
 
-[`ShaderRef::interface()`](../src/engine/starlight/asset/Shader.cpp) queries its
-currently published shader through
-[`RendererProxy::getShaderInterface()`](../src/engine/starlight/renderer/RendererProxy.cpp).
-The proxy queries the shader on the render thread and blocks the caller until
-the query completes. Each call builds an owned
-[`ShaderInterface`](../src/engine/starlight/renderer/core/Shader.hh) snapshot:
-the concrete shader handle and ordinary parameter block names/sizes. Native
-binding locations and resource-table layouts remain in the backend description.
-The snapshot neither retains the GPU shader nor follows asset shader updates.
-An empty shader reference returns an invalid-argument error; initial creation
-reports not-ready until published by the asset update. Pending or failed
-replacement keeps the previous shader available. A successful publication makes
-subsequent queries return the new handle and layout; callers rebuild materials
-to capture it. The lower-level proxy query remains available for directly
-managed renderer shaders.
+[`ShaderRef::handle()`](../src/engine/starlight/asset/Asset.hh) exposes the
+currently published shader handle. An empty reference returns an error; initial
+creation reports not-ready until asset update publishes it. Pending or failed
+replacement preserves the previous handle. Successful replacement publishes a
+new handle; existing materials and request bytes must be rebuilt explicitly.
 
 [`Material`](../src/engine/starlight/renderer/shading/Material.hh) is a CPU value
-that captures this interface and a `ShaderParameters` value: named blocks plus
-explicit texture/sampler dependencies. Construction validates the supplied
-blocks against the captured layout. Supplied blocks are material-owned; the
-remaining shader blocks must be provided by the draw or its view. Names do not imply scope:
-the demo's `draw` texture-index block belongs to its material, while `transform`
-is supplied per draw and `view` per render view.
+containing a non-owning shader handle and `ShaderParameters`: reusable named
+blocks plus explicit texture/sampler dependencies. Construction rejects an
+invalid handle value, but does not check resource liveness or shader compatibility.
+Materials store no reflected shader layout. The backend shader description is
+the authoritative metadata for the created shader. `ShaderDescription::validateParameterNames()` rejects
+empty or duplicate parameter names; renderer creation calls it before the device.
 
 [`MaterialBuilder`](../src/engine/starlight/renderer/shading/MaterialBuilder.hh)
-provides fluent construction from an owned shader-interface snapshot. It adds
+provides fluent construction from a shader handle. It adds
 named blocks and explicit texture/sampler dependencies, then delegates `build()`
-to `Material::create()` for validation. Each build copies an independent material
+to `Material::create()` to reject invalid handle values. Each build copies an independent material
 value; extending the builder does not change earlier materials. The typed
 `addParameter()` overload uses `ShaderParameterBlock::fromValue()` without
 repacking data. Dependency methods do not write shader indices into blocks.
 
-Materials expose read-only access to their captured interface and parameters;
+Materials expose read-only access to their captured shader handle and parameters;
 they do not accept or compose draw inputs.
 
 [`RenderRequestBuilder`](../src/engine/starlight/renderer/frontend/RenderRequestBuilder.hh)
@@ -156,30 +146,18 @@ Only the material is borrowed. Its owner must keep it alive and at a stable
 address through every `build()` using that draw, including later builds if the
 builder is retained. Material access must not race with modification/destruction.
 
-`addDraw()` only collects inputs. `build() const` reads current material values,
-combines them with the collected draw blocks, validates the union with every
-view's blocks, and returns an owned
-`Result<RenderRequest>`. It rejects unknown names, wrong sizes, missing blocks,
-and duplicate names, including overlaps across material, draw, and view scopes.
-Validation is at block granularity; it does not inspect fields, pack bytes,
-or infer resource use. Material and draw declarations must include every
-resource their bytes can select, including indirect candidates.
-
-Block validation is shared with material construction through
-[`ShaderParameterValidator::validateProvided()`](../src/engine/starlight/renderer/core/Shader.cpp).
-Material construction validates its own subset; the request builder uses the
-same validator's `validateAll()` method and additionally
-requires every shader block to be supplied for each draw/view pair. A failed build returns no partial
-request and leaves the builder inputs unchanged. Builds can be repeated without
-consuming the builder. A material value replaced before a later build is read
-again; previously built requests remain unchanged and contain no material refs.
+`build() const` reads current material values and returns an owned `RenderRequest`
+directly. It combines material and draw blocks; views remain separate. Building
+does not validate shader compatibility or query the renderer. Repeated builds
+read current material values without changing previously built requests.
 
 [`RenderRequestBuilder::build()`](../src/engine/starlight/renderer/frontend/RenderRequestBuilder.cpp)
 combines material, draw, and frame dependencies, deduplicating complete handles
 including their generations. An optional existing request can seed the builder;
-its raw items are preserved and keep their render-thread block validation.
-Dependency merging uses temporary hash sets while preserving first-seen order
-in the returned vectors. Layout/block name checks also use temporary sets.
+its raw items are preserved and use the same acceptance validation.
+[`ShaderResourceDependencies::mergeWith()`](../src/engine/starlight/renderer/core/Texture.cpp)
+merges into the destination in place, removes duplicates using temporary hash
+sets, and preserves first-seen order. Source lists remain unchanged.
 The resulting request owns all bytes and dependencies and uses the existing
 submission path; there are no material commands or GPU material handles.
 Request assembly belongs to the renderer frontend; the material module has no
@@ -194,13 +172,21 @@ those in raw requests or later views/items. Requests without views require
 complete item blocks. Backend-native binding restrictions are still checked
 when recording.
 
+Parameter validation does not inspect fields, pack bytes, transpose matrices or infer
+resource dependencies. Declarations must include every resource that parameter
+bytes might select, including indirect candidates.
+
+Scope comes from where blocks are supplied: the demo's `draw` texture-index
+block belongs to its material, `transform` is supplied per draw and `view` per
+render view. Block names do not prescribe scope; overlapping names are errors.
+
 Materials do not own shaders, textures, samplers, or primitives. External owners
 must keep handles usable for subsequent submissions. Backend validation still
 checks live resources and actual bindings. Previously accepted frames retain
 the shader, texture, sampler, and primitive retirement guarantee described in
 [Renderer messaging](renderer-messaging.md). Replacing a material value affects subsequent
 preparation; already prepared requests remain unchanged. Using a replacement
-shader requires constructing a material with that shader's interface.
+shader requires constructing a material with that shader's handle.
 
 ## Mixed resource binding
 
@@ -398,15 +384,12 @@ shader-cache setup failure, and allocation points through texture/sampler/geomet
 creation, verifying that every accepted creation is released at shutdown.
 
 [`Materials.test.cpp`](../src/engine/tests/renderer/Materials.test.cpp) covers
-material/draw block validation, dependency union, and independent owned draw
-snapshots. [`Textures.test.cpp`](../src/engine/tests/renderer/Textures.test.cpp)
-also checks raw-request rejection for invalid blocks, completeness for every
-item/view, overlap across scopes, and viewless requests. The proxy test in
-[`AssetSystem.test.cpp`](../src/engine/tests/asset/AssetSystem.test.cpp) verifies
-parameter errors reach submission replies without recording a frame.
-The shader-interface test in
-[`Textures.test.cpp`](../src/engine/tests/renderer/Textures.test.cpp) checks the
-command reply's copied metadata and invalid handles.
+material values, invalid handle values, dependency union and independent owned
+request snapshots. [`Textures.test.cpp`](../src/engine/tests/renderer/Textures.test.cpp)
+checks raw-request block errors and completeness for every item/view.
+[`AssetSystem.test.cpp`](../src/engine/tests/asset/AssetSystem.test.cpp) checks
+material assembly followed by submission validation, error replies without
+recording, and rebuilding materials after shader replacement.
 [`Textures.test.cpp`](../src/engine/tests/renderer/Textures.test.cpp) covers CPU
 checkerboard output, owned column-major matrix copies, pending-frame retirement
 order, and Metal/SPIR-V-style

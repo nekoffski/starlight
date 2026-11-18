@@ -38,8 +38,7 @@ eager, synchronous result composition. `then` chains fallible steps, `transform`
 maps values, and `check`/`inspect` preserve values while validating/observing
 them. `mapError` and `recover` handle errors. Success steps stop on failure;
 exceptions propagate. See [kcore's ownership and forwarding rules](../external/kcore/README.md#result-pipelines).
-Shader loading/reload, [material creation](../src/engine/starlight/renderer/shading/Material.cpp),
-and [Metal parameter binding](../src/engine/starlight/platform/metal/MetalRenderPass.cpp)
+Shader loading/reload and [Metal parameter binding](../src/engine/starlight/platform/metal/MetalRenderPass.cpp)
 use these chains for dependent steps. Asset store updates keep explicit control
 flow to attempt independent cleanup after an error.
 
