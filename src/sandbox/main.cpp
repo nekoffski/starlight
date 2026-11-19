@@ -1,11 +1,10 @@
-
-
 #include <algorithm>
+#include <kcore/Unwrap.hh>
 #include <kcore/io/FileSystem.hh>
 
 #include "starlight/asset/AssetSystem.hh"
 #include "starlight/asset/MaterialBuilder.hh"
-#include "starlight/asset/Mesh.hh"
+#include "starlight/asset/Model.hh"
 #include "starlight/asset/Texture.hh"
 #include "starlight/camera/OrbitCameraController.hh"
 #include "starlight/core/Config.hh"
@@ -41,8 +40,7 @@ int main() {
 
     auto proxy = rs.createRendererProxy();
     auto mainBus = es.createBus();
-    auto target = proxy.createRenderTarget(window);
-    log::expect(target);
+    const auto target = kc::unwrap(proxy.createRenderTarget(window));
 
     std::atomic_bool running{true};
 
@@ -55,33 +53,27 @@ int main() {
         log::info("Window resized: {}x{}", event.width, event.height);
     });
 
-    auto shader = as.loadShader("shaders/simple.metallib");
-    log::expect(shader);
+    const auto shader = kc::unwrap(as.loadShader("shaders/simple.metallib"));
 
     const auto cubeData = ProceduralGeometry::cube();
-    auto geometry = as.createGeometry(cubeData);
-    log::expect(geometry);
+    const auto geometry = kc::unwrap(as.createGeometry(cubeData));
 
-    auto checkerboard = makeCheckerboard(64, 8);
-    log::expect(checkerboard);
-    auto texture = as.createTexture(*checkerboard);
-    log::expect(texture);
-    auto sampler = as.createSampler({});
-    log::expect(sampler);
-    auto smoothSampler = as.createSampler({.filter = TextureFilter::linear});
-    log::expect(smoothSampler);
+    const auto checkerboard = kc::unwrap(makeCheckerboard(64, 8));
+    const auto texture = kc::unwrap(as.createTexture(checkerboard));
+    const auto sampler = kc::unwrap(as.createSampler({}));
+    const auto smoothSampler =
+        kc::unwrap(as.createSampler({.filter = TextureFilter::linear}));
 
-    log::expect(as.waitForPending());
-    const auto material = MaterialBuilder{*shader}
-                              .withBaseColorTexture(*texture, *sampler)
-                              .build();
-    const auto smoothMaterial =
-        MaterialBuilder{*shader}
-            .withBaseColorTexture(*texture, *smoothSampler)
-            .build();
-    log::expect(material);
-    log::expect(smoothMaterial);
-    const std::array sectionMaterials{*material, *smoothMaterial};
+    kc::unwrap(as.waitForPending());
+    const auto material = kc::unwrap(
+        MaterialBuilder{shader}.withBaseColorTexture(texture, sampler).build()
+    );
+    const auto smoothMaterial = kc::unwrap(
+        MaterialBuilder{shader}
+            .withBaseColorTexture(texture, smoothSampler)
+            .build()
+    );
+    const std::array sectionMaterials{material, smoothMaterial};
     constexpr u32 indicesPerFace = 6;
     std::vector<MeshPart> cubeParts;
     for (u32 firstIndex = 0; firstIndex < cubeData.indexCount;
@@ -89,13 +81,14 @@ int main() {
         const auto materialIndex =
             (firstIndex / indicesPerFace) % sectionMaterials.size();
         cubeParts.push_back({
-            .geometry = *geometry,
+            .geometry = geometry,
             .indexRange = IndexRange{firstIndex, indicesPerFace},
             .material = sectionMaterials[materialIndex],
         });
     }
-    const auto cube = Mesh::create(std::move(cubeParts));
-    log::expect(cube);
+    const auto cube = kc::unwrap(Mesh::create(std::move(cubeParts)));
+    const auto model =
+        kc::unwrap(Model::create({{.name = "cube", .mesh = cube}}));
 
     constexpr f32 wheelScaleStep = 0.05f;
     f32 geometryScale = 1.0f;
@@ -103,7 +96,7 @@ int main() {
     bool rotating = true;
     EulerCamera camera;
     OrbitCameraController cameraController;
-    log::expect(camera.setPose({.position = Vec3f{0.0f, 0.0f, 3.0f}}));
+    kc::unwrap(camera.setPose({.position = Vec3f{0.0f, 0.0f, 3.0f}}));
 
     mainBus.on<KeyPressedEvent>([&](const auto& event) {
         if (event.window == window->id() && event.key == Key::escape &&
@@ -126,7 +119,7 @@ int main() {
 
     auto previousUpdate = Clock::now();
     while (running) {
-        log::expect(as.update());
+        kc::unwrap(as.update());
         window->pollEvents();
         es.dispatch();
 
@@ -137,7 +130,7 @@ int main() {
         const auto deltaTime =
             std::chrono::duration<f32>(now - previousUpdate).count();
         previousUpdate = now;
-        log::expect(cameraController.update(camera, *window, deltaTime));
+        kc::unwrap(cameraController.update(camera, *window, deltaTime));
         if (rotating) {
             angle += deltaTime;
         }
@@ -146,14 +139,14 @@ int main() {
             std::this_thread::sleep_for(50ms);
             continue;
         }
-        const auto matrices = camera.matrices(f32(size.x) / f32(size.y));
-        log::expect(matrices);
+        const auto matrices =
+            kc::unwrap(camera.matrices(f32(size.x) / f32(size.y)));
         RenderRequestBuilder requestBuilder;
         requestBuilder
             .addView({
-                .target = *target,
+                .target = target,
                 .parameters = {ShaderParameterBlock::fromValue(
-                    "view", *matrices
+                    "view", matrices
                 )},
             })
             .setClearColor({0.2f, 0.2f, 0.6f, 1.0f});
@@ -161,18 +154,10 @@ int main() {
             Mat4f{1.0f}, angle, glm::normalize(Vec3f{0.5f, 1.0f, 0.25f})
         );
         modelToWorld = glm::scale(modelToWorld, Vec3f{geometryScale});
-        requestBuilder.addMesh({
-            .mesh = *cube,
-            .parameters = {
-                .blocks = {
-                    ShaderParameterBlock::fromValue("transform", modelToWorld)
-                }
-            },
-        });
+        requestBuilder.addModel({.model = model, .modelToWorld = modelToWorld});
 
-        auto request = requestBuilder.build();
-        log::expect(request);
-        const auto r = proxy.submit(*request);
+        const auto request = kc::unwrap(requestBuilder.build());
+        const auto r = proxy.submit(request);
         if (not r) {
             if (r.error().code() == ErrorCode::tooManyFrameRequests) {
                 log::debug(

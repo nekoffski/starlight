@@ -185,7 +185,9 @@ its compiler profile; bootstrap again afterward.
   validation and primitive retirement: drain accepted frames, wait for GPU idle,
   then release buffers and erase the primitive record. See `docs/geometry.md`.
   CPU meshes retain geometry/material references per part and are shared through
-  MeshRef. Mesh draws retain these owners through request preparation; retain an
+  MeshRef. CPU models share parent-first node arrays with local matrices and mesh
+  references through ModelRef. Model draws compose node matrices into the engine's
+  `transform` block. Model/mesh draws retain owners through preparation; retain an
   owner through submission acceptance. CPU materials retain shader/texture/sampler
   references and are shared through MaterialRef. Request preparation rejects captured handles after successful
   asset replacement; rebuild bindings and packed indices. Release material and other asset references,

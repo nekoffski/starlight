@@ -153,6 +153,9 @@ dependencies remain non-owning and require separate owners through acceptance.
 `addMesh()` collects a `MeshDraw`, retaining a shared mesh and all its geometry
 and materials. Build expands its parts in insertion order into the same material
 preparation path; per-draw blocks apply to each part. See [CPU meshes](geometry.md#cpu-meshes).
+`addModel()` retains a shared model hierarchy and composes its node matrices with
+an instance matrix, generating a `transform` block per mesh-bearing node before
+mesh expansion. See [CPU models](geometry.md#cpu-models).
 
 `build() const` returns `Result<RenderRequest>`, rejecting null or stale materials.
 It combines material and draw blocks; views remain separate. Building

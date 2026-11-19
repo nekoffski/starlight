@@ -10,6 +10,7 @@ add_library(starlight STATIC
     "starlight/asset/loaders/ShaderLoader.cpp"
     "starlight/asset/loaders/ShaderReflection.cpp"
     "starlight/asset/Mesh.cpp"
+    "starlight/asset/Model.cpp"
     "starlight/asset/Texture.cpp"
     # -- camera
     "starlight/camera/EulerCamera.cpp"

@@ -98,3 +98,13 @@ contain no instance transform. See [`Mesh`](../src/engine/starlight/asset/Mesh.h
 **Mesh draw**:
 A retained mesh reference and copied per-draw parameters. Request building
 expands each part into a renderer item, using that part's material and geometry.
+
+**Model**:
+A shared read-only array of named nodes with parent indices, local matrices and
+optional shared meshes. Parents precede children; roots have no parent and
+grouping nodes have no mesh. See [`Model`](../src/engine/starlight/asset/Model.hh).
+
+**Model draw**:
+A model reference, instance matrix and extra parameters. Request preparation
+composes node world matrices and generates the engine's `transform` blocks before
+expanding mesh parts into renderer items.

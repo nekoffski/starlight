@@ -16,7 +16,8 @@ through draw preparation and submission, then release it before asset shutdown.
 The [sandbox](../src/sandbox/main.cpp) uploads one procedural cube and creates a
 shared CPU mesh once at startup. Its six face ranges alternate nearest/linear
 checkerboard materials while sharing the same uploaded vertex/index buffers.
-Each frame supplies a rotation/scale block to draw that mesh.
+A single-node CPU model references the mesh. Each frame supplies its instance
+matrix; model preparation generates the per-node transform block.
 
 ## CPU geometry data
 
@@ -65,6 +66,39 @@ The builder retains mesh geometry and materials; keep it or another owner alive
 through submission acceptance. Produced requests contain only copied bytes and
 non-owning handles. Releasing CPU owners after acceptance uses the existing
 renderer retirement guarantee. Meshes contain no instance transform or hierarchy.
+
+## CPU models
+
+[`Model`](../src/engine/starlight/asset/Model.hh) holds a shared read-only array of
+`ModelNode` values. Each node has a name, an optional parent index, a finite
+`localToParent` matrix, and an optional `MeshRef`. A node without a parent is a
+root; one without a mesh is a grouping node. Multiple roots and repeated mesh
+references are supported. Names may be empty or repeated; parent links use array
+indices. Local matrices are stored directly, with no TRS decomposition or second
+cached representation.
+
+`Model::create()` requires a nonempty array with every parent preceding its
+children. This ordering rejects cycles and invalid parent indices and permits
+iterative transform composition. It copies/moves the node array; source edits do
+not change the model. Meshes retain the geometry and materials. Models are CPU
+compositions, not records in `AssetSystem`.
+
+[`RenderRequestBuilder::addModel()`](../src/engine/starlight/scene/RenderRequestBuilder.cpp)
+collects a `ModelDraw` containing a strong `ModelRef`, a copied `modelToWorld`
+matrix and extra shader parameters. Build computes each node's world matrix as
+`parentToWorld * localToParent`, starting roots with the instance matrix. It
+rejects non-finite instance matrices and composition overflow. Mesh-bearing nodes
+expand through the existing mesh preparation path in array order; grouping nodes
+emit no items. Mixed model, mesh and primitive batch draws retain insertion order.
+
+Model draws use the engine shader convention of one `transform` block containing
+a column-major `Mat4f` per mesh-bearing node. Additional blocks are copied to each
+node's draws. Supplying another `transform` block causes renderer acceptance to
+reject the duplicate; it does not override the generated matrix. Generic custom
+parameter layouts remain available through mesh and primitive batch draws.
+Keep a model/builder or other resource owners alive through submission acceptance.
+The [sandbox](../src/sandbox/main.cpp) wraps its cube mesh in a single-node model
+and submits the spinning instance using `addModel()`.
 
 ## Procedural cube
 
@@ -155,8 +189,9 @@ blocking retirement approach used for shaders, textures, and samplers.
 ## Checks
 
 [`AssetSystem.test.cpp`](../src/engine/tests/asset/AssetSystem.test.cpp) checks
-shared mesh/geometry/material ownership, multiple uploads and sections, per-instance
-snapshots, mixed draw order, mesh validation, owned upload bytes, readiness,
+shared model/mesh/geometry/material ownership, hierarchy composition, multiple
+uploads and sections, per-instance snapshots, mixed draw order, mesh validation,
+owned upload bytes, readiness,
 last-reference cleanup, shutdown, invalid uploads,
 partial allocation errors/exceptions, stale handles, rejected creation commands,
 and accepted-frame release ordering. The
@@ -179,3 +214,9 @@ skips without a Metal device.
 
 [`Cube.test.cpp`](../src/engine/tests/geometry/Cube.test.cpp) checks dimensions,
 counts, face normals, UV coverage, index bounds, and outward triangle winding.
+
+[`Model.test.cpp`](../src/engine/tests/asset/Model.test.cpp) checks node snapshots,
+grouping nodes, multiple roots, parent ordering and non-finite local matrices.
+Model draw tests in `AssetSystem.test.cpp` cover nested noncommuting transforms,
+instance snapshots, shared asset retention, duplicate transform rejection and
+composition overflow.

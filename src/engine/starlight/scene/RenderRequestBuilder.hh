@@ -4,7 +4,7 @@
 #include <variant>
 #include <vector>
 
-#include "starlight/asset/Mesh.hh"
+#include "starlight/asset/Model.hh"
 #include "starlight/renderer/frontend/RenderRequest.hh"
 
 namespace sl {
@@ -20,6 +20,12 @@ struct PrimitiveBatchDraw {
 // Retains the mesh, including its geometry and materials.
 struct MeshDraw {
     MeshRef mesh;
+    ShaderParameters parameters;
+};
+
+struct ModelDraw {
+    ModelRef model;
+    Mat4f modelToWorld{1.0f};
     ShaderParameters parameters;
 };
 
@@ -48,10 +54,15 @@ class RenderRequestBuilder {
         return *this;
     }
 
+    RenderRequestBuilder& addModel(ModelDraw draw) {
+        m_draws.push_back(std::move(draw));
+        return *this;
+    }
+
     Result<RenderRequest> build() const;
 
    private:
-    using Draw = std::variant<PrimitiveBatchDraw, MeshDraw>;
+    using Draw = std::variant<PrimitiveBatchDraw, MeshDraw, ModelDraw>;
 
     RenderRequest m_request;
     std::vector<Draw> m_draws;

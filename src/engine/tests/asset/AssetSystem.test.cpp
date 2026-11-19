@@ -729,6 +729,120 @@ TEST_F(Assets, MeshCreationRejectsEmptyPartsMissingAssetsAndPendingGeometry) {
     EXPECT_EQ(r.error().code(), kc::ErrorCode::invalidArgument);
 }
 
+TEST_F(Assets, ModelDrawsComposeHierarchyRetainAssetsAndKeepInstanceSnapshots) {
+    std::ofstream(directory / "shader.bin.json") << R"({
+        "entryPoints": [{"stage": "vertex", "name": "vertexMain", "parameters": []}],
+        "globalScope": {"parameters": [{"name": "transform", "binding": {"index": 0},
+            "type": {"kind": "constantBuffer", "elementVarLayout": {"type": {
+                "sizes": [{"kind": "uniform", "value": 64}], "fields": []
+            }}}}]}
+    })";
+    std::weak_ptr<const Model> weak;
+    {
+        auto shader = assets->loadShader("shader.bin");
+        auto geometry = assets->createGeometry(triangleGeometry());
+        ASSERT_TRUE(shader);
+        ASSERT_TRUE(geometry);
+        publish();
+        auto material = MaterialBuilder{*shader}.build();
+        ASSERT_TRUE(material);
+        auto mesh =
+            Mesh::create({{.geometry = *geometry, .material = *material}});
+        ASSERT_TRUE(mesh);
+        const auto translation = glm::translate(Mat4f{1.0f}, Vec3f{2, 0, 0});
+        const auto rotation =
+            glm::rotate(Mat4f{1.0f}, glm::radians(90.0f), Vec3f{0, 0, 1});
+        const auto child = glm::translate(Mat4f{1.0f}, Vec3f{0, 3, 0});
+        auto model = Model::create({
+            {.name = "root", .localToParent = translation},
+            {.name = "group", .parent = 0, .localToParent = rotation},
+            {.name = "child",
+             .parent = 1,
+             .localToParent = child,
+             .mesh = *mesh},
+            {.name = "independent root", .mesh = *mesh},
+        });
+        ASSERT_TRUE(model);
+        weak = *model;
+        const ShaderParameters identityParameters{
+            .blocks = {
+                ShaderParameterBlock::fromValue("transform", Mat4f{1.0f})
+            }
+        };
+        const ModelDraw duplicateDraw{
+            .model = *model, .parameters = identityParameters
+        };
+        const auto duplicate =
+            RenderRequestBuilder{}.addModel(duplicateDraw).build();
+        ASSERT_TRUE(duplicate);
+        EXPECT_FALSE(proxy.submit(*duplicate));
+        const auto first = glm::scale(Mat4f{1.0f}, Vec3f{2.0f});
+        const auto second = glm::translate(Mat4f{1.0f}, Vec3f{-5, 0, 0});
+        ModelDraw draw{.model = *model, .modelToWorld = first};
+        RenderRequestBuilder builder;
+        builder.addView({.target = SurfaceHandle{0}}).addModel(draw);
+        builder.addDraw(
+            {.material = *material, .parameters = identityParameters}
+        );
+        draw.modelToWorld = second;
+        builder.addModel(draw);
+        draw = {};
+        shader = ShaderRef{};
+        geometry = GeometryRef{};
+        material->reset();
+        mesh->reset();
+        model->reset();
+        publish();
+        EXPECT_FALSE(weak.expired());
+        EXPECT_EQ(device.buffers.size(), 2);
+        const auto request = builder.build();
+        ASSERT_TRUE(request);
+        ASSERT_EQ(request->scene.items.size(), 5);
+        const auto firstChild = first * translation * rotation * child;
+        const auto secondChild = second * translation * rotation * child;
+        const std::array expected{
+            firstChild, first, Mat4f{1.0f}, secondChild, second
+        };
+        for (size_t i = 0; i < expected.size(); ++i) {
+            const auto& item = request->scene.items[i];
+            ASSERT_EQ(item.parameters.size(), 1);
+            EXPECT_EQ(
+                item.parameters.front().bytes,
+                ShaderParameterBlock::fromValue("transform", expected[i]).bytes
+            );
+        }
+        EXPECT_TRUE(request->scene.items[2].primitives.empty());
+        ASSERT_TRUE(proxy.submit(*request));
+    }
+    EXPECT_TRUE(weak.expired());
+    publish();
+    EXPECT_TRUE(device.buffers.empty());
+    EXPECT_TRUE(device.shaders.empty());
+    EXPECT_EQ(device.recorder.encoder.indexedDraws.size(), 4);
+}
+
+TEST(ModelDraw, RejectsMissingModelsNonfiniteAndOverflowingTransforms) {
+    EXPECT_FALSE(RenderRequestBuilder{}.addModel({}).build());
+    const auto model = Model::create({{}});
+    ASSERT_TRUE(model);
+    Mat4f invalid{1.0f};
+    invalid[0][0] = std::numeric_limits<f32>::quiet_NaN();
+    EXPECT_FALSE(
+        RenderRequestBuilder{}
+            .addModel({.model = *model, .modelToWorld = invalid})
+            .build()
+    );
+    const auto large = Model::create({
+        {.localToParent = Mat4f{std::numeric_limits<f32>::max()}},
+        {.parent = 0, .localToParent = Mat4f{2.0f}},
+    });
+    ASSERT_TRUE(large);
+    const auto overflow =
+        RenderRequestBuilder{}.addModel({.model = *large}).build();
+    ASSERT_FALSE(overflow);
+    EXPECT_EQ(overflow.error().code(), kc::ErrorCode::invalidArgument);
+}
+
 TEST(RendererProxy, AbandonedSynchronousRepliesBecomeErrors) {
     const auto checkReply = [](auto operation) {
         auto queue = std::make_shared<kc::ThreadSafeQueue<RendererCommand>>();

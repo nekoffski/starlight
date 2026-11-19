@@ -1,5 +1,7 @@
 #include "RenderRequestBuilder.hh"
 
+#include <iterator>
+
 namespace sl {
 namespace {
 
@@ -28,6 +30,46 @@ Result<std::vector<PrimitiveBatchDraw>> resolveDraws(const MeshDraw& draw) {
             .primitives = {primitiveDraw},
             .parameters = draw.parameters,
         });
+    }
+    return draws;
+}
+
+Result<std::vector<PrimitiveBatchDraw>> resolveDraws(const ModelDraw& draw) {
+    if (not draw.model || not isFinite(draw.modelToWorld)) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Model draw requires a model and finite transform"
+        );
+    }
+    std::vector<Mat4f> nodeToWorld;
+    nodeToWorld.reserve(draw.model->nodes().size());
+    std::vector<PrimitiveBatchDraw> draws;
+    for (const auto& node : draw.model->nodes()) {
+        const auto& parentToWorld =
+            node.parent ? nodeToWorld[*node.parent] : draw.modelToWorld;
+        const auto transform = parentToWorld * node.localToParent;
+        if (not isFinite(transform)) {
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument,
+                "Composed model transform must be finite"
+            );
+        }
+        nodeToWorld.push_back(transform);
+        if (not node.mesh) {
+            continue;
+        }
+        MeshDraw meshDraw{.mesh = node.mesh, .parameters = draw.parameters};
+        meshDraw.parameters.blocks.push_back(
+            ShaderParameterBlock::fromValue("transform", transform)
+        );
+        auto parts = resolveDraws(meshDraw);
+        if (not parts) {
+            return Error::unexpected(parts.error());
+        }
+        draws.insert(
+            draws.end(), std::make_move_iterator(parts->begin()),
+            std::make_move_iterator(parts->end())
+        );
     }
     return draws;
 }

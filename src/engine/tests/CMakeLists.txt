@@ -40,6 +40,7 @@ add_starlight_test(starlight-geometry-tests
 add_starlight_test(starlight-asset-tests
     "asset/ShaderReflection.test.cpp"
     "asset/AssetSystem.test.cpp"
+    "asset/Model.test.cpp"
 )
 
 # Keep the allocation-failure injector in its own executable.
