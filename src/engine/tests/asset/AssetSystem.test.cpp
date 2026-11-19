@@ -821,6 +821,75 @@ TEST_F(Assets, ModelDrawsComposeHierarchyRetainAssetsAndKeepInstanceSnapshots) {
     EXPECT_EQ(device.recorder.encoder.indexedDraws.size(), 4);
 }
 
+TEST_F(Assets, SceneCollectionOwnsSnapshotsThroughEditsAndEntityRemoval) {
+    std::ofstream(directory / "shader.bin.json") << R"({
+        "entryPoints": [{"stage": "vertex", "name": "vertexMain", "parameters": []}],
+        "globalScope": {"parameters": [{"name": "transform", "binding": {"index": 0},
+            "type": {"kind": "constantBuffer", "elementVarLayout": {"type": {
+                "sizes": [{"kind": "uniform", "value": 64}], "fields": []
+            }}}}]}
+    })";
+    {
+        auto shader = assets->loadShader("shader.bin");
+        auto geometry = assets->createGeometry(triangleGeometry());
+        ASSERT_TRUE(shader);
+        ASSERT_TRUE(geometry);
+        publish();
+        auto material = MaterialBuilder{*shader}.build();
+        ASSERT_TRUE(material);
+        auto mesh =
+            Mesh::create({{.geometry = *geometry, .material = *material}});
+        ASSERT_TRUE(mesh);
+        auto model = Model::create({{.mesh = *mesh}});
+        ASSERT_TRUE(model);
+        Scene scene;
+        const auto firstTransform = glm::translate(Mat4f{1.0f}, Vec3f{1, 0, 0});
+        const auto secondTransform =
+            glm::translate(Mat4f{1.0f}, Vec3f{-1, 0, 0});
+        const auto first = scene.addModel(*model, firstTransform);
+        const auto second = scene.addModel(*model, secondTransform);
+        ASSERT_TRUE(first);
+        ASSERT_TRUE(second);
+        RenderRequestBuilder builder;
+        builder.addView({.target = SurfaceHandle{0}}).addScene(scene);
+        ASSERT_TRUE(scene.setTransform(*first, Mat4f{1.0f}));
+        const auto updated = RenderRequestBuilder{}.addScene(scene).build();
+        ASSERT_TRUE(updated);
+        EXPECT_EQ(
+            updated->scene.items.front().parameters.front().bytes,
+            ShaderParameterBlock::fromValue("transform", Mat4f{1.0f}).bytes
+        );
+        ASSERT_TRUE(scene.remove(*first));
+        ASSERT_TRUE(scene.remove(*second));
+        const auto empty = RenderRequestBuilder{}.addScene(scene).build();
+        ASSERT_TRUE(empty);
+        EXPECT_TRUE(empty->scene.items.empty());
+        model->reset();
+        mesh->reset();
+        material->reset();
+        shader = ShaderRef{};
+        geometry = GeometryRef{};
+        publish();
+        EXPECT_EQ(device.buffers.size(), 2);
+        const auto request = builder.build();
+        ASSERT_TRUE(request);
+        ASSERT_EQ(request->scene.items.size(), 2);
+        EXPECT_EQ(
+            request->scene.items[0].parameters.front().bytes,
+            ShaderParameterBlock::fromValue("transform", firstTransform).bytes
+        );
+        EXPECT_EQ(
+            request->scene.items[1].parameters.front().bytes,
+            ShaderParameterBlock::fromValue("transform", secondTransform).bytes
+        );
+        ASSERT_TRUE(proxy.submit(*request));
+    }
+    publish();
+    EXPECT_TRUE(device.buffers.empty());
+    EXPECT_TRUE(device.shaders.empty());
+    EXPECT_EQ(device.recorder.encoder.indexedDraws.size(), 2);
+}
+
 TEST(ModelDraw, RejectsMissingModelsNonfiniteAndOverflowingTransforms) {
     EXPECT_FALSE(RenderRequestBuilder{}.addModel({}).build());
     const auto model = Model::create({{}});

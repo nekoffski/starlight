@@ -16,8 +16,9 @@ through draw preparation and submission, then release it before asset shutdown.
 The [sandbox](../src/sandbox/main.cpp) uploads one procedural cube and creates a
 shared CPU mesh once at startup. Its six face ranges alternate nearest/linear
 checkerboard materials while sharing the same uploaded vertex/index buffers.
-A single-node CPU model references the mesh. Each frame supplies its instance
-matrix; model preparation generates the per-node transform block.
+A single-node CPU model references the mesh and a CPU scene retains its instance.
+Each frame updates the scene instance matrix; model preparation generates the
+per-node transform block.
 
 ## CPU geometry data
 
@@ -98,7 +99,31 @@ reject the duplicate; it does not override the generated matrix. Generic custom
 parameter layouts remain available through mesh and primitive batch draws.
 Keep a model/builder or other resource owners alive through submission acceptance.
 The [sandbox](../src/sandbox/main.cpp) wraps its cube mesh in a single-node model
-and submits the spinning instance using `addModel()`.
+and updates its spinning scene instance before collecting it with `addScene()`.
+
+## CPU scene instances
+
+[`Scene`](../src/engine/starlight/scene/Scene.hh) owns a flat collection of
+`ModelInstance` values. Each has a strong `ModelRef`, an `EntityId` and a finite
+`modelToWorld` matrix. `addModel()` adds an instance, `setTransform()` edits its
+matrix, and `remove()` releases the scene's reference. Different instances can
+share the same immutable model. Asset access and lifetimes remain engine-thread
+confined. Authored node parenting remains inside the model.
+
+IDs are scene-local: use an ID only with the scene that issued it. Zero is
+reserved; successful additions issue increasing IDs and removals never reuse
+them. Unknown/removed IDs and non-finite matrices are rejected without modifying
+stored instances. The current storage is a vector with linear ID lookup and
+order-preserving removal. `modelInstances()` returns an owned snapshot of the
+IDs, model references and matrices, retaining models independently of the scene.
+
+[`RenderRequestBuilder::addScene()`](../src/engine/starlight/scene/RenderRequestBuilder.cpp)
+copies that snapshot into model draws in scene insertion order. Later scene
+edits/removals do not affect collected inputs; collecting the scene again captures
+its updated state. Builders retain the model references through preparation and
+must stay alive, or have other resource owners, through submission acceptance.
+Frame/view parameters remain request-builder inputs. The renderer receives no
+CPU scene or entity IDs.
 
 ## Procedural cube
 
@@ -220,3 +245,8 @@ grouping nodes, multiple roots, parent ordering and non-finite local matrices.
 Model draw tests in `AssetSystem.test.cpp` cover nested noncommuting transforms,
 instance snapshots, shared asset retention, duplicate transform rejection and
 composition overflow.
+
+[`Scene.test.cpp`](../src/engine/tests/scene/Scene.test.cpp) checks stable IDs,
+removal, shared model retention, independent snapshots and rejected inputs.
+`AssetSystem.test.cpp` checks collecting a scene, editing/removing its entities,
+and submitting the retained snapshot before resource retirement.

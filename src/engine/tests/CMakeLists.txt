@@ -33,6 +33,10 @@ add_starlight_test(starlight-renderer-tests
     "renderer/Textures.test.cpp"
 )
 
+add_starlight_test(starlight-scene-tests
+    "scene/Scene.test.cpp"
+)
+
 add_starlight_test(starlight-geometry-tests
     "geometry/Cube.test.cpp"
 )

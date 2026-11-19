@@ -33,7 +33,8 @@ Starlight is a C++23 game engine built with CMake and Conan 2. Start with
   and window-driven fly/orbit controllers. Rendering receives copied blocks.
 - `src/engine/starlight/geometry/`: owned CPU geometry data, typed procedural
   builders, and vertex definitions. Assets and renderer uploads consume the same data.
-- `src/engine/starlight/scene/`: CPU material-aware render request assembly.
+- `src/engine/starlight/scene/`: CPU model instances and transforms, with
+  material/model-aware render request assembly.
 - `src/engine/starlight/renderer/`: `frontend/` handles request acceptance, draw
   recording, and graphs; `executor/` dispatches render-thread commands; `rhi/`
   defines device interfaces; `core/` contains resource descriptions and handles.
@@ -187,7 +188,9 @@ its compiler profile; bootstrap again afterward.
   CPU meshes retain geometry/material references per part and are shared through
   MeshRef. CPU models share parent-first node arrays with local matrices and mesh
   references through ModelRef. Model draws compose node matrices into the engine's
-  `transform` block. Model/mesh draws retain owners through preparation; retain an
+  `transform` block. Scene owns model instances with scene-local stable IDs and
+  world matrices; addScene collects an owned snapshot into model draws. Model/mesh
+  draws retain owners through preparation; retain an
   owner through submission acceptance. CPU materials retain shader/texture/sampler
   references and are shared through MaterialRef. Request preparation rejects captured handles after successful
   asset replacement; rebuild bindings and packed indices. Release material and other asset references,

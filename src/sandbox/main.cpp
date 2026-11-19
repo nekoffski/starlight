@@ -18,6 +18,7 @@
 #include "starlight/platform/sdl/SDLWindow.hh"
 #include "starlight/renderer/RenderingSystem.hh"
 #include "starlight/scene/RenderRequestBuilder.hh"
+#include "starlight/scene/Scene.hh"
 #include "starlight/window/WindowEvents.hh"
 
 using namespace sl;
@@ -90,6 +91,9 @@ int main() {
     const auto model =
         kc::unwrap(Model::create({{.name = "cube", .mesh = cube}}));
 
+    Scene scene;
+    const auto cubeEntity = kc::unwrap(scene.addModel(model));
+
     constexpr f32 wheelScaleStep = 0.05f;
     f32 geometryScale = 1.0f;
     f32 angle = 0.0f;
@@ -154,7 +158,8 @@ int main() {
             Mat4f{1.0f}, angle, glm::normalize(Vec3f{0.5f, 1.0f, 0.25f})
         );
         modelToWorld = glm::scale(modelToWorld, Vec3f{geometryScale});
-        requestBuilder.addModel({.model = model, .modelToWorld = modelToWorld});
+        kc::unwrap(scene.setTransform(cubeEntity, modelToWorld));
+        requestBuilder.addScene(scene);
 
         const auto request = kc::unwrap(requestBuilder.build());
         const auto r = proxy.submit(request);

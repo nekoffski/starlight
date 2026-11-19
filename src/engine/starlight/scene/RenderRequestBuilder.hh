@@ -4,7 +4,7 @@
 #include <variant>
 #include <vector>
 
-#include "starlight/asset/Model.hh"
+#include "Scene.hh"
 #include "starlight/renderer/frontend/RenderRequest.hh"
 
 namespace sl {
@@ -58,6 +58,8 @@ class RenderRequestBuilder {
         m_draws.push_back(std::move(draw));
         return *this;
     }
+
+    RenderRequestBuilder& addScene(const Scene& scene);
 
     Result<RenderRequest> build() const;
 

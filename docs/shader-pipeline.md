@@ -156,6 +156,9 @@ preparation path; per-draw blocks apply to each part. See [CPU meshes](geometry.
 `addModel()` retains a shared model hierarchy and composes its node matrices with
 an instance matrix, generating a `transform` block per mesh-bearing node before
 mesh expansion. See [CPU models](geometry.md#cpu-models).
+`addScene()` collects an owned snapshot of the CPU scene's model instances into
+that same path. Scene edits/removals after collection leave the builder's inputs
+and their retained model references unchanged. See [CPU scenes](geometry.md#cpu-scene-instances).
 
 `build() const` returns `Result<RenderRequest>`, rejecting null or stale materials.
 It combines material and draw blocks; views remain separate. Building

@@ -39,6 +39,7 @@ add_library(starlight STATIC
     "starlight/renderer/executor/RendererCommandSubmitter.cpp"
     # -- scene
     "starlight/scene/RenderRequestBuilder.cpp"
+    "starlight/scene/Scene.cpp"
     # -- platform
     "starlight/platform/Platform.cpp"
     "starlight/platform/sdl/SDLWindow.cpp"

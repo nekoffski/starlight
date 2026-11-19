@@ -111,6 +111,16 @@ Result<PreparedDraw> prepareDraw(const PrimitiveBatchDraw& draw) {
 
 }  // namespace
 
+RenderRequestBuilder& RenderRequestBuilder::addScene(const Scene& scene) {
+    for (auto& instance : scene.modelInstances()) {
+        addModel({
+            .model = std::move(instance.model),
+            .modelToWorld = instance.modelToWorld,
+        });
+    }
+    return *this;
+}
+
 Result<RenderRequest> RenderRequestBuilder::build() const {
     auto request = m_request;
     for (const auto& entry : m_draws) {

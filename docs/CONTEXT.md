@@ -108,3 +108,12 @@ grouping nodes have no mesh. See [`Model`](../src/engine/starlight/asset/Model.h
 A model reference, instance matrix and extra parameters. Request preparation
 composes node world matrices and generates the engine's `transform` blocks before
 expanding mesh parts into renderer items.
+
+**CPU scene**:
+A mutable collection of model instances with shared model references and world
+matrices. Scene-local entity IDs identify instances independently of their
+array positions. See [`Scene`](../src/engine/starlight/scene/Scene.hh).
+
+**Scene collection**:
+`RenderRequestBuilder::addScene()` copies instance inputs into retained model
+draws; later edits to the CPU scene do not change those collected inputs.
