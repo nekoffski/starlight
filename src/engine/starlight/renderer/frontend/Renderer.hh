@@ -51,6 +51,12 @@ class Renderer : public kc::NonCopyable, public kc::NonMovable {
     void destroyPrimitive(PrimitiveHandle handle);
 
    private:
+    struct PassConfiguration {
+        Opt<DepthAttachment> depthAttachment;
+        DepthCompare depthCompare{DepthCompare::always};
+        bool depthWrite{false};
+    };
+
     using GraphicsPipelineCache =
         kc::FlatMap<GraphicsPipelineDescription, GraphicsPipelineHandle>;
 
@@ -68,18 +74,20 @@ class Renderer : public kc::NonCopyable, public kc::NonMovable {
 
     Result<void> recordView(
         RenderPassEncoder& encoder, const RenderRequest& request,
-        std::span<const ShaderParameterBlock> viewParameters
+        std::span<const ShaderParameterBlock> viewParameters,
+        const PassConfiguration& pass
     );
 
     Result<void> recordItem(
         RenderPassEncoder& encoder, const RenderItem& item,
         std::span<const ShaderParameterBlock> viewParameters,
-        const ShaderResourceDependencies& resources
+        const ShaderResourceDependencies& resources,
+        const PassConfiguration& pass
     );
 
     Result<void> recordPrimitive(
         RenderPassEncoder& encoder, ShaderHandle shader,
-        const PrimitiveDraw& draw
+        const PrimitiveDraw& draw, const PassConfiguration& pass
     );
 
     Config m_config;

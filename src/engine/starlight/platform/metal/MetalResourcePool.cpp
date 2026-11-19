@@ -47,6 +47,38 @@ void MetalResourcePool::destroySurface(SurfaceHandle handle) {
     m_surfaces.erase(handle);
 }
 
+Result<MTL::Texture*> MetalResourcePool::acquireDepthTexture(
+    SurfaceHandle surface, u64 width, u64 height
+) {
+    const auto found = m_surfaces.find(surface);
+    const bool validSize = width > 0 && height > 0 &&
+                           width <= maxTextureDimension2D &&
+                           height <= maxTextureDimension2D;
+    if (found == m_surfaces.end() || not validSize) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Invalid depth target"
+        );
+    }
+    auto& cached = found->second.depthTexture;
+    if (cached && cached->width() == width && cached->height() == height) {
+        return cached.get();
+    }
+    auto* description = MTL::TextureDescriptor::texture2DDescriptor(
+        MTL::PixelFormatDepth32Float, width, height, false
+    );
+    description->setStorageMode(MTL::StorageModePrivate);
+    description->setUsage(MTL::TextureUsageRenderTarget);
+    description->setHazardTrackingMode(MTL::HazardTrackingModeTracked);
+    auto texture = NS::TransferPtr(m_ctx.device().newTexture(description));
+    if (not texture) {
+        return Error::unexpected(
+            ErrorCode::metalError, "Failed to create depth texture"
+        );
+    }
+    cached = std::move(texture);
+    return cached.get();
+}
+
 Result<ShaderHandle> MetalResourcePool::createShader(
     const ShaderDescription& description
 ) {

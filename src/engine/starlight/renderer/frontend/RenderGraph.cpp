@@ -11,14 +11,16 @@ void RenderGraph::addRenderPass(
             description.colorAttachments.begin(),
             description.colorAttachments.end()
         ),
-        std::move(description.label)
+        std::move(description.label), description.depthAttachment
     );
 }
 
 Result<void> RenderGraph::record(RenderFrameRecorder& recorder) {
     for (const auto& pass : m_passes) {
         RenderPassDescription description{
-            .label = pass.label, .colorAttachments = pass.colorAttachments
+            .label = pass.label,
+            .colorAttachments = pass.colorAttachments,
+            .depthAttachment = pass.depthAttachment
         };
 
         auto res = recorder.renderPass(description, pass.record);

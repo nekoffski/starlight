@@ -107,8 +107,10 @@ Resources selected through view bytes must be declared in the request's resource
 list or the material/draw dependency declarations; byte blocks do not infer handles.
 
 Every view renders the same scene items. All shaders used in a view must accept
-its supplied blocks. Separate per-view visibility lists, UI passes and depth
-attachments/testing are not implemented by this camera path.
+its supplied blocks. The renderer's opaque pass selects depth behavior independently
+of the camera matrices; views contain no depth switch. See
+[Depth attachments and draw state](renderer-design.md#depth-attachments-and-draw-state).
+Separate per-view visibility lists and UI passes are not implemented.
 
 ## Checks
 

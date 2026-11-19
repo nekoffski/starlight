@@ -190,9 +190,12 @@ Result<void> bindResourceTables(
 }  // namespace
 
 MetalRenderPassEncoder::MetalRenderPassEncoder(
-    MetalResourcePool& resourcePool, MTL::RenderCommandEncoder* encoder
+    MetalResourcePool& resourcePool, MTL::RenderCommandEncoder* encoder,
+    Opt<DepthFormat> depthFormat
 )
-    : m_resourcePool(resourcePool), m_encoder(encoder) {}
+    : m_resourcePool(resourcePool),
+      m_encoder(encoder),
+      m_depthFormat(depthFormat) {}
 
 MetalRenderPassEncoder::~MetalRenderPassEncoder() { m_encoder->endEncoding(); }
 
@@ -207,7 +210,12 @@ Result<void> MetalRenderPassEncoder::setPipeline(
         );
     }
 
+    const auto r = pipeline->validateDepthAttachment(m_depthFormat);
+    if (not r) {
+        return r;
+    }
     m_encoder->setRenderPipelineState(&pipeline->state());
+    m_encoder->setDepthStencilState(pipeline->depthState());
     return {};
 }
 

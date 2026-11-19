@@ -72,10 +72,13 @@ class TestEncoder : public RenderPassEncoder {
 class TestRecorder : public RenderFrameRecorder {
    public:
     TestEncoder encoder;
+    std::vector<Opt<DepthAttachment>> depthAttachments;
 
     Result<void> renderPass(
-        const RenderPassDescription&, const RenderPassCallback& record
+        const RenderPassDescription& description,
+        const RenderPassCallback& record
     ) override {
+        depthAttachments.push_back(description.depthAttachment);
         return record(encoder);
     }
 };
@@ -1246,6 +1249,41 @@ TEST(GeometryUpload, RejectsInvalidExplicitLayoutsBeforeAllocatingBuffers) {
         EXPECT_EQ(primitive.error().code(), kc::ErrorCode::invalidArgument);
     }
     EXPECT_EQ(device.bufferAttempts, 0);
+}
+
+TEST(RendererDepth, OpaquePassOwnsDepthPolicyAndReusesPipelines) {
+    TestDevice device;
+    Renderer renderer{{}, device};
+    const auto geometry = renderer.createPrimitive(triangleGeometry());
+    const auto shader = renderer.createShader({
+        .byteCode = Bytes{'A'},
+        .vertexInputs = ShaderVertexInputs{{0, ValueType::f32_3x1}},
+    });
+    ASSERT_TRUE(geometry);
+    ASSERT_TRUE(shader);
+    RenderRequest request;
+    request.scene.items.push_back(
+        {.primitives = {{.primitive = *geometry}}, .shader = *shader}
+    );
+    request.views = {
+        {.target = SurfaceHandle{0}}, {.target = SurfaceHandle{1}}
+    };
+    ASSERT_TRUE(renderer.submit(request));
+    renderer.flush();
+    ASSERT_EQ(device.recorder.depthAttachments.size(), 2);
+    for (const auto& attachment : device.recorder.depthAttachments) {
+        ASSERT_TRUE(attachment);
+        EXPECT_EQ(attachment->format, DepthFormat::depth32float);
+        EXPECT_FLOAT_EQ(attachment->clearDepth, 1.0f);
+    }
+    ASSERT_EQ(device.pipelineDescriptions.size(), 1);
+    const auto& depth = device.pipelineDescriptions.front().depth;
+    EXPECT_EQ(depth.format, DepthFormat::depth32float);
+    EXPECT_EQ(depth.compare, DepthCompare::less);
+    EXPECT_TRUE(depth.writeEnabled);
+    ASSERT_TRUE(renderer.submit(request));
+    renderer.flush();
+    EXPECT_EQ(device.pipelineCount, 1);
 }
 
 TEST(GeometryLayout, ReusesExtraAttributesAndCachesEachPhysicalLayout) {

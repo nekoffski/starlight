@@ -108,7 +108,8 @@ from the vertex texture-coordinate attribute.
 This path establishes 4x4 matrix transfer. Other aggregate layouts still need
 caller-supplied padding compatible with target reflection; there is no automatic
 uniform packing. The camera's two-matrix block is 128 bytes on Metal and SPIR-V;
-the single object matrix is 64 bytes. Camera projection does not add depth testing.
+the single object matrix is 64 bytes. The renderer's opaque pass selects depth
+testing and writes independently of matrix calculation.
 
 ## CPU materials and draw preparation
 
@@ -264,12 +265,13 @@ selects a six-index range and alternates checkerboard materials using nearest
 and linear samplers. All faces receive the same rotating/uniformly scaled
 `transform` matrix.
 
-The shader passes view-space position and normal to the fragment stage. Its
-normal transform is appropriate for the sandbox's rotation and uniform scale.
-The fragment shader rejects faces pointing away from the camera and modulates
-the checkerboard with a fixed ambient/directional diffuse term. This makes the
-isolated convex cube readable without a depth attachment; it does not implement
-general occlusion between objects or a renderer lighting system.
+The shader passes view-space normals to the fragment stage. Its normal transform
+is appropriate for the sandbox's rotation and uniform scale. The fragment shader
+modulates the checkerboard with a fixed ambient/directional diffuse term. The
+renderer uses an opaque depth-tested pass for the sandbox's two overlapping cube
+instances; no fragment-facing discard is used. This is fixed shader lighting,
+not a renderer lighting system. See
+[Depth attachments and draw state](renderer-design.md#depth-attachments-and-draw-state).
 
 ## Engine-thread asset ownership
 

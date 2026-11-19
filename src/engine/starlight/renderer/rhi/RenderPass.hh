@@ -7,6 +7,7 @@
 #include "starlight/core/Core.hh"
 #include "starlight/core/Error.hh"
 #include "starlight/math/Math.hh"
+#include "starlight/renderer/core/Depth.hh"
 #include "starlight/renderer/core/RenderResource.hh"
 #include "starlight/renderer/core/Shader.hh"
 #include "starlight/renderer/core/Texture.hh"
@@ -23,9 +24,15 @@ struct ColorAttachment {
     Vec4f clearColor;
 };
 
+struct DepthAttachment {
+    DepthFormat format{DepthFormat::depth32float};
+    f32 clearDepth{1.0f};
+};
+
 struct RenderPassDescription {
     Str label;
     std::span<const ColorAttachment> colorAttachments;
+    Opt<DepthAttachment> depthAttachment;
 };
 
 struct IndexedDrawDescription {

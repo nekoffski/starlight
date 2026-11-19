@@ -17,8 +17,9 @@ The [sandbox](../src/sandbox/main.cpp) uploads one procedural cube and creates a
 shared CPU mesh once at startup. Its six face ranges alternate nearest/linear
 checkerboard materials while sharing the same uploaded vertex/index buffers.
 A single-node CPU model references the mesh and a CPU scene retains its instance.
-Each frame updates the scene instance matrix; model preparation generates the
-per-node transform block.
+Two instances share the model; one spins and one stays behind it. Each frame
+updates the moving instance matrix; model preparation generates per-node transform
+blocks. The renderer's opaque pass uses depth testing for overlap.
 
 ## CPU geometry data
 

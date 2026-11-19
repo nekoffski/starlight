@@ -31,6 +31,7 @@ add_starlight_test(starlight-core-tests
 
 add_starlight_test(starlight-renderer-tests
     "renderer/Textures.test.cpp"
+    "renderer/Depth.test.cpp"
 )
 
 add_starlight_test(starlight-scene-tests
@@ -55,6 +56,7 @@ add_starlight_test(starlight-asset-allocation-tests
 if (APPLE)
     add_starlight_test(starlight-metal-geometry-tests
         "renderer/MetalGeometry.test.cpp"
+        "renderer/MetalDepth.test.cpp"
     )
 
     add_starlight_test(starlight-metal-texture-tests

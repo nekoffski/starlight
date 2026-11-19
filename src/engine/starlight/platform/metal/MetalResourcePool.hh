@@ -19,6 +19,7 @@ class MetalResourcePool : public kc::NonCopyable, public kc::NonMovable {
     struct SurfaceWrapper {
         CA::MetalLayer* surface;
         std::shared_ptr<MetalRenderSurfaceProvider> provider;
+        NS::SharedPtr<MTL::Texture> depthTexture;
     };
 
    public:
@@ -30,6 +31,10 @@ class MetalResourcePool : public kc::NonCopyable, public kc::NonMovable {
 
     CA::MetalLayer* getSurface(SurfaceHandle handle);
     void destroySurface(SurfaceHandle handle);
+
+    Result<MTL::Texture*> acquireDepthTexture(
+        SurfaceHandle surface, u64 width, u64 height
+    );
 
     Result<ShaderHandle> createShader(const ShaderDescription& description);
     void destroyShader(ShaderHandle handle);

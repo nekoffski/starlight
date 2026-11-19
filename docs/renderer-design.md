@@ -184,14 +184,59 @@ other passes. Other pass errors stop frame recording. On shutdown,
 `RenderingSystem` stops the executor and waits for the device's frame slots to
 finish.
 
+## Depth attachments and draw state
+
+The renderer's [opaque pass configuration](../src/engine/starlight/renderer/frontend/Renderer.cpp)
+selects a depth attachment, `less` comparison and depth writes. Requests contain
+scene/view data and no depth switch. The current renderer records one opaque
+pass per view; every view starts with a cleared attachment. Projection remains
+right-handed with 0..1 depth.
+
+[`RenderPassDescription::depthAttachment`](../src/engine/starlight/renderer/rhi/RenderPass.hh)
+is optional and specifies the attachment format and clear value independently
+of draw behavior. The render graph owns a copy of that description. This slice
+supports a surface-matched `depth32float` attachment, clear values in 0..1, and
+clear/discard behavior. Cached allocations are reused; prior pass contents are
+not preserved.
+
+[`DepthState`](../src/engine/starlight/renderer/core/Depth.hh) describes pipeline
+attachment compatibility, comparison and writes. `always` with writes disabled
+produces no depth rejection or updates, even when a compatible attachment is
+present. Read-only testing uses a comparison such as `less` with writes disabled.
+A pipeline's attachment format must match the active pass, including when testing
+is disabled. Testing or writing without a declared attachment is rejected.
+[`GraphicsPipelineDescription`](../src/engine/starlight/renderer/rhi/GraphicsPipeline.hh)
+includes the complete depth state in cache equality. The renderer derives the
+pipeline attachment format from its pass configuration.
+
+The [Metal recorder](../src/engine/starlight/platform/metal/MetalRenderFrameRecorder.cpp)
+validates the attachment and matches it to the acquired color drawable's dimensions.
+The [resource pool](../src/engine/starlight/platform/metal/MetalResourcePool.cpp)
+caches one private, tracked `Depth32Float` texture per surface and replaces it on
+resize. Tracked hazards handle reuse on the device's command queue. Retaining
+command buffers keep replaced attachments alive through GPU execution. These
+attachments are not sampled texture assets or shader-table entries.
+
+[Metal pipelines](../src/engine/starlight/platform/metal/MetalGraphicsPipeline.cpp)
+validate their depth configuration at creation. The
+[pass encoder](../src/engine/starlight/platform/metal/MetalRenderPass.cpp) validates
+format compatibility before binding a pipeline, then sets its native depth state.
+
+[`Depth.test.cpp`](../src/engine/tests/renderer/Depth.test.cpp) checks compatibility,
+invalid state, cache identity and graph snapshots. Native readback tests in
+[`MetalDepth.test.cpp`](../src/engine/tests/renderer/MetalDepth.test.cpp) check
+near/far drawing in both orders, read-only testing, disabled testing with/without
+an attachment, resize/reuse and attachment replacement while commands retain it.
+The production surface recorder is exercised too.
+
 ## Current boundaries
 
 The implemented backend is Metal. `Platform::createRenderDevice()` selects it
 for Metal builds; the Vulkan branch has no device implementation. The renderer
 has no compute or copy passes, render graph dependency tracking, texture
-outputs, a renderer lighting system, or depth attachments. The sandbox shader
-adds a fixed view-space diffuse/ambient term and rejects backfaces for its single
-convex cube; this does not provide depth testing or general scene occlusion. Materials are CPU parameter values,
+outputs or a renderer lighting system. The sandbox shader adds a fixed view-space
+diffuse/ambient term; depth testing handles occlusion between its two cube
+instances. Materials are CPU parameter values,
 not a surface shading model, GPU material table, or pass-specific shader system.
 Sampled textures have one mip
 level, initial upload only, and linear RGBA8 storage (no sRGB conversion).

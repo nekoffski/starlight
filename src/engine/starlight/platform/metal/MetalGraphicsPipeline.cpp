@@ -3,6 +3,31 @@
 #include <kcore/Functional.hh>
 
 namespace sl {
+namespace {
+
+MTL::CompareFunction toMetal(DepthCompare compare) {
+    switch (compare) {
+        case DepthCompare::never:
+            return MTL::CompareFunctionNever;
+        case DepthCompare::less:
+            return MTL::CompareFunctionLess;
+        case DepthCompare::equal:
+            return MTL::CompareFunctionEqual;
+        case DepthCompare::lessEqual:
+            return MTL::CompareFunctionLessEqual;
+        case DepthCompare::greater:
+            return MTL::CompareFunctionGreater;
+        case DepthCompare::notEqual:
+            return MTL::CompareFunctionNotEqual;
+        case DepthCompare::greaterEqual:
+            return MTL::CompareFunctionGreaterEqual;
+        case DepthCompare::always:
+            return MTL::CompareFunctionAlways;
+    }
+    log::panic("Invalid depth comparison");
+}
+
+}  // namespace
 
 Result<NS::SharedPtr<MTL::VertexDescriptor>> createMetalVertexDescriptor(
     const VertexLayout& layoutDescription
@@ -34,6 +59,10 @@ Result<std::unique_ptr<MetalGraphicsPipeline>> MetalGraphicsPipeline::create(
     MetalContext& ctx, MetalShader& shader,
     const GraphicsPipelineDescription& description
 ) {
+    auto r = description.depth.validateAttachment(description.depth.format);
+    if (not r) {
+        return Error::unexpected(r.error());
+    }
     if (description.format != TextureFormat::bgra8unorm) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument, "Unsupported texture format"
@@ -66,8 +95,7 @@ Result<std::unique_ptr<MetalGraphicsPipeline>> MetalGraphicsPipeline::create(
             "Shader does not declare vertex inputs"
         );
     }
-    const auto r =
-        validateVertexCompatibility(description.vertexLayout, *inputs);
+    r = validateVertexCompatibility(description.vertexLayout, *inputs);
     if (not r) {
         return Error::unexpected(r.error());
     }
@@ -80,9 +108,19 @@ Result<std::unique_ptr<MetalGraphicsPipeline>> MetalGraphicsPipeline::create(
         MTL::PixelFormatBGRA8Unorm
     );
 
+    NS::SharedPtr<MTL::DepthStencilState> depthState;
+    if (description.depth.format) {
+        descriptor->setDepthAttachmentPixelFormat(MTL::PixelFormatDepth32Float);
+        auto state = createDepthState(ctx, description.depth);
+        if (not state) {
+            return Error::unexpected(state.error());
+        }
+        depthState = std::move(*state);
+    }
     NS::Error* error = nullptr;
-    auto* pipelineState =
-        ctx.device().newRenderPipelineState(descriptor, &error);
+    auto pipelineState = NS::TransferPtr(
+        ctx.device().newRenderPipelineState(descriptor, &error)
+    );
 
     if (not pipelineState) {
         return Error::unexpected(
@@ -91,18 +129,45 @@ Result<std::unique_ptr<MetalGraphicsPipeline>> MetalGraphicsPipeline::create(
         );
     }
 
-    return std::make_unique<MetalGraphicsPipeline>(pipelineState, Guard{});
+    return std::make_unique<MetalGraphicsPipeline>(
+        std::move(pipelineState), std::move(depthState), description.depth,
+        Guard{}
+    );
+}
+
+Result<NS::SharedPtr<MTL::DepthStencilState>>
+MetalGraphicsPipeline::createDepthState(
+    MetalContext& ctx, const DepthState& stateDescription
+) {
+    const auto r = stateDescription.validateAttachment(stateDescription.format);
+    if (not r) {
+        return Error::unexpected(r.error());
+    }
+    auto description =
+        NS::TransferPtr(MTL::DepthStencilDescriptor::alloc()->init());
+    description->setDepthCompareFunction(toMetal(stateDescription.compare));
+    description->setDepthWriteEnabled(stateDescription.writeEnabled);
+    auto state =
+        NS::TransferPtr(ctx.device().newDepthStencilState(description.get()));
+    if (not state) {
+        return Error::unexpected(
+            ErrorCode::metalError, "Failed to create depth state"
+        );
+    }
+    return state;
 }
 
 MetalGraphicsPipeline::MetalGraphicsPipeline(
-    MTL::RenderPipelineState* pipelineState, Guard
+    NS::SharedPtr<MTL::RenderPipelineState> pipelineState,
+    NS::SharedPtr<MTL::DepthStencilState> depthState,
+    DepthState depthDescription, Guard
 )
-    : m_pipelineState(pipelineState) {}
-
-MetalGraphicsPipeline::~MetalGraphicsPipeline() { m_pipelineState->release(); }
+    : m_pipelineState(std::move(pipelineState)),
+      m_depthState(std::move(depthState)),
+      m_depthDescription(depthDescription) {}
 
 MTL::RenderPipelineState& MetalGraphicsPipeline::state() {
-    return *m_pipelineState;
+    return *m_pipelineState.get();
 }
 
 }  // namespace sl

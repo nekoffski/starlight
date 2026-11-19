@@ -47,9 +47,6 @@ VertexOutput vertexMain(float3 position, float3 normal, float2 texCoord) {
 [shader("fragment")]
 float4 fragmentMain(VertexOutput input) : SV_Target {
     float3 normal = normalize(input.viewNormal);
-    // shortcut: front-face rejection handles this convex cube; add depth testing for overlapping geometry.
-    if (dot(normal, -input.viewPosition) <= 0.0)
-        discard;
     float lighting = 0.25 + 0.75 *
         saturate(dot(normal, normalize(float3(0.4, 0.8, 1.0))));
     float4 color = resources.textures[draw.textureIndex].Sample(

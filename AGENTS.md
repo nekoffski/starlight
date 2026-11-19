@@ -161,6 +161,9 @@ its compiler profile; bootstrap again afterward.
   small as possible: reuse the existing command path, add only the agreed
   capabilities, and avoid unrelated refactors or a general resource framework.
   Small scope must still preserve validation and correct resource lifetime.
+- Renderer stages select depth policy; request views contain no depth switch.
+  Keep attachment format/clear configuration separate from pipeline comparison
+  and writes. Validate pipeline/pass depth compatibility before native binding.
 - Matrix parameters use GLM `Mat4f` with explicit column-major shader compilation
   and `mul(matrix, vector)`. Preserve agreement between CPU and shader layouts;
   `ShaderParameterBlock::fromValue` copies bytes without packing or transposing.

@@ -23,15 +23,28 @@ class MetalGraphicsPipeline : public kc::NonCopyable, public kc::NonMovable {
         const GraphicsPipelineDescription& description
     );
 
-    explicit MetalGraphicsPipeline(
-        MTL::RenderPipelineState* pipelineState, Guard
+    static Result<NS::SharedPtr<MTL::DepthStencilState>> createDepthState(
+        MetalContext& ctx, const DepthState& description
     );
-    ~MetalGraphicsPipeline();
+
+    explicit MetalGraphicsPipeline(
+        NS::SharedPtr<MTL::RenderPipelineState> pipelineState,
+        NS::SharedPtr<MTL::DepthStencilState> depthState,
+        DepthState depthDescription, Guard
+    );
+    ~MetalGraphicsPipeline() = default;
 
     MTL::RenderPipelineState& state();
+    MTL::DepthStencilState* depthState() const { return m_depthState.get(); }
+
+    Result<void> validateDepthAttachment(Opt<DepthFormat> format) const {
+        return m_depthDescription.validateAttachment(format);
+    }
 
    private:
-    MTL::RenderPipelineState* m_pipelineState;
+    NS::SharedPtr<MTL::RenderPipelineState> m_pipelineState;
+    NS::SharedPtr<MTL::DepthStencilState> m_depthState;
+    DepthState m_depthDescription;
 };
 
 }  // namespace sl

@@ -93,6 +93,9 @@ int main() {
 
     Scene scene;
     const auto cubeEntity = kc::unwrap(scene.addModel(model));
+    kc::unwrap(scene.addModel(
+        model, glm::translate(Mat4f{1.0f}, Vec3f{0.4f, 0.2f, -0.9f})
+    ));
 
     constexpr f32 wheelScaleStep = 0.05f;
     f32 geometryScale = 1.0f;

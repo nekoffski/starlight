@@ -14,6 +14,7 @@ class RenderGraph : public kc::NonCopyable, public kc::NonMovable {
         RenderPassCallback record;
         std::vector<ColorAttachment> colorAttachments;
         Str label;
+        Opt<DepthAttachment> depthAttachment;
     };
 
    public:
