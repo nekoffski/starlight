@@ -29,7 +29,7 @@ The loader delegates decoded JSON to the internal
 [`ShaderReflection::parse()`](../src/engine/starlight/asset/loaders/ShaderReflection.cpp)
 function. The parser performs no file I/O and returns a dedicated
 [`ShaderReflection`](../src/engine/starlight/asset/loaders/ShaderReflection.hh)
-value containing stages, vertex layout, uniforms, and resource tables. The loader
+value containing entry points, vertex layout, uniforms, and resource tables. The loader
 uses `kc::startPipeline()` with `then` for reading, JSON decoding, and reflection
 parsing. It reads bytecode before reflection, observes the parsed vertex layout
 with `inspect`, then uses `transform` to assemble a complete `ShaderDescription`.
@@ -48,8 +48,10 @@ names must be nonempty.
 
 ## Reflection and supported blocks
 
-The loader stores one named entry point per stage. Vertex inputs with bindings
-become owned `VertexInput` location/type pairs in `ShaderDescription::vertexInputs`.
+The loader maps each stage to its entry-point name in
+`ShaderDescription::entryPoints` and rejects duplicate stages as
+`shaderParsingError`. Vertex inputs with bindings become owned `VertexInput`
+location/type pairs in `ShaderDescription::vertexInputs`.
 Locations come from reflection's binding indices, must be unique, and must be
 less than `maxVertexAttributes` (16). Semantic names are not retained. Only
 `float32` vectors of two/three/four elements are parsed; these requirements do

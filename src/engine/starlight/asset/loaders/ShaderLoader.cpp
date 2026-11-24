@@ -53,7 +53,7 @@ Result<ShaderDescription> ShaderLoader::loadShaderDescription(
         };
         const auto assembleDescription = [&](ShaderReflection reflection) {
             return ShaderDescription{
-                .stages = std::move(reflection.stages),
+                .entryPoints = std::move(reflection.entryPoints),
                 .byteCode = std::move(byteCode),
                 .vertexInputs = std::move(reflection.vertexInputs),
                 .uniforms = std::move(reflection.uniforms),

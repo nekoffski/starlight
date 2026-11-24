@@ -10,7 +10,7 @@ namespace sl {
 Result<std::unique_ptr<MetalShader>> MetalShader::create(
     MetalContext& ctx, const ShaderDescription& description
 ) {
-    if (description.byteCode.empty() || description.stages.empty()) {
+    if (description.byteCode.empty() || description.entryPoints.empty()) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument, "Invalid shader description"
         );
@@ -50,17 +50,16 @@ Result<std::unique_ptr<MetalShader>> MetalShader::create(
         functions.forEach([](auto* function) { function->release(); });
     };
 
-    for (const auto& [stage, module] : description.stages) {
-        auto* name = NS::String::string(
-            module.entryPoint.c_str(), NS::UTF8StringEncoding
-        );
+    for (const auto& [stage, entryPoint] : description.entryPoints) {
+        auto* name =
+            NS::String::string(entryPoint.c_str(), NS::UTF8StringEncoding);
 
         auto* function = library->newFunction(name);
 
         if (not function) {
             return Error::unexpected(
                 ErrorCode::metalError, "Could not create Metal function: {}",
-                module.entryPoint
+                entryPoint
             );
         }
 

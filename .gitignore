@@ -50,6 +50,7 @@ bench-logs
 
 .pytest_cache
 
+agent-out
 
 # Shaders output
 

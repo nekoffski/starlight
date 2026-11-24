@@ -36,24 +36,6 @@ Result<u32> parseU32(const kc::Json& value) {
     return value.get<u32>();
 }
 
-Result<ShaderModuleDescription> parseEntryPoint(const kc::Json& entryPoint) {
-    const auto stageName = entryPoint.at("stage").get<Str>();
-    auto stage = shaderStageFromString(stageName);
-    if (not stage) {
-        return invalidReflection<ShaderModuleDescription>(
-            "Unsupported shader module stage: " + stageName
-        );
-    }
-
-    auto name = entryPoint.at("name").get<Str>();
-    if (name.empty()) {
-        return invalidReflection<ShaderModuleDescription>(
-            "Empty shader module entry point"
-        );
-    }
-    return ShaderModuleDescription{*stage, std::move(name)};
-}
-
 Result<ValueType> parseVertexType(const kc::Json& type) {
     const auto kind = type.at("kind").get<Str>();
     if (kind != "vector") {
@@ -285,18 +267,33 @@ Result<ShaderReflection> ShaderReflection::parse(const kc::Json& metadata) {
     try {
         ShaderReflection reflection;
         for (const auto& entryPoint : arrayField(metadata, "entryPoints")) {
-            auto module = parseEntryPoint(entryPoint);
-            if (not module) {
-                return Error::unexpected(module.error());
+            const auto stageName = entryPoint.at("stage").get<Str>();
+            const auto stage = shaderStageFromString(stageName);
+            if (not stage) {
+                return invalidReflection<ShaderReflection>(
+                    "Unsupported shader module stage: " + stageName
+                );
             }
-            if (module->stage == ShaderStage::vertex) {
+            auto name = entryPoint.at("name").get<Str>();
+            if (name.empty()) {
+                return invalidReflection<ShaderReflection>(
+                    "Empty shader module entry point"
+                );
+            }
+            const auto [_, inserted] =
+                reflection.entryPoints.try_emplace(*stage, std::move(name));
+            if (not inserted) {
+                return invalidReflection<ShaderReflection>(
+                    "Duplicate shader module stage: " + stageName
+                );
+            }
+            if (*stage == ShaderStage::vertex) {
                 auto layout = parseVertexInputs(entryPoint);
                 if (not layout) {
                     return Error::unexpected(layout.error());
                 }
                 reflection.vertexInputs = std::move(*layout);
             }
-            reflection.stages[module->stage] = std::move(*module);
         }
 
         if (const auto globalScope = metadata.find("globalScope");

@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <kcore/Enum.hh>
 #include <limits>
 
 #include "starlight/renderer/core/Texture.hh"
@@ -10,6 +11,11 @@ namespace {
 
 using kc::Json;
 using sl::ShaderReflection;
+
+template <typename Stage>
+concept SupportsBitwiseOr = requires(Stage stage) { stage | stage; };
+
+static_assert(not SupportsBitwiseOr<sl::ShaderStage>);
 
 Json vertexEntryPoint() {
     return Json::parse(R"({
@@ -81,13 +87,12 @@ TEST(ShaderReflection, OwnsEntryPointsAndPreservesVertexInputLocations) {
     ASSERT_TRUE(reflection);
     metadata["entryPoints"][0]["name"] = "changed";
 
-    ASSERT_EQ(reflection->stages.size(), 2);
+    ASSERT_EQ(reflection->entryPoints.size(), 2);
     EXPECT_EQ(
-        reflection->stages.at(sl::ShaderStage::vertex).entryPoint, "vertexMain"
+        reflection->entryPoints.at(sl::ShaderStage::vertex), "vertexMain"
     );
     EXPECT_EQ(
-        reflection->stages.at(sl::ShaderStage::fragment).entryPoint,
-        "fragmentMain"
+        reflection->entryPoints.at(sl::ShaderStage::fragment), "fragmentMain"
     );
     ASSERT_TRUE(reflection->vertexInputs);
     EXPECT_EQ(
@@ -95,6 +100,14 @@ TEST(ShaderReflection, OwnsEntryPointsAndPreservesVertexInputLocations) {
         (sl::ShaderVertexInputs{
             {7, sl::ValueType::f32_3x1}, {2, sl::ValueType::f32_4x1}
         })
+    );
+}
+
+TEST(ShaderReflection, RejectsMultipleEntryPointsForOneStage) {
+    auto otherVertex = vertexEntryPoint();
+    otherVertex["name"] = "otherVertex";
+    expectInvalid(
+        {{"entryPoints", Json::array({vertexEntryPoint(), otherVertex})}}
     );
 }
 
@@ -109,7 +122,7 @@ TEST(ShaderReflection, AllowsMissingOptionalGlobalsAndUnknownFields) {
         metadata["unparsedField"] = {{"value", "ignored"}};
         const auto reflection = ShaderReflection::parse(metadata);
         ASSERT_TRUE(reflection);
-        EXPECT_TRUE(reflection->stages.empty());
+        EXPECT_TRUE(reflection->entryPoints.empty());
         EXPECT_FALSE(reflection->vertexInputs);
         EXPECT_TRUE(reflection->uniforms.empty());
         EXPECT_TRUE(reflection->resourceTables.empty());

@@ -1,7 +1,6 @@
 #pragma once
 
 #include <kcore/Concepts.hh>
-#include <kcore/Enum.hh>
 #include <span>
 #include <unordered_map>
 
@@ -13,13 +12,10 @@ namespace sl {
 
 enum class ShaderStage { vertex, fragment, compute, geometry };
 
-struct ShaderModuleDescription {
-    ShaderStage stage;
-    Str entryPoint;
-};
+using ShaderEntryPoints = std::unordered_map<ShaderStage, Str>;
 
 struct ShaderDescription {
-    std::unordered_map<ShaderStage, ShaderModuleDescription> stages;
+    ShaderEntryPoints entryPoints;
     std::vector<Byte> byteCode;
     Opt<ShaderVertexInputs> vertexInputs;
     std::vector<ShaderUniform> uniforms;
@@ -49,8 +45,6 @@ std::vector<ShaderParameterBlock> combineShaderParameterBlocks(
     std::span<const ShaderParameterBlock> draw,
     std::span<const ShaderParameterBlock> view
 );
-
-KCORE_BIT_ENUM(ShaderStage);
 
 Str shaderStageToStr(ShaderStage stage);
 
