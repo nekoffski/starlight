@@ -66,6 +66,13 @@ Result<void> Renderer::validateRequest(const RenderRequest& request) {
             ErrorCode::tooManyFrameRequests, "Too many frame requests"
         );
     }
+    for (const auto& view : request.views) {
+        if (not m_device.hasSurface(view.target)) {
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument, "Invalid view surface"
+            );
+        }
+    }
     const auto r = m_device.validateResources(request.resources);
     if (not r) {
         return r;
@@ -120,7 +127,7 @@ Result<ShaderHandle> Renderer::createShader(
     return m_device.createShader(description);
 }
 
-Result<RenderTarget> Renderer::createTarget(
+Result<SurfaceHandle> Renderer::createTarget(
     std::shared_ptr<RenderSurfaceProvider> surfaceProvider
 ) {
     auto surface = m_device.attachSurface(std::move(surfaceProvider));
@@ -131,19 +138,16 @@ Result<RenderTarget> Renderer::createTarget(
             "Failed to create render surface: {}", surface.error()
         );
     }
-    return RenderTarget{*surface};
+    return *surface;
 }
 
-void Renderer::destroyTarget(RenderTarget target) {
-    std::visit(
-        kc::Overloader{
-            [&](SurfaceHandle surface) { m_device.destroySurface(surface); },
-            [&](TextureHandle) {
-                log::panic("Destroying texture render output is not supported");
-            }
-        },
-        target
-    );
+void Renderer::destroyTarget(SurfaceHandle target) {
+    if (not m_device.hasSurface(target)) {
+        return;
+    }
+    flush();
+    m_device.waitIdle();
+    m_device.destroySurface(target);
 }
 
 // shortcut: GPU-idle release stalls; defer retirement when resources churn.

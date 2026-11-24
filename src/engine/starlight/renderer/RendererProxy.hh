@@ -34,7 +34,7 @@ class RendererProxy {
 
     Result<void> flushRenderer();
 
-    Result<RenderTarget> createRenderTarget(
+    Result<SurfaceHandle> createRenderTarget(
         std::shared_ptr<RenderSurfaceProvider> window
     );
 

@@ -29,6 +29,10 @@ class MetalDevice : public RenderDevice {
         return m_resourcePool.attachSurface(std::move(provider));
     }
 
+    bool hasSurface(SurfaceHandle handle) const override {
+        return m_resourcePool.getSurface(handle) != nullptr;
+    }
+
     Result<ShaderHandle> createShader(
         const ShaderDescription& description
     ) override {

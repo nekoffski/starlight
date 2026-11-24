@@ -187,6 +187,9 @@ class TestDevice : public RenderDevice {
     ) override {
         return SurfaceHandle{0};
     }
+    bool hasSurface(SurfaceHandle handle) const override {
+        return handle == SurfaceHandle{0} || handle == SurfaceHandle{1};
+    }
     void destroySurface(SurfaceHandle) override {}
     Result<DeviceBufferHandle> createBuffer(
         const DeviceBufferDescription& description

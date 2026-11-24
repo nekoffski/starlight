@@ -56,8 +56,8 @@ already converts those exceptions into `invalidFuture`.
 | --- | --- |
 | Async shader/primitive/texture/sampler creation | `Result<future<Result<Handle>>>`: outer result means queue acceptance; future reports render-thread creation success/failure. |
 | Synchronous creation | `Result<Handle>`: waits for the same creation future, rather than GPU frame completion. |
-| Surface target creation | Waits for the render-thread attach operation. |
-| Frame submission | Waits for acceptance/rejection by `Renderer::submit()`. Later frame errors are logged without a reply to this caller. |
+| Surface target creation | Waits for the render-thread attach operation and returns a `SurfaceHandle`. |
+| Frame submission | Waits for acceptance/rejection by `Renderer::submit()`, which checks that each view's surface is attached. Later frame errors are logged without a reply to this caller. |
 | Resource destruction | Reports command acceptance; no destruction acknowledgement. Shader/texture/sampler commands perform the blocking retirement described below. |
 | `flushRenderer()` | Waits for pending frame requests to be submitted or dropped. It does not call `waitIdle()`. |
 
@@ -130,6 +130,9 @@ renderer handle; it does not retarget existing materials or request bytes.
 Primitive destruction removes its record after releasing both buffers; later
 submissions with a destroyed primitive fail validation. Repeated primitive
 destruction is harmless. Direct device-buffer pool erasure remains immediate.
+
+`Renderer::destroyTarget()` drains accepted frames and waits for the device
+before detaching a surface. Later submissions for that surface fail validation.
 
 The [engine-thread asset layer](shader-pipeline.md#engine-thread-asset-ownership)
 retains shader, texture, sampler, and geometry handles behind strong asset references and submits cleanup from

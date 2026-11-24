@@ -32,11 +32,11 @@ The application submits a `RenderRequest` containing a `RenderScene`, one or
 more `RenderView`s, and a clear color. Each scene item has a shader handle, uploaded primitive handles, and named
 parameter blocks, including the sandbox's model-to-world transform matrix.
 The request also declares the textures and samplers that its
-shaders may access, including indirect accesses. Each view names a render target
-and owns its own shader parameter blocks. The sandbox puts copied view/projection
-matrices there; see [Cameras](camera.md). The request is
-copied into the renderer's pending queue; successful `RendererProxy::submit()`
-means the renderer accepted the request, not that the GPU finished it.
+shaders may access, including indirect accesses. Each view names an attached
+surface through a `SurfaceHandle` and owns its own shader parameter blocks.
+The sandbox puts copied view/projection matrices there. See [Cameras](camera.md).
+The renderer copies accepted requests into its pending queue.
+`RendererProxy::submit()` waits for acceptance.
 
 The optional CPU
 [`RenderRequestBuilder`](../src/engine/starlight/scene/RenderRequestBuilder.hh)
@@ -50,8 +50,10 @@ that data; draws supply the remaining blocks. The builder copies draw inputs
 when added and retains shared materials until destruction. It rejects stale
 material bindings before building. Building combines blocks and
 dependencies into an owned request without copying or querying shader layouts.
-The renderer's acceptance path validates each item's blocks plus
-each view's blocks against the live shader description, including raw requests.
+[Renderer acceptance](../src/engine/starlight/renderer/frontend/Renderer.cpp)
+checks each view's surface against the device before queueing. It validates each
+item's blocks plus each view's blocks against the live shader description,
+including raw requests.
 It rejects missing, unknown, duplicate and wrong-sized blocks before queueing.
 Without views, an item's blocks must be complete on their own. This uses
 [`ShaderParameterValidator`](../src/engine/starlight/renderer/core/Shader.cpp)

@@ -62,7 +62,7 @@ Result<SurfaceHandle> MetalResourcePool::attachSurface(
     return handle;
 }
 
-CA::MetalLayer* MetalResourcePool::getSurface(SurfaceHandle handle) {
+CA::MetalLayer* MetalResourcePool::getSurface(SurfaceHandle handle) const {
     if (auto it = m_surfaces.find(handle); it != m_surfaces.end()) {
         return it->second.surface;
     }

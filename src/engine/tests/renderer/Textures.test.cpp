@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string_view>
+#include <unordered_set>
 
 #include "starlight/asset/Texture.hh"
 #include "starlight/asset/loaders/ShaderLoader.hh"
@@ -79,6 +80,8 @@ class BusyDevice : public sl::RenderDevice {
     std::vector<std::string> events;
     sl::ShaderHandle shader{7, 2};
     sl::ShaderDescription shaderDescription;
+    std::unordered_set<sl::SurfaceHandle> surfaces{{0}, {1}};
+    sl::u32 nextSurfaceId{2};
 
     sl::Result<void> trySubmitFrame(RecordFrame) override {
         EXPECT_TRUE(alive);
@@ -109,9 +112,17 @@ class BusyDevice : public sl::RenderDevice {
     sl::Result<sl::SurfaceHandle> attachSurface(
         std::shared_ptr<sl::RenderSurfaceProvider>
     ) override {
-        return sl::SurfaceHandle{};
+        const sl::SurfaceHandle handle{nextSurfaceId++};
+        surfaces.insert(handle);
+        return handle;
     }
-    void destroySurface(sl::SurfaceHandle) override {}
+    bool hasSurface(sl::SurfaceHandle handle) const override {
+        return surfaces.contains(handle);
+    }
+    void destroySurface(sl::SurfaceHandle handle) override {
+        surfaces.erase(handle);
+        events.push_back("destroy surface");
+    }
     sl::Result<sl::ShaderHandle> createShader(
         const sl::ShaderDescription&
     ) override {
@@ -387,6 +398,40 @@ TEST(RenderViews, SkipsUnavailableTargetAndRecordsTheNextView) {
     ASSERT_EQ(device.frame.bindings.size(), 1);
     ASSERT_EQ(device.frame.bindings.front().size(), 1);
     EXPECT_EQ(device.frame.bindings.front().front().bytes, second.bytes);
+}
+
+TEST(RenderViews, RejectsInvalidAndUnknownSurfacesBeforeQueueing) {
+    RecordingDevice device;
+    sl::Renderer renderer{{}, device};
+    for (const auto invalid :
+         {sl::SurfaceHandle{}, sl::SurfaceHandle{9}, sl::SurfaceHandle{0, 1}}) {
+        const auto r = renderer.submit(
+            {.views = {{.target = sl::SurfaceHandle{0}}, {.target = invalid}}}
+        );
+        ASSERT_FALSE(r);
+        EXPECT_EQ(r.error().code(), kc::ErrorCode::invalidArgument);
+        EXPECT_FALSE(renderer.tick());
+        EXPECT_TRUE(device.frame.targets.empty());
+    }
+}
+
+TEST(RenderViews, RetiringATargetDrainsAcceptedFramesAndRejectsLaterRequests) {
+    BusyDevice device;
+    sl::Renderer renderer{{}, device};
+    const auto target = renderer.createTarget({});
+    ASSERT_TRUE(target);
+    const sl::RenderRequest request{.views = {{.target = *target}}};
+    ASSERT_TRUE(renderer.submit(request));
+    ASSERT_TRUE(renderer.tick());
+    renderer.destroyTarget(*target);
+    EXPECT_EQ(
+        device.events,
+        (std::vector<std::string>{"busy", "submit", "idle", "destroy surface"})
+    );
+    const auto r = renderer.submit(request);
+    ASSERT_FALSE(r);
+    EXPECT_EQ(r.error().code(), kc::ErrorCode::invalidArgument);
+    EXPECT_FALSE(renderer.tick());
 }
 
 TEST(RenderViews, RecordingErrorStopsTheFrameAndAllowsLaterRequests) {

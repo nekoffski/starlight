@@ -11,7 +11,7 @@
 namespace sl {
 
 struct RenderView {
-    RenderTarget target;
+    SurfaceHandle target;
     std::vector<ShaderParameterBlock> parameters;
 };
 

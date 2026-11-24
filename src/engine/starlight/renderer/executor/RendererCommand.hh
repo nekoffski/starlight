@@ -21,7 +21,7 @@ struct RendererFlush {
 
 struct RendererCreateSurfaceTarget {
     std::shared_ptr<RenderSurfaceProvider> surfaceProvider;
-    std::promise<Result<RenderTarget>> completion;
+    std::promise<Result<SurfaceHandle>> completion;
 };
 
 struct RendererSubmit {

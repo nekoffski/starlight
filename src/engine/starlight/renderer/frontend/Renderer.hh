@@ -26,10 +26,10 @@ class Renderer : public kc::NonCopyable, public kc::NonMovable {
 
     Result<void> submit(const RenderRequest& request);
 
-    Result<RenderTarget> createTarget(
+    Result<SurfaceHandle> createTarget(
         std::shared_ptr<RenderSurfaceProvider> surfaceProvider
     );
-    void destroyTarget(RenderTarget target);
+    void destroyTarget(SurfaceHandle target);
 
     Result<TextureHandle> createTexture(const TextureUploadData& data) {
         return m_device.createTexture(data);

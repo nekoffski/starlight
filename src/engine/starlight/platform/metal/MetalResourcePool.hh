@@ -29,7 +29,7 @@ class MetalResourcePool : public kc::NonCopyable, public kc::NonMovable {
         std::shared_ptr<RenderSurfaceProvider> provider
     );
 
-    CA::MetalLayer* getSurface(SurfaceHandle handle);
+    CA::MetalLayer* getSurface(SurfaceHandle handle) const;
     void destroySurface(SurfaceHandle handle);
 
     Result<MTL::Texture*> acquireDepthTexture(

@@ -85,7 +85,7 @@ Result<void> RendererProxy::flushRenderer() {
     ));
 }
 
-Result<RenderTarget> RendererProxy::createRenderTarget(
+Result<SurfaceHandle> RendererProxy::createRenderTarget(
     std::shared_ptr<RenderSurfaceProvider> window
 ) {
     return waitForReply(enqueueWithReply(

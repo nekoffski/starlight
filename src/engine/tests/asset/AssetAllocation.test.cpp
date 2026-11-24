@@ -249,7 +249,10 @@ class PipelineDevice : public RenderDevice,
     Result<SurfaceHandle> attachSurface(
         std::shared_ptr<RenderSurfaceProvider>
     ) override {
-        return SurfaceHandle{};
+        return SurfaceHandle{0};
+    }
+    bool hasSurface(SurfaceHandle handle) const override {
+        return handle == SurfaceHandle{0};
     }
     void destroySurface(SurfaceHandle) override {}
     Result<ShaderHandle> createShader(const ShaderDescription&) override {

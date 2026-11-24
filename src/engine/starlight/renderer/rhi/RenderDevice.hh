@@ -23,6 +23,7 @@ class RenderDevice : public kc::NonCopyable, public kc::NonMovable {
     virtual Result<SurfaceHandle> attachSurface(
         std::shared_ptr<RenderSurfaceProvider> provider
     ) = 0;
+    virtual bool hasSurface(SurfaceHandle handle) const = 0;
     virtual void destroySurface(SurfaceHandle handle) = 0;
 
     virtual Result<ShaderHandle> createShader(
