@@ -3,6 +3,7 @@
 #include "Sampler.hh"
 #include "Shader.hh"
 #include "Texture.hh"
+#include "starlight/core/Core.hh"
 
 namespace sl {
 
@@ -28,7 +29,7 @@ class Material;
 using MaterialRef = std::shared_ptr<const Material>;
 
 class Material {
-    struct Guard {};
+    using Guard = FactoryGuard<Material>;
 
    public:
     static Result<MaterialRef> create(MaterialDescription description);

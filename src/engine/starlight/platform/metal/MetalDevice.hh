@@ -8,12 +8,13 @@
 #include "MetalRenderFrameRecorder.hh"
 #include "MetalResourcePool.hh"
 #include "starlight/core/Config.hh"
+#include "starlight/core/Core.hh"
 #include "starlight/renderer/rhi/RenderDevice.hh"
 
 namespace sl {
 
 class MetalDevice : public RenderDevice {
-    struct Guard {};
+    using Guard = FactoryGuard<MetalDevice>;
 
    public:
     explicit MetalDevice(const Config& config, Guard guard);

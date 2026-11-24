@@ -53,9 +53,10 @@ meshes can share geometry and materials without copying GPU buffers or material
 blocks. `MeshRef` shares the CPU mesh itself. Meshes are CPU compositions, not
 records in `AssetSystem`.
 
-`Mesh::create()` rejects empty collections, missing materials and unpublished or
-invalid geometry. It copies/moves the part descriptions; subsequent edits to the
-source collection do not change the mesh. Index bounds remain renderer validation.
+`Mesh::create()` is the public construction path from parts. It rejects empty
+collections, missing materials and unpublished or invalid geometry. It copies/moves
+the part descriptions; subsequent edits to the source collection do not change
+the mesh. Index bounds remain renderer validation.
 
 [`RenderRequestBuilder::addMesh()`](../src/engine/starlight/scene/RenderRequestBuilder.cpp)
 collects a `MeshDraw`: a strong mesh reference plus copied per-draw blocks and
@@ -79,11 +80,12 @@ references are supported. Names may be empty or repeated; parent links use array
 indices. Local matrices are stored directly, with no TRS decomposition or second
 cached representation.
 
-`Model::create()` requires a nonempty array with every parent preceding its
-children. This ordering rejects cycles and invalid parent indices and permits
-iterative transform composition. It copies/moves the node array; source edits do
-not change the model. Meshes retain the geometry and materials. Models are CPU
-compositions, not records in `AssetSystem`.
+`Model::create()` is the public construction path from nodes. It requires a
+nonempty array with every parent preceding its children. This ordering rejects
+cycles and invalid parent indices and permits iterative transform composition.
+It copies/moves the node array; source edits do not change the model. Meshes
+retain the geometry and materials. Models are CPU compositions, not records
+in `AssetSystem`.
 
 [`RenderRequestBuilder::addModel()`](../src/engine/starlight/scene/RenderRequestBuilder.cpp)
 collects a `ModelDraw` containing a strong `ModelRef`, a copied `modelToWorld`

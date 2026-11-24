@@ -2,6 +2,7 @@
 
 #include "Geometry.hh"
 #include "Material.hh"
+#include "starlight/core/Core.hh"
 #include "starlight/renderer/core/Primitive.hh"
 
 namespace sl {
@@ -17,7 +18,7 @@ using MeshRef = std::shared_ptr<const Mesh>;
 
 // Shared geometry sections and their default materials; no instance transform.
 class Mesh {
-    struct Guard {};
+    using Guard = FactoryGuard<Mesh>;
 
    public:
     // Requires published geometry and a material for every part.

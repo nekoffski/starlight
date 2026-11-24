@@ -2,13 +2,8 @@
 
 namespace sl {
 
-MetalBuffer::MetalBuffer(MTL::Buffer* buffer, Guard) : m_buffer(buffer) {}
-
-MetalBuffer::~MetalBuffer() {
-    if (m_buffer) {
-        m_buffer->release();
-    }
-}
+MetalBuffer::MetalBuffer(NS::SharedPtr<MTL::Buffer> buffer, Guard)
+    : m_buffer(std::move(buffer)) {}
 
 Result<std::unique_ptr<MetalBuffer>> MetalBuffer::create(
     MetalContext& ctx, const DeviceBufferDescription& description
@@ -26,11 +21,11 @@ Result<std::unique_ptr<MetalBuffer>> MetalBuffer::create(
         );
     }
 
-    auto* buffer = ctx.device().newBuffer(
+    auto buffer = NS::TransferPtr(ctx.device().newBuffer(
         description.bytes.data(),
         static_cast<NS::Integer>(description.bytes.size()),
         MTL::ResourceStorageModeShared
-    );
+    ));
 
     if (not buffer) {
         return Error::unexpected(
@@ -38,9 +33,7 @@ Result<std::unique_ptr<MetalBuffer>> MetalBuffer::create(
         );
     }
 
-    return std::unique_ptr<MetalBuffer>(
-        new MetalBuffer(buffer, MetalBuffer::Guard{})
-    );
+    return std::make_unique<MetalBuffer>(std::move(buffer), Guard{});
 }
 
 }  // namespace sl

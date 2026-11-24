@@ -34,4 +34,15 @@ using kc::u8;
 using kc::Uuid;
 using kc::Wrapper;
 
+template <typename Owner>
+class FactoryGuard {
+    friend Owner;
+
+    FactoryGuard() = default;
+
+   public:
+    // Keep the guard out of std::bit_cast and implicit lifetime creation.
+    ~FactoryGuard() {}
+};
+
 }  // namespace sl

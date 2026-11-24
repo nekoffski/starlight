@@ -3,10 +3,22 @@
 #include <gtest/gtest.h>
 
 #include <limits>
+#include <type_traits>
+#include <utility>
 
 namespace {
 
 using namespace sl;
+
+template <typename Asset, typename... Args>
+concept AllowsUnguardedConstruction =
+    requires { Asset(std::declval<Args>()..., {}); };
+
+static_assert(not AllowsUnguardedConstruction<Model, std::vector<ModelNode>>);
+static_assert(not AllowsUnguardedConstruction<Mesh, std::vector<MeshPart>>);
+static_assert(not AllowsUnguardedConstruction<
+              Material, MaterialDescription, ShaderParameters>);
+static_assert(not std::is_trivially_copyable_v<FactoryGuard<Model>>);
 
 TEST(Model, CopiesParentFirstNodesAndAllowsGroupingNodesAndMultipleRoots) {
     std::vector<ModelNode> nodes{

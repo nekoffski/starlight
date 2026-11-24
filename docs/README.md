@@ -32,6 +32,9 @@ types in `sl` and exposes `kc::log` as `sl::log`. Engine callers use `log::info`
 `log::expect`, and the other logging functions through that wrapper. Other shared
 utilities use kcore headers and names directly, including filesystem operations,
 containers, callbacks, IDs, references, threads, and queues.
+`FactoryGuard<Owner>` lets an owner call its validated construction path through
+`std::make_shared` or `std::make_unique`. Its private constructor grants access
+to the owner.
 
 [`kc::startPipeline()`](../external/kcore/include/kcore/Pipeline.hh) provides
 eager, synchronous result composition. `then` chains fallible steps, `transform`

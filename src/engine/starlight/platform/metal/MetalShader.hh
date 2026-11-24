@@ -11,7 +11,7 @@
 namespace sl {
 
 class MetalShader : public kc::NonCopyable, public kc::NonMovable {
-    struct Guard {};
+    using Guard = FactoryGuard<MetalShader>;
 
     using Functions = kc::FlatMap<ShaderStage, MTL::Function*>;
 

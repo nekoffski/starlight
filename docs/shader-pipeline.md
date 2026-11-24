@@ -120,8 +120,9 @@ replacement preserves the previous handle. Successful replacement publishes a
 new handle; existing materials and request bytes must be rebuilt explicitly.
 
 `MaterialRef` shares a read-only [`Material`](../src/engine/starlight/asset/Material.hh).
-Materials retain shader/texture/sampler references and blocks from `MaterialDescription`;
-creation requires published assets. Use and lifetimes remain engine-thread confined.
+Materials retain shader/texture/sampler references and blocks from `MaterialDescription`.
+`Material::create()` constructs materials from descriptions and requires published
+assets. Use and lifetimes remain engine-thread confined.
 Materials store no reflected shader layout. The backend shader description is
 the authoritative metadata for the created shader. `ShaderDescription::validateParameterNames()` rejects
 empty or duplicate parameter names; renderer creation calls it before the device.

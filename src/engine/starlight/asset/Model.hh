@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Mesh.hh"
+#include "starlight/core/Core.hh"
 #include "starlight/math/Math.hh"
 
 namespace sl {
@@ -18,7 +19,7 @@ class Model;
 using ModelRef = std::shared_ptr<const Model>;
 
 class Model {
-    struct Guard {};
+    using Guard = FactoryGuard<Model>;
 
    public:
     static Result<ModelRef> create(std::vector<ModelNode> nodes);

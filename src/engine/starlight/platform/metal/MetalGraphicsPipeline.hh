@@ -15,7 +15,7 @@ Result<NS::SharedPtr<MTL::VertexDescriptor>> createMetalVertexDescriptor(
 );
 
 class MetalGraphicsPipeline : public kc::NonCopyable, public kc::NonMovable {
-    struct Guard {};
+    using Guard = FactoryGuard<MetalGraphicsPipeline>;
 
    public:
     static Result<std::unique_ptr<MetalGraphicsPipeline>> create(
