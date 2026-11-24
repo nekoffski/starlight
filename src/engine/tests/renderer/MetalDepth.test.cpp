@@ -199,9 +199,9 @@ TEST(MetalDepth, NearFragmentsWinInEitherOrderAndSurviveAttachmentReplacement) {
             auto* encoder = commands->renderCommandEncoder(pass);
             ASSERT_NE(encoder, nullptr);
             encoder->setRenderPipelineState(pipeline.get());
-            encoder->setDepthStencilState(
-                state.format ? depthState->get() : nullptr
-            );
+            if (state.format) {
+                encoder->setDepthStencilState(depthState->get());
+            }
             const auto& first = nearFirst ? near : far;
             const auto& second = nearFirst ? far : near;
             encoder->setVertexBytes(first.data(), sizeof(first), 0);

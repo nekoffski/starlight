@@ -215,9 +215,10 @@ dependencies; they do not change native resource-table binding.
 [`RenderItem`](../src/engine/starlight/renderer/frontend/RenderScene.hh) holds
 named parameter bytes. The whole frame declares texture/sampler dependencies;
 see [Renderer messaging](renderer-messaging.md) for retention and caller duties.
-Textures are immutable, tightly packed linear RGBA8 2D images with one mip level;
+Uploaded color textures are immutable, tightly packed linear RGBA8 2D images with one mip level;
 samplers independently select nearest/linear filtering and repeat/clamp addressing.
-There is no image-file loader or texture render-target implementation.
+Renderer-owned depth textures can be written by one pass and sampled by a later pass
+using the same table. See [depth attachments](renderer-design.md#depth-attachments-and-draw-state).
 
 [`MetalRenderPassEncoder`](../src/engine/starlight/platform/metal/MetalRenderPass.cpp)
 coordinates resource validation, uniform binding, and resource-table binding

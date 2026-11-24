@@ -57,6 +57,9 @@ class MetalResourcePool : public kc::NonCopyable, public kc::NonMovable {
     MetalBuffer* getBuffer(DeviceBufferHandle handle);
 
     Result<TextureHandle> createTexture(const TextureUploadData& data);
+    Result<TextureHandle> createDepthTexture(
+        const DepthTextureDescription& description
+    );
     void destroyTexture(TextureHandle handle);
     MTL::Texture* getTexture(TextureHandle handle) const;
 
@@ -79,6 +82,8 @@ class MetalResourcePool : public kc::NonCopyable, public kc::NonMovable {
         std::array<ResourceEntry<MTL::Texture>, resourceTableCapacity>;
     using SamplerTable =
         std::array<ResourceEntry<MTL::SamplerState>, resourceTableCapacity>;
+
+    Result<TextureHandle> availableTextureHandle() const;
 
     TextureTable m_textures;
     SamplerTable m_samplers;

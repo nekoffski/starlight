@@ -71,6 +71,12 @@ class MetalDevice : public RenderDevice {
     ) override {
         return m_resourcePool.createTexture(data);
     }
+    Result<TextureHandle> createDepthTexture(
+        const DepthTextureDescription& description
+    ) override {
+        return m_resourcePool.createDepthTexture(description);
+    }
+
     void destroyTexture(TextureHandle handle) override {
         m_resourcePool.destroyTexture(handle);
     }

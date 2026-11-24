@@ -54,32 +54,81 @@ Result<MTL::Texture*> MetalRenderFrameRecorder::resolveTarget(
 
     return Error::unexpected(
         ErrorCode::renderEncodingFailed,
-        "Metal texture render targets are not supported"
+        "Metal color attachments require surface targets"
+    );
+}
+
+Result<MTL::Texture*> MetalRenderFrameRecorder::resolveDepthTarget(
+    const RenderPassDescription& pass
+) {
+    const auto& depth = *pass.depthAttachment;
+    const bool validClear = std::isfinite(depth.clearDepth) &&
+                            depth.clearDepth >= 0 && depth.clearDepth <= 1;
+    if (depth.format != DepthFormat::depth32float || not validClear) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Invalid depth attachment"
+        );
+    }
+    if (depth.texture) {
+        auto* texture = m_resourcePool.getTexture(*depth.texture);
+        if (not texture ||
+            texture->pixelFormat() != MTL::PixelFormatDepth32Float) {
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument, "Invalid depth texture target"
+            );
+        }
+        return texture;
+    }
+    if (pass.colorAttachments.size() != 1) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Surface-backed depth requires a single surface color target"
+        );
+    }
+    const auto* surface =
+        std::get_if<SurfaceHandle>(&pass.colorAttachments.front().target);
+    if (not surface) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Unsupported depth target"
+        );
+    }
+    const auto drawable = acquireSurface(*surface);
+    if (not drawable) {
+        return Error::unexpected(drawable.error());
+    }
+    const auto* color = (*drawable)->texture();
+    return m_resourcePool.acquireDepthTexture(
+        *surface, color->width(), color->height()
     );
 }
 
 Result<void> MetalRenderFrameRecorder::renderPass(
     const RenderPassDescription& description, const RenderPassCallback& record
 ) {
-    if (description.depthAttachment &&
-        description.colorAttachments.size() != 1) {
+    constexpr size_t maxColorAttachments = 8;
+    if (description.colorAttachments.size() > maxColorAttachments ||
+        (description.colorAttachments.empty() &&
+         not description.depthAttachment)) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument,
-            "Surface-backed depth requires a single surface color target"
+            "Invalid render pass attachment count"
         );
     }
-    if (description.depthAttachment) {
-        const auto& depth = *description.depthAttachment;
-        const bool validClear = std::isfinite(depth.clearDepth) &&
-                                depth.clearDepth >= 0.0f &&
-                                depth.clearDepth <= 1.0f;
-        if (depth.format != DepthFormat::depth32float || not validClear) {
-            return Error::unexpected(
-                kc::ErrorCode::invalidArgument, "Invalid depth attachment"
-            );
-        }
-    }
     auto* renderPass = MTL::RenderPassDescriptor::renderPassDescriptor();
+
+    if (description.depthAttachment) {
+        const auto depth = resolveDepthTarget(description);
+        if (not depth) {
+            return Error::unexpected(depth.error());
+        }
+        auto* attachment = renderPass->depthAttachment();
+        attachment->setTexture(*depth);
+        attachment->setLoadAction(MTL::LoadActionClear);
+        attachment->setStoreAction(
+            toMetal(description.depthAttachment->storeOp)
+        );
+        attachment->setClearDepth(description.depthAttachment->clearDepth);
+    }
 
     for (u32 index = 0u; index < description.colorAttachments.size(); ++index) {
         const auto& source = description.colorAttachments[index];
@@ -89,6 +138,14 @@ Result<void> MetalRenderFrameRecorder::renderPass(
             return Error::unexpected(texture.error());
         }
 
+        const auto* depth = renderPass->depthAttachment()->texture();
+        if (depth && (depth->width() != (*texture)->width() ||
+                      depth->height() != (*texture)->height())) {
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument,
+                "Depth and color target sizes must match"
+            );
+        }
         auto* attachment = renderPass->colorAttachments()->object(index);
 
         attachment->setTexture(*texture);
@@ -102,30 +159,6 @@ Result<void> MetalRenderFrameRecorder::renderPass(
         );
     }
 
-    if (description.depthAttachment) {
-        const auto* surface = std::get_if<SurfaceHandle>(
-            &description.colorAttachments.front().target
-        );
-        if (not surface) {
-            return Error::unexpected(
-                kc::ErrorCode::invalidArgument, "Unsupported depth target"
-            );
-        }
-        const auto* color =
-            renderPass->colorAttachments()->object(0)->texture();
-        const auto depth = m_resourcePool.acquireDepthTexture(
-            *surface, color->width(), color->height()
-        );
-        if (not depth) {
-            return Error::unexpected(depth.error());
-        }
-        auto* attachment = renderPass->depthAttachment();
-        attachment->setTexture(*depth);
-        attachment->setLoadAction(MTL::LoadActionClear);
-        attachment->setStoreAction(MTL::StoreActionDontCare);
-        attachment->setClearDepth(description.depthAttachment->clearDepth);
-    }
-
     auto* nativeEncoder = m_commandBuffer->renderCommandEncoder(renderPass);
 
     if (not nativeEncoder) {
@@ -135,11 +168,10 @@ Result<void> MetalRenderFrameRecorder::renderPass(
         );
     }
 
-    Opt<DepthFormat> depthFormat;
-    if (description.depthAttachment) {
-        depthFormat = description.depthAttachment->format;
-    }
-    MetalRenderPassEncoder encoder{m_resourcePool, nativeEncoder, depthFormat};
+    MetalRenderPassEncoder encoder{
+        m_resourcePool, nativeEncoder, description.depthAttachment,
+        description.colorAttachments.size()
+    };
     return record(encoder);
 }
 

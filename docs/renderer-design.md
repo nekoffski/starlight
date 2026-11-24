@@ -106,9 +106,8 @@ for the material contract and its non-owning resource handles.
   snapshot for each draw item from the frame's declared resources and marks
   textures resident for vertex and fragment access. This path requires Metal 3.
 
-`RenderTarget` can hold either a surface or texture handle, but this path still
-renders to surfaces only. Sampling textures does not implement texture render
-targets; the Metal recorder continues to reject those.
+Metal color attachments target surfaces. The RHI can also render depth into a
+sampleable texture, as described under [depth attachments](#depth-attachments-and-draw-state).
 
 See [Shader pipeline](shader-pipeline.md) for the table layout, reflection
 limits, and the sandbox's vertex texture coordinates.
@@ -148,7 +147,7 @@ flowchart TD
 ```
 
 `RenderGraph` is currently a frame-local list of passes. It copies each pass's
-label and color attachments, then calls `RenderFrameRecorder::renderPass()` in
+label and attachment descriptions, then calls `RenderFrameRecorder::renderPass()` in
 insertion order. It does not inspect resource reads or writes, reorder passes,
 or insert synchronization. Its role today is to group and record the passes
 created for a request.
@@ -193,11 +192,19 @@ pass per view; every view starts with a cleared attachment. Projection remains
 right-handed with 0..1 depth.
 
 [`RenderPassDescription::depthAttachment`](../src/engine/starlight/renderer/rhi/RenderPass.hh)
-is optional and specifies the attachment format and clear value independently
-of draw behavior. The render graph owns a copy of that description. This slice
-supports a surface-matched `depth32float` attachment, clear values in 0..1, and
-clear/discard behavior. Cached allocations are reused; prior pass contents are
-not preserved.
+specifies a depth format, clear value (0..1), store operation, and optional
+texture handle. Omitting `texture` uses the depth buffer for the pass's single
+color surface. The opaque pass clears and discards that depth each time. With
+an explicit texture handle, a pass can have zero color attachments.
+`StoreOp::store` preserves its depth for a later shader read. Each depth pass
+begins with a clear.
+
+[`RenderDevice::createDepthTexture`](../src/engine/starlight/renderer/rhi/RenderDevice.hh)
+allocates a private, tracked, single-mip D32 texture at the requested size.
+The render-thread caller owns its `TextureHandle` and releases it through
+`destroyTexture` after use. A sampling pass declares the handle in its texture
+dependencies and uses the existing indexed texture table. The encoder rejects a
+draw that declares its active depth target as a sampling dependency.
 
 [`DepthState`](../src/engine/starlight/renderer/core/Depth.hh) describes pipeline
 attachment compatibility, comparison and writes. `always` with writes disabled
@@ -206,11 +213,11 @@ present. Read-only testing uses a comparison such as `less` with writes disabled
 A pipeline's attachment format must match the active pass, including when testing
 is disabled. Testing or writing without a declared attachment is rejected.
 [`GraphicsPipelineDescription`](../src/engine/starlight/renderer/rhi/GraphicsPipeline.hh)
-includes the complete depth state in cache equality. The renderer derives the
+includes the optional color format and complete depth state in cache equality. The renderer derives the
 pipeline attachment format from its pass configuration.
 
 The [Metal recorder](../src/engine/starlight/platform/metal/MetalRenderFrameRecorder.cpp)
-validates the attachment and matches it to the acquired color drawable's dimensions.
+validates the depth texture handle and requires matching dimensions when a pass also attaches color.
 The [resource pool](../src/engine/starlight/platform/metal/MetalResourcePool.cpp)
 caches one private, tracked `Depth32Float` texture per surface and replaces it on
 resize. Tracked hazards handle reuse on the device's command queue. Retaining
@@ -218,27 +225,29 @@ command buffers keep replaced attachments alive through GPU execution. These
 attachments are not sampled texture assets or shader-table entries.
 
 [Metal pipelines](../src/engine/starlight/platform/metal/MetalGraphicsPipeline.cpp)
-validate their depth configuration at creation. The
+with an empty color format use the vertex stage alone and require a depth format. The
 [pass encoder](../src/engine/starlight/platform/metal/MetalRenderPass.cpp) validates
-format compatibility before binding a pipeline, then sets its native depth state.
+the color target count and depth format before binding a pipeline, then sets its native depth state.
 
 [`Depth.test.cpp`](../src/engine/tests/renderer/Depth.test.cpp) checks compatibility,
 invalid state, cache identity and graph snapshots. Native readback tests in
 [`MetalDepth.test.cpp`](../src/engine/tests/renderer/MetalDepth.test.cpp) check
 near/far drawing in both orders, read-only testing, disabled testing with/without
 an attachment, resize/reuse and attachment replacement while commands retain it.
-The production surface recorder is exercised too.
+[`MetalStoredDepth.test.cpp`](../src/engine/tests/renderer/MetalStoredDepth.test.cpp)
+samples cleared depth in a second pass. With the compiled triangle shader it
+also draws depth and checks covered and uncovered pixels.
 
 ## Current boundaries
 
 The implemented backend is Metal. `Platform::createRenderDevice()` selects it
 for Metal builds; the Vulkan branch has no device implementation. The renderer
-has no compute or copy passes, render graph dependency tracking, texture
+has no compute or copy passes, render graph dependency tracking, offscreen color
 outputs or a renderer lighting system. The sandbox shader adds a fixed view-space
 diffuse/ambient term; depth testing handles occlusion between its two cube
 instances. Materials are CPU parameter values,
 not a surface shading model, GPU material table, or pass-specific shader system.
-Sampled textures have one mip
+Uploaded color textures have one mip
 level, initial upload only, and linear RGBA8 storage (no sRGB conversion).
 The current `Vertex3` contains position/normal `float3` fields and `float2`
 texture coordinates. Vertex input reflection, geometry uploads, and Metal vertex

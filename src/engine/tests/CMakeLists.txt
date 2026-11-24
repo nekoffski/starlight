@@ -57,6 +57,11 @@ if (APPLE)
     add_starlight_test(starlight-metal-geometry-tests
         "renderer/MetalGeometry.test.cpp"
         "renderer/MetalDepth.test.cpp"
+        "renderer/MetalStoredDepth.test.cpp"
+    )
+
+    target_compile_definitions(starlight-metal-geometry-tests PRIVATE
+        STARLIGHT_TRIANGLE_SHADER="${PROJECT_SOURCE_DIR}/assets/shaders/triangle.metallib"
     )
 
     add_starlight_test(starlight-metal-texture-tests

@@ -30,20 +30,29 @@ class MetalGraphicsPipeline : public kc::NonCopyable, public kc::NonMovable {
     explicit MetalGraphicsPipeline(
         NS::SharedPtr<MTL::RenderPipelineState> pipelineState,
         NS::SharedPtr<MTL::DepthStencilState> depthState,
-        DepthState depthDescription, Guard
+        bool hasColorAttachment, DepthState depthDescription, Guard
     );
     ~MetalGraphicsPipeline() = default;
 
     MTL::RenderPipelineState& state();
     MTL::DepthStencilState* depthState() const { return m_depthState.get(); }
 
-    Result<void> validateDepthAttachment(Opt<DepthFormat> format) const {
+    Result<void> validateAttachments(
+        size_t colorCount, Opt<DepthFormat> format
+    ) const {
+        if (colorCount != (m_hasColorAttachment ? 1u : 0u)) {
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument,
+                "Pipeline color targets do not match the pass"
+            );
+        }
         return m_depthDescription.validateAttachment(format);
     }
 
    private:
     NS::SharedPtr<MTL::RenderPipelineState> m_pipelineState;
     NS::SharedPtr<MTL::DepthStencilState> m_depthState;
+    bool m_hasColorAttachment;
     DepthState m_depthDescription;
 };
 

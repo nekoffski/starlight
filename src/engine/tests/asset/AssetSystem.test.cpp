@@ -120,6 +120,11 @@ class TestDevice : public RenderDevice {
         const auto found = shaders.find(handle);
         return found == shaders.end() ? nullptr : &found->second;
     }
+    Result<TextureHandle> createDepthTexture(
+        const DepthTextureDescription&
+    ) override {
+        return TextureHandle{0};
+    }
     Result<TextureHandle> createTexture(
         const TextureUploadData& data
     ) override {

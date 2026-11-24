@@ -30,6 +30,8 @@ class MetalRenderFrameRecorder : public RenderFrameRecorder {
     Result<CA::MetalDrawable*> acquireSurface(SurfaceHandle handle);
     Result<MTL::Texture*> resolveTarget(const RenderTarget& target);
 
+    Result<MTL::Texture*> resolveDepthTarget(const RenderPassDescription& pass);
+
     MetalResourcePool& m_resourcePool;
     MTL::CommandBuffer* m_commandBuffer;
     std::vector<AcquiredSurface> m_acquiredSurfaces;

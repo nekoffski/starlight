@@ -255,6 +255,11 @@ class PipelineDevice : public RenderDevice,
     Result<ShaderHandle> createShader(const ShaderDescription&) override {
         return ShaderHandle{1};
     }
+    Result<TextureHandle> createDepthTexture(
+        const DepthTextureDescription&
+    ) override {
+        return TextureHandle{0};
+    }
     Result<TextureHandle> createTexture(const TextureUploadData&) override {
         return TextureHandle{};
     }

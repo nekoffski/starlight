@@ -8,7 +8,7 @@
 namespace sl {
 
 struct GraphicsPipelineDescription {
-    TextureFormat format;
+    Opt<TextureFormat> colorFormat{TextureFormat::bgra8unorm};
     ShaderHandle shader;
     VertexLayout vertexLayout;
     DepthState depth;

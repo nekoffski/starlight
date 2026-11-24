@@ -25,8 +25,13 @@ struct ColorAttachment {
 };
 
 struct DepthAttachment {
+    // If texture is unset, the backend supplies a depth buffer sized to the
+    // window's color buffer. The pass must have exactly one color attachment
+    // targeting that window.
+    Opt<TextureHandle> texture;
     DepthFormat format{DepthFormat::depth32float};
     f32 clearDepth{1.0f};
+    StoreOp storeOp{StoreOp::discard};
 };
 
 struct RenderPassDescription {

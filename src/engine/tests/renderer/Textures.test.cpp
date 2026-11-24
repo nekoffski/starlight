@@ -135,6 +135,11 @@ class BusyDevice : public sl::RenderDevice {
         return sl::DeviceBufferHandle{};
     }
     void destroyBuffer(sl::DeviceBufferHandle) override {}
+    sl::Result<sl::TextureHandle> createDepthTexture(
+        const sl::DepthTextureDescription&
+    ) override {
+        return sl::TextureHandle{0};
+    }
     sl::Result<sl::TextureHandle> createTexture(
         const sl::TextureUploadData&
     ) override {

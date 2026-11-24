@@ -1,6 +1,32 @@
 #include "MetalResourcePool.hh"
 
 namespace sl {
+namespace {
+
+bool validTextureSize(u64 width, u64 height) {
+    return width > 0 && height > 0 && width <= maxTextureDimension2D &&
+           height <= maxTextureDimension2D;
+}
+
+Result<NS::SharedPtr<MTL::Texture>> allocateDepthTexture(
+    MTL::Device& device, u64 width, u64 height, MTL::TextureUsage usage
+) {
+    auto* description = MTL::TextureDescriptor::texture2DDescriptor(
+        MTL::PixelFormatDepth32Float, width, height, false
+    );
+    description->setStorageMode(MTL::StorageModePrivate);
+    description->setUsage(usage);
+    description->setHazardTrackingMode(MTL::HazardTrackingModeTracked);
+    auto texture = NS::TransferPtr(device.newTexture(description));
+    if (not texture) {
+        return Error::unexpected(
+            ErrorCode::metalError, "Failed to create depth texture"
+        );
+    }
+    return texture;
+}
+
+}  // namespace
 
 MetalResourcePool::MetalResourcePool(const Config& config, MetalContext& ctx)
     : m_maxTextures(
@@ -51,10 +77,7 @@ Result<MTL::Texture*> MetalResourcePool::acquireDepthTexture(
     SurfaceHandle surface, u64 width, u64 height
 ) {
     const auto found = m_surfaces.find(surface);
-    const bool validSize = width > 0 && height > 0 &&
-                           width <= maxTextureDimension2D &&
-                           height <= maxTextureDimension2D;
-    if (found == m_surfaces.end() || not validSize) {
+    if (found == m_surfaces.end() || not validTextureSize(width, height)) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument, "Invalid depth target"
         );
@@ -63,19 +86,13 @@ Result<MTL::Texture*> MetalResourcePool::acquireDepthTexture(
     if (cached && cached->width() == width && cached->height() == height) {
         return cached.get();
     }
-    auto* description = MTL::TextureDescriptor::texture2DDescriptor(
-        MTL::PixelFormatDepth32Float, width, height, false
+    auto texture = allocateDepthTexture(
+        m_ctx.device(), width, height, MTL::TextureUsageRenderTarget
     );
-    description->setStorageMode(MTL::StorageModePrivate);
-    description->setUsage(MTL::TextureUsageRenderTarget);
-    description->setHazardTrackingMode(MTL::HazardTrackingModeTracked);
-    auto texture = NS::TransferPtr(m_ctx.device().newTexture(description));
     if (not texture) {
-        return Error::unexpected(
-            ErrorCode::metalError, "Failed to create depth texture"
-        );
+        return Error::unexpected(texture.error());
     }
-    cached = std::move(texture);
+    cached = std::move(*texture);
     return cached.get();
 }
 
@@ -167,15 +184,7 @@ Result<TextureHandle> MetalResourcePool::createTexture(
     const TextureUploadData& data
 ) {
     auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
-    if (not m_ctx.device().supportsFamily(MTL::GPUFamilyMetal3)) {
-        return Error::unexpected(
-            kc::ErrorCode::invalidArgument,
-            "Indexed textures require a Metal 3 device"
-        );
-    }
-    const bool validDimensions = data.width > 0 && data.height > 0 &&
-                                 data.width <= maxTextureDimension2D &&
-                                 data.height <= maxTextureDimension2D;
+    const bool validDimensions = validTextureSize(data.width, data.height);
     const bool supportedFormat = data.format == TextureFormat::rgba8unorm;
     const u64 bytesPerRow = u64(data.width) * rgba8BytesPerPixel;
     const bool tightlyPackedPixels =
@@ -188,35 +197,72 @@ Result<TextureHandle> MetalResourcePool::createTexture(
             maxTextureDimension2D, maxTextureDimension2D
         );
     }
-    for (u32 index = 0; index < m_maxTextures; ++index) {
-        auto& entry = m_textures[index];
-        if (entry.resource) {
-            continue;
-        }
-        auto* descriptor = MTL::TextureDescriptor::texture2DDescriptor(
-            MTL::PixelFormatRGBA8Unorm, data.width, data.height, false
+    const auto handle = availableTextureHandle();
+    if (not handle) {
+        return Error::unexpected(handle.error());
+    }
+    auto* descriptor = MTL::TextureDescriptor::texture2DDescriptor(
+        MTL::PixelFormatRGBA8Unorm, data.width, data.height, false
+    );
+    const auto storageMode = m_ctx.device().hasUnifiedMemory()
+                                 ? MTL::StorageModeShared
+                                 : MTL::StorageModeManaged;
+    descriptor->setStorageMode(storageMode);
+    descriptor->setUsage(MTL::TextureUsageShaderRead);
+    auto texture = NS::TransferPtr(m_ctx.device().newTexture(descriptor));
+    if (not texture) {
+        return Error::unexpected(
+            ErrorCode::metalError, "Failed to create texture"
         );
-        const auto storageMode = m_ctx.device().hasUnifiedMemory()
-                                     ? MTL::StorageModeShared
-                                     : MTL::StorageModeManaged;
-        descriptor->setStorageMode(storageMode);
-        descriptor->setUsage(MTL::TextureUsageShaderRead);
-        auto texture = NS::TransferPtr(m_ctx.device().newTexture(descriptor));
-        if (not texture) {
-            return Error::unexpected(
-                ErrorCode::metalError, "Failed to create texture"
-            );
-        }
-        texture->replaceRegion(
-            MTL::Region(0, 0, data.width, data.height), 0, data.pixels.data(),
-            bytesPerRow
+    }
+    texture->replaceRegion(
+        MTL::Region(0, 0, data.width, data.height), 0, data.pixels.data(),
+        bytesPerRow
+    );
+    m_textures[handle->id].resource = std::move(texture);
+    return handle;
+}
+
+Result<TextureHandle> MetalResourcePool::availableTextureHandle() const {
+    if (not m_ctx.device().supportsFamily(MTL::GPUFamilyMetal3)) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Indexed textures require a Metal 3 device"
         );
-        entry.resource = std::move(texture);
-        return TextureHandle{index, entry.generation};
+    }
+    for (u32 i = 0; i < m_maxTextures; ++i) {
+        if (not m_textures[i].resource) {
+            return TextureHandle{i, m_textures[i].generation};
+        }
     }
     return Error::unexpected(
         kc::ErrorCode::invalidArgument, "Texture table is full"
     );
+}
+
+Result<TextureHandle> MetalResourcePool::createDepthTexture(
+    const DepthTextureDescription& description
+) {
+    if (description.format != DepthFormat::depth32float ||
+        not validTextureSize(description.width, description.height)) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Invalid depth texture description"
+        );
+    }
+    const auto handle = availableTextureHandle();
+    if (not handle) {
+        return Error::unexpected(handle.error());
+    }
+    auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+    auto texture = allocateDepthTexture(
+        m_ctx.device(), description.width, description.height,
+        MTL::TextureUsageRenderTarget | MTL::TextureUsageShaderRead
+    );
+    if (not texture) {
+        return Error::unexpected(texture.error());
+    }
+    m_textures[handle->id].resource = std::move(*texture);
+    return handle;
 }
 
 MTL::Texture* MetalResourcePool::getTexture(TextureHandle handle) const {

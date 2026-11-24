@@ -48,6 +48,9 @@ class RenderDevice : public kc::NonCopyable, public kc::NonMovable {
     virtual Result<TextureHandle> createTexture(
         const TextureUploadData& data
     ) = 0;
+    virtual Result<TextureHandle> createDepthTexture(
+        const DepthTextureDescription& description
+    ) = 0;
     virtual void destroyTexture(TextureHandle handle) = 0;
     virtual Result<SamplerHandle> createSampler(
         const SamplerDescription& description

@@ -313,7 +313,7 @@ Result<void> Renderer::recordPrimitive(
         depthFormat = pass.depthAttachment->format;
     }
     GraphicsPipelineDescription description{
-        .format = TextureFormat::bgra8unorm,
+        .colorFormat = TextureFormat::bgra8unorm,
         .shader = shader,
         .vertexLayout = primitive->vertexLayout,
         .depth = {

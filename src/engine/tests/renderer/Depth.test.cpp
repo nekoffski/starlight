@@ -48,8 +48,13 @@ TEST(
     GraphicsPipelineDescription,
     DepthFormatComparisonAndWritesAffectCacheIdentity
 ) {
-    const GraphicsPipelineDescription base{.format = TextureFormat::bgra8unorm};
+    const GraphicsPipelineDescription base{
+        .colorFormat = TextureFormat::bgra8unorm
+    };
     auto changed = base;
+    changed.colorFormat.reset();
+    EXPECT_NE(base, changed);
+    changed = base;
     changed.depth.format = DepthFormat::depth32float;
     EXPECT_NE(base, changed);
     const auto attached = changed;

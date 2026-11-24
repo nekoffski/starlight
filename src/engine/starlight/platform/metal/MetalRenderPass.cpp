@@ -191,11 +191,12 @@ Result<void> bindResourceTables(
 
 MetalRenderPassEncoder::MetalRenderPassEncoder(
     MetalResourcePool& resourcePool, MTL::RenderCommandEncoder* encoder,
-    Opt<DepthFormat> depthFormat
+    Opt<DepthAttachment> depth, size_t colorCount
 )
     : m_resourcePool(resourcePool),
       m_encoder(encoder),
-      m_depthFormat(depthFormat) {}
+      m_colorCount(colorCount),
+      m_depthAttachment(depth) {}
 
 MetalRenderPassEncoder::~MetalRenderPassEncoder() { m_encoder->endEncoding(); }
 
@@ -210,12 +211,16 @@ Result<void> MetalRenderPassEncoder::setPipeline(
         );
     }
 
-    const auto r = pipeline->validateDepthAttachment(m_depthFormat);
+    const Opt<DepthFormat> depthFormat =
+        m_depthAttachment ? Opt{m_depthAttachment->format} : std::nullopt;
+    const auto r = pipeline->validateAttachments(m_colorCount, depthFormat);
     if (not r) {
         return r;
     }
     m_encoder->setRenderPipelineState(&pipeline->state());
-    m_encoder->setDepthStencilState(pipeline->depthState());
+    if (auto* depth = pipeline->depthState()) {
+        m_encoder->setDepthStencilState(depth);
+    }
     return {};
 }
 
@@ -224,6 +229,17 @@ Result<void> MetalRenderPassEncoder::setShaderParameters(
     std::span<const ShaderParameterBlock> parameters,
     const ShaderResourceDependencies& dependencies
 ) {
+    const bool samplesDepthAttachment =
+        m_depthAttachment && m_depthAttachment->texture &&
+        std::ranges::contains(
+            dependencies.textures, *m_depthAttachment->texture
+        );
+    if (samplesDepthAttachment) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Cannot sample the active depth attachment"
+        );
+    }
     const auto validateDependencies = [&] {
         return m_resourcePool.validateResources(dependencies);
     };
