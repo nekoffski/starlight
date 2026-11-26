@@ -74,12 +74,7 @@ Result<std::vector<PrimitiveBatchDraw>> resolveDraws(const ModelDraw& draw) {
     return draws;
 }
 
-struct PreparedDraw {
-    RenderItem item;
-    ShaderResourceDependencies resources;
-};
-
-Result<PreparedDraw> prepareDraw(const PrimitiveBatchDraw& draw) {
+Result<RenderItem> prepareDraw(const PrimitiveBatchDraw& draw) {
     if (not draw.material) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument,
@@ -97,15 +92,13 @@ Result<PreparedDraw> prepareDraw(const PrimitiveBatchDraw& draw) {
     }
     auto resources = material.parameters().resources;
     resources.mergeWith(draw.parameters.resources);
-    RenderItem item{
+    return RenderItem{
         .primitives = draw.primitives,
         .shader = *shader,
         .parameters = combineShaderParameterBlocks(
             material.parameters().blocks, draw.parameters.blocks
         ),
-    };
-    return PreparedDraw{
-        .item = std::move(item), .resources = std::move(resources)
+        .sampledResources = std::move(resources),
     };
 }
 
@@ -138,8 +131,8 @@ Result<RenderRequest> RenderRequestBuilder::build() const {
             if (not prepared) {
                 return Error::unexpected(prepared.error());
             }
-            request.resources.mergeWith(prepared->resources);
-            request.scene.items.push_back(std::move(prepared->item));
+            request.resources.mergeWith(prepared->sampledResources);
+            request.scene.items.push_back(std::move(*prepared));
         }
     }
     return request;

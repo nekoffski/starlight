@@ -77,18 +77,22 @@ bounds; absent entries in a table snapshot are zero.
 For the CPU material path, callers declare dependencies alongside material and
 draw parameters. The CPU scene module's
 [`RenderRequestBuilder::build()`](../src/engine/starlight/scene/RenderRequestBuilder.cpp)
-combines these with existing frame
-dependencies before submission. Collection owns draw bytes and handles but
+merges material and draw dependencies into each item's sampled resources and
+adds them to the frame dependency list. Collection owns draw bytes and handles but
 retains shared CPU materials; builds return owned request snapshots and reject
 bindings superseded by asset replacement.
 Compatibility is validated at submission, not while building.
-Raw requests still require complete manual
-declarations. Materials retain asset references; request handles are non-owning. Preparation does
+Raw requests declare each item's reads through
+[`RenderItem::sampledResources`](../src/engine/starlight/renderer/frontend/RenderScene.hh)
+and include those handles in the frame's declarations. An empty item list
+supplies zero texture or sampler handles.
+Materials retain asset references; request handles are non-owning. Preparation does
 not prove GPU resource liveness; render-thread validation remains authoritative.
 
 [`Renderer::submit()`](../src/engine/starlight/renderer/frontend/Renderer.cpp)
 calls `validateRequest()` to check queue capacity, declared texture/sampler
-handle IDs/generations, and scene shader/primitive handles before copying a
+handle IDs/generations, inclusion of all item dependencies in the frame list,
+and scene shader/primitive handles before copying a
 request into the pending queue. For each item/view pair, it validates the
 combined parameter blocks directly against the device shader's reflected
 uniforms: every required name must appear exactly once with the expected byte

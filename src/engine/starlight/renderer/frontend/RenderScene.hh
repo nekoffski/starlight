@@ -5,6 +5,7 @@
 #include "starlight/core/Core.hh"
 #include "starlight/renderer/core/Primitive.hh"
 #include "starlight/renderer/core/Shader.hh"
+#include "starlight/renderer/core/Texture.hh"
 
 namespace sl {
 
@@ -12,6 +13,7 @@ struct RenderItem {
     std::vector<PrimitiveDraw> primitives;
     ShaderHandle shader;
     std::vector<ShaderParameterBlock> parameters;
+    ShaderResourceDependencies sampledResources;
 };
 
 struct RenderScene {

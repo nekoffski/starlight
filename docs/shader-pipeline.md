@@ -170,7 +170,8 @@ does not validate shader compatibility or query the renderer. Repeated builds
 read current material values without changing previously built requests.
 
 [`RenderRequestBuilder::build()`](../src/engine/starlight/scene/RenderRequestBuilder.cpp)
-combines material, draw, and frame dependencies, deduplicating complete handles
+merges material and draw dependencies into the item's `sampledResources`.
+It also adds those handles to the frame list, deduplicating complete handles
 including their generations. An optional existing request can seed the builder;
 its raw items are preserved and use the same acceptance validation.
 [`ShaderResourceDependencies::mergeWith()`](../src/engine/starlight/renderer/core/Texture.cpp)
@@ -216,7 +217,8 @@ an unlimited descriptor heap. CPU materials prepare these same blocks and
 dependencies; they do not change native resource-table binding.
 
 [`RenderItem`](../src/engine/starlight/renderer/frontend/RenderScene.hh) holds
-named parameter bytes. The whole frame declares texture/sampler dependencies;
+named parameter bytes and declares the texture/sampler handles to bind for
+its draws. The whole frame declares the union, including indirect candidates.
 see [Renderer messaging](renderer-messaging.md) for retention and caller duties.
 Uploaded color textures are immutable, tightly packed linear RGBA8 2D images with one mip level;
 samplers independently select nearest/linear filtering and repeat/clamp addressing.

@@ -105,8 +105,10 @@ for the material contract and its non-owning resource handles.
   allocation also respects `Config::Renderer::maxTextures`.
 - **Shader parameters:** Scene items carry named byte blocks. Metal binds them
   by reflected location and size. It builds a separate immutable argument-table
-  snapshot for each draw item from the frame's declared resources and marks
-  textures resident for vertex and fragment access. This path requires Metal 3.
+  snapshot for each draw item from its sampled resources and marks those textures
+  resident for vertex and fragment access. An empty list supplies zero texture
+  or sampler handles. This path requires Metal 3. See
+  [item recording](../src/engine/starlight/renderer/frontend/Renderer.cpp).
 
 Metal color attachments target surfaces. The RHI can also render depth into a
 sampleable texture, as described under [depth attachments](#depth-attachments-and-draw-state).

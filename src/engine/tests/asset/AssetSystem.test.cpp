@@ -458,6 +458,14 @@ TEST_F(Assets, SharedMaterialsRetainAssetsThroughRequestPreparation) {
         ASSERT_EQ(request->scene.items.size(), 2);
         EXPECT_EQ(request->resources.textures.size(), 1);
         EXPECT_EQ(request->resources.samplers.size(), 1);
+        for (const auto& item : request->scene.items) {
+            EXPECT_EQ(
+                item.sampledResources.textures, request->resources.textures
+            );
+            EXPECT_EQ(
+                item.sampledResources.samplers, request->resources.samplers
+            );
+        }
         ASSERT_TRUE(proxy.submit(*request));
     }
     EXPECT_TRUE(weak.expired());
@@ -466,6 +474,49 @@ TEST_F(Assets, SharedMaterialsRetainAssetsThroughRequestPreparation) {
     EXPECT_TRUE(device.textures.empty());
     EXPECT_TRUE(device.samplers.empty());
     EXPECT_EQ(device.recorder.encoder.parameterBindings.size(), 2);
+}
+
+TEST_F(Assets, RequestBuilderKeepsDrawCandidatesSeparateFromTheFrameUnion) {
+    const auto shader = assets->loadShader("shader.bin");
+    const auto image = makeCheckerboard(4, 2);
+    ASSERT_TRUE(shader);
+    ASSERT_TRUE(image);
+    const auto first = assets->createTexture(*image);
+    const auto second = assets->createTexture(*image);
+    ASSERT_TRUE(first);
+    ASSERT_TRUE(second);
+    publish();
+
+    const auto firstHandle = first->handle();
+    const auto secondHandle = second->handle();
+    const auto material = MaterialBuilder{*shader}.build();
+    ASSERT_TRUE(firstHandle);
+    ASSERT_TRUE(secondHandle);
+    ASSERT_TRUE(material);
+    RenderRequestBuilder builder;
+    const ShaderParameters firstDraw{.resources = {.textures = {*firstHandle}}};
+    const ShaderParameters secondDraw{
+        .resources = {.textures = {*secondHandle}}
+    };
+    const auto request =
+        builder.addView({.target = SurfaceHandle{0}})
+            .addDraw({.material = *material, .parameters = firstDraw})
+            .addDraw({.material = *material, .parameters = secondDraw})
+            .build();
+    ASSERT_TRUE(request);
+    ASSERT_EQ(request->scene.items.size(), 2);
+    EXPECT_EQ(
+        request->resources.textures, (std::vector{*firstHandle, *secondHandle})
+    );
+    EXPECT_EQ(
+        request->scene.items[0].sampledResources.textures,
+        std::vector{*firstHandle}
+    );
+    EXPECT_EQ(
+        request->scene.items[1].sampledResources.textures,
+        std::vector{*secondHandle}
+    );
+    EXPECT_TRUE(proxy.submit(*request));
 }
 
 TEST_F(

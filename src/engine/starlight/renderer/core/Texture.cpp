@@ -26,4 +26,18 @@ void ShaderResourceDependencies::mergeWith(
     });
 }
 
+bool ShaderResourceDependencies::containsAll(
+    const ShaderResourceDependencies& other
+) const {
+    const bool containsTextures =
+        std::ranges::all_of(other.textures, [&](TextureHandle handle) {
+            return std::ranges::contains(textures, handle);
+        });
+    const bool containsSamplers =
+        std::ranges::all_of(other.samplers, [&](SamplerHandle handle) {
+            return std::ranges::contains(samplers, handle);
+        });
+    return containsTextures && containsSamplers;
+}
+
 }  // namespace sl

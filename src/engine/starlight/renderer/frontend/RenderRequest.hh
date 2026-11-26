@@ -19,6 +19,7 @@ struct RenderRequest {
     RenderScene scene;
     std::vector<RenderView> views;
     Vec4f clearColor{1.0f};
+    // Every texture and sampler the frame may access, including indirect reads.
     ShaderResourceDependencies resources;
 };
 

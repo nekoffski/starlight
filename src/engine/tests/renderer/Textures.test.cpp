@@ -170,6 +170,7 @@ class CapturedFrame : public sl::RenderFrameRecorder,
                       public sl::RenderPassEncoder {
    public:
     std::vector<std::vector<sl::ShaderParameterBlock>> bindings;
+    std::vector<sl::ShaderResourceDependencies> sampledResources;
     std::vector<sl::RenderTarget> targets;
     sl::Opt<sl::RenderTarget> unavailableTarget;
     sl::Error parameterError;
@@ -198,9 +199,10 @@ class CapturedFrame : public sl::RenderFrameRecorder,
     sl::Result<void> setShaderParameters(
         const sl::ShaderDescription&,
         std::span<const sl::ShaderParameterBlock> parameters,
-        const sl::ShaderResourceDependencies&
+        const sl::ShaderResourceDependencies& resources
     ) override {
         bindings.emplace_back(parameters.begin(), parameters.end());
+        sampledResources.push_back(resources);
         if (parameterError.valid()) {
             return sl::Error::unexpected(parameterError);
         }
@@ -398,6 +400,48 @@ TEST(RenderViews, SkipsUnavailableTargetAndRecordsTheNextView) {
     ASSERT_EQ(device.frame.bindings.size(), 1);
     ASSERT_EQ(device.frame.bindings.front().size(), 1);
     EXPECT_EQ(device.frame.bindings.front().front().bytes, second.bytes);
+}
+
+TEST(RendererResources, BindsOnlyEachItemsSampledResources) {
+    RecordingDevice device;
+    sl::Renderer renderer{{}, device};
+    const sl::ShaderResourceDependencies first{
+        .textures = {{0}}, .samplers = {{0}}
+    };
+    const sl::ShaderResourceDependencies second{
+        .textures = {{7}}, .samplers = {{5}}
+    };
+    sl::RenderRequest request{
+        .scene =
+            {.items =
+                 {
+                     {.shader = device.shader, .sampledResources = first},
+                     {.shader = device.shader, .sampledResources = second},
+                     {.shader = device.shader},
+                 }},
+        .views = {{.target = sl::SurfaceHandle{0}}},
+        .resources = first,
+    };
+    const auto missingResources = renderer.submit(request);
+    ASSERT_FALSE(missingResources);
+    EXPECT_EQ(missingResources.error().code(), kc::ErrorCode::invalidArgument);
+    EXPECT_FALSE(renderer.tick());
+
+    request.resources.textures.push_back(second.textures.front());
+    EXPECT_FALSE(renderer.submit(request));
+    EXPECT_FALSE(renderer.tick());
+
+    request.resources.mergeWith(second);
+    ASSERT_TRUE(renderer.submit(request));
+    renderer.flush();
+    const auto& sampled = device.frame.sampledResources;
+    ASSERT_EQ(sampled.size(), 3);
+    EXPECT_EQ(sampled[0].textures, first.textures);
+    EXPECT_EQ(sampled[0].samplers, first.samplers);
+    EXPECT_EQ(sampled[1].textures, second.textures);
+    EXPECT_EQ(sampled[1].samplers, second.samplers);
+    EXPECT_TRUE(sampled[2].textures.empty());
+    EXPECT_TRUE(sampled[2].samplers.empty());
 }
 
 TEST(RenderViews, RejectsInvalidAndUnknownSurfacesBeforeQueueing) {

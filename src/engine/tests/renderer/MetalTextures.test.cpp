@@ -123,15 +123,17 @@ TEST(MetalTextures, SamplesNonzeroIndicesAndRejectsStaleHandles) {
     );
     const std::array<sl::u32, 4> indices{texture->id, sampler->id, 0, 0};
     sl::RenderRequest request;
-    request.scene.items.emplace_back().parameters = {
+    auto& item = request.scene.items.emplace_back();
+    item.parameters = {
         sl::ShaderParameterBlock::fromValue("draw", indices),
         sl::ShaderParameterBlock::fromValue("transform", sl::Mat4f{1.0f}),
     };
     request.views.emplace_back().parameters = {
         sl::ShaderParameterBlock::fromValue("view", sl::CameraMatrices{})
     };
-    request.resources = {.textures = {*texture}, .samplers = {*sampler}};
-    const auto& usage = request.resources;
+    item.sampledResources = {.textures = {*texture}, .samplers = {*sampler}};
+    request.resources = item.sampledResources;
+    const auto& usage = item.sampledResources;
     {
         sl::MetalRenderPassEncoder encoder{resources, nativeEncoder};
         EXPECT_FALSE(encoder.setShaderParameters(shader, {}, usage));
@@ -180,9 +182,27 @@ TEST(MetalTextures, SamplesNonzeroIndicesAndRejectsStaleHandles) {
             shader.resourceTables.front().size;
         EXPECT_FALSE(encoder.setShaderParameters(invalidShader, blocks, usage));
 
-        invalidShader = shader;
-        invalidShader.resourceTables.front().arrays.front().count = texture->id;
-        EXPECT_FALSE(encoder.setShaderParameters(invalidShader, blocks, usage));
+        auto smallTableShader = shader;
+        auto& table = smallTableShader.resourceTables.front();
+        table.arrays[0].count = 1;
+        table.arrays[1].count = 1;
+        table.arrays[1].offset = table.arrays[0].stride;
+        table.size = table.arrays[0].stride + table.arrays[1].stride;
+        const sl::ShaderResourceDependencies smallTableReads{
+            .textures = {*unused}, .samplers = {*unusedSampler}
+        };
+        auto frameReads = smallTableReads;
+        frameReads.mergeWith(usage);
+        const auto overflow =
+            encoder.setShaderParameters(smallTableShader, blocks, frameReads);
+        ASSERT_FALSE(overflow);
+        EXPECT_EQ(
+            overflow.error().message(),
+            "Resource index exceeds shader table capacity"
+        );
+        ASSERT_TRUE(encoder.setShaderParameters(
+            smallTableShader, blocks, smallTableReads
+        ));
 
         const auto r = encoder.setShaderParameters(shader, blocks, usage);
         ASSERT_TRUE(r) << r.error().message();
@@ -220,7 +240,8 @@ TEST(MetalTextures, SamplesNonzeroIndicesAndRejectsStaleHandles) {
             transformedRequest.views.front().parameters
         );
         const auto r = encoder.setShaderParameters(
-            shader, blocks, transformedRequest.resources
+            shader, blocks,
+            transformedRequest.scene.items.front().sampledResources
         );
         ASSERT_TRUE(r) << r.error().message();
         encoder.draw(3);

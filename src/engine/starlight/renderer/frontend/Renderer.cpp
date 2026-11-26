@@ -78,6 +78,12 @@ Result<void> Renderer::validateRequest(const RenderRequest& request) {
         return r;
     }
     for (const auto& item : request.scene.items) {
+        if (not request.resources.containsAll(item.sampledResources)) {
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument,
+                "Draw samples resources missing from the frame dependencies"
+            );
+        }
         const auto* shader = m_device.getShaderDescription(item.shader);
         if (not shader) {
             return Error::unexpected(
@@ -267,8 +273,7 @@ Result<void> Renderer::recordView(
     const PassConfiguration& pass
 ) {
     for (const auto& item : request.scene.items) {
-        const auto r =
-            recordItem(encoder, item, viewParameters, request.resources, pass);
+        const auto r = recordItem(encoder, item, viewParameters, pass);
         if (not r) {
             return r;
         }
@@ -279,7 +284,7 @@ Result<void> Renderer::recordView(
 Result<void> Renderer::recordItem(
     RenderPassEncoder& encoder, const RenderItem& item,
     std::span<const ShaderParameterBlock> viewParameters,
-    const ShaderResourceDependencies& resources, const PassConfiguration& pass
+    const PassConfiguration& pass
 ) {
     const auto* shader = m_device.getShaderDescription(item.shader);
     if (not shader) {
@@ -289,7 +294,8 @@ Result<void> Renderer::recordItem(
     }
     const auto parameters =
         combineShaderParameterBlocks(item.parameters, viewParameters);
-    const auto r = encoder.setShaderParameters(*shader, parameters, resources);
+    const auto r =
+        encoder.setShaderParameters(*shader, parameters, item.sampledResources);
     if (not r) {
         return r;
     }

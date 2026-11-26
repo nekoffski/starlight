@@ -81,7 +81,6 @@ class Renderer : public kc::NonCopyable, public kc::NonMovable {
     Result<void> recordItem(
         RenderPassEncoder& encoder, const RenderItem& item,
         std::span<const ShaderParameterBlock> viewParameters,
-        const ShaderResourceDependencies& resources,
         const PassConfiguration& pass
     );
 

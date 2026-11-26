@@ -166,10 +166,15 @@ TEST_P(StoredDepth, SamplesDepthInALaterPass) {
         }
     };
     const auto record = [&](RenderPassEncoder& encoder) -> Result<void> {
-        EXPECT_FALSE(encoder.setShaderParameters({}, {}, dependencies));
+        const auto feedback = encoder.setShaderParameters({}, {}, dependencies);
+        EXPECT_FALSE(feedback);
+        auto r = encoder.setShaderParameters({}, {}, {});
+        if (not r) {
+            return r;
+        }
         if (drawTriangle) {
             EXPECT_FALSE(encoder.setPipeline(colorPipeline));
-            auto r = encoder.setPipeline(depthPipeline);
+            r = encoder.setPipeline(depthPipeline);
             if (not r) {
                 return r;
             }

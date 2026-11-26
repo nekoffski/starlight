@@ -33,6 +33,7 @@ struct ShaderResourceDependencies {
     // Merges into this list in first-seen order, deduplicating complete
     // handles.
     void mergeWith(const ShaderResourceDependencies& other);
+    bool containsAll(const ShaderResourceDependencies& other) const;
 };
 
 }  // namespace sl
