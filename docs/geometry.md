@@ -13,13 +13,12 @@ Copies of a reference retain the same geometry. Independent creation calls make
 distinct assets. References expose the shared asset readiness/error/version
 interface; they stay on the asset system's engine thread. Retain a reference
 through draw preparation and submission, then release it before asset shutdown.
-The [sandbox](../src/sandbox/main.cpp) uploads one procedural cube and creates a
-shared CPU mesh once at startup. Its six face ranges alternate nearest/linear
-checkerboard materials while sharing the same uploaded vertex/index buffers.
-A single-node CPU model references the mesh and a CPU scene retains its instance.
-Two instances share the model; one spins and one stays behind it. Each frame
-updates the moving instance matrix; model preparation generates per-node transform
-blocks. The renderer's opaque pass uses depth testing for overlap.
+The [sandbox](../src/sandbox/main.cpp) uploads one procedural cube and creates two
+CPU meshes that share the same geometry reference and GPU buffers. Each mesh
+uses the full index range and a different checkerboard material. The scene
+holds an instance of each single-node model. One spins and the other stays
+fixed. Model preparation generates their per-node transform blocks, and the
+opaque pass depth-tests both cubes.
 
 ## CPU geometry data
 

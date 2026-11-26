@@ -67,4 +67,7 @@ if (APPLE)
     add_starlight_test(starlight-metal-texture-tests
         "renderer/MetalTextures.test.cpp"
     )
+    target_compile_definitions(starlight-metal-texture-tests PRIVATE
+        STARLIGHT_SIMPLE_SHADER="${PROJECT_SOURCE_DIR}/assets/shaders/simple.metallib"
+    )
 endif()

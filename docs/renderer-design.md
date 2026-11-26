@@ -58,8 +58,8 @@ item blocks. Each view also requires unique block names.
 Without views, an item's blocks must be complete on their own. This uses
 [`ShaderParameterValidator`](../src/engine/starlight/renderer/core/Shader.cpp)
 and does not copy a shader layout; backend-native checks remain in recording.
-The sandbox spins one procedural cube about a tilted axis. Its six face ranges
-alternate nearest/linear checkerboard materials and share one uploaded primitive.
+The sandbox draws two cubes that share one uploaded primitive and use different
+base colors. One cube spins about a tilted axis.
 See [Shader pipeline](shader-pipeline.md)
 for the material contract and its non-owning resource handles.
 

@@ -12,6 +12,11 @@ struct DrawParameters {
 };
 ConstantBuffer<DrawParameters> draw;
 
+struct BaseColorParameters {
+    float4 factor;
+};
+ConstantBuffer<BaseColorParameters> baseColor;
+
 struct TransformParameters {
     float4x4 modelToWorld;
 };
@@ -51,5 +56,6 @@ float4 fragmentMain(VertexOutput input) : SV_Target {
         saturate(dot(normal, normalize(float3(0.4, 0.8, 1.0))));
     float4 color = resources.textures[draw.textureIndex].Sample(
         resources.samplers[draw.samplerIndex], input.uv);
+    color *= baseColor.factor;
     return float4(color.rgb * lighting, color.a);
 }

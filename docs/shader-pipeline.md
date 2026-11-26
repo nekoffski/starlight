@@ -143,6 +143,11 @@ Build resolves each binding before deriving its 16-byte index block and resource
 dependencies. This collection is the only source of texture/sampler ownership.
 Explicit parameter blocks remain available for custom shader data.
 
+`withBaseColor(color)` sets the stock shader's `baseColor` block to one
+`Vec4f` multiplier for the sampled RGBA value. Repeated calls on a builder
+replace its pending color. The stock textured shader requires both the texture
+binding and the color block. Use `Vec4f{1.0f}` for the texture's original color.
+
 Materials expose read-only access to their shader reference and parameters;
 they do not accept or compose draw inputs.
 
@@ -261,21 +266,17 @@ return an error instead of terminating during native conversion.
 normal `float3` fields and a `float2` texture-coordinate field. The
 [sandbox](../src/sandbox/main.cpp) supplies UVs explicitly; the shader's normal
 input is transformed into view space along with position. The sandbox uploads a
-checkerboard from [`asset/Texture.cpp`](../src/engine/starlight/asset/Texture.cpp),
-creates nearest/linear samplers, and pairs each sampler with the texture in a CPU
-material containing the indices and resource dependencies.
-The sandbox uploads the CPU geometry returned by
-[`ProceduralGeometry::cube()`](../src/engine/starlight/geometry/ProceduralGeometry.cpp). Each of its six faces
-selects a six-index range and alternates checkerboard materials using nearest
-and linear samplers. All faces receive the same rotating/uniformly scaled
-`transform` matrix.
+checkerboard from [`asset/Texture.cpp`](../src/engine/starlight/asset/Texture.cpp).
+Two CPU materials share the texture and sampler and supply warm and cool base
+colors. Both meshes use the same upload from
+[`ProceduralGeometry::cube()`](../src/engine/starlight/geometry/ProceduralGeometry.cpp).
+Each cube supplies its own `transform` matrix.
 
 The shader passes view-space normals to the fragment stage. Its normal transform
 is appropriate for the sandbox's rotation and uniform scale. The fragment shader
-modulates the checkerboard with a fixed ambient/directional diffuse term. The
-renderer uses an opaque depth-tested pass for the sandbox's two overlapping cube
-instances; no fragment-facing discard is used. This is fixed shader lighting,
-not a renderer lighting system. See
+multiplies the checkerboard by the material's RGBA color and applies a fixed
+ambient/directional diffuse term to RGB. The renderer draws both cubes in its
+opaque depth-tested pass. See
 [Depth attachments and draw state](renderer-design.md#depth-attachments-and-draw-state).
 
 ## Engine-thread asset ownership

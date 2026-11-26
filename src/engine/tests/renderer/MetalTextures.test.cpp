@@ -1,7 +1,11 @@
 #include <gtest/gtest.h>
 
+#include <kcore/io/FileSystem.hh>
+
 #include "starlight/asset/Texture.hh"
+#include "starlight/asset/loaders/ShaderLoader.hh"
 #include "starlight/camera/Camera.hh"
+#include "starlight/geometry/ProceduralGeometry.hh"
 #include "starlight/math/Math.hh"
 #include "starlight/platform/metal/MetalRenderPass.hh"
 #include "starlight/renderer/frontend/RenderRequest.hh"
@@ -270,6 +274,108 @@ TEST(MetalTextures, SamplesNonzeroIndicesAndRejectsStaleHandles) {
     EXPECT_EQ(replacementSampler->id, sampler->id);
     EXPECT_NE(replacementSampler->generation, sampler->generation);
     EXPECT_EQ(resources.getSampler(*sampler), nullptr);
+}
+
+TEST(MetalTextures, StockShaderTintsCubesSharingGeometryAndTexture) {
+    using namespace sl;
+    auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+    auto available = NS::TransferPtr(MTL::CreateSystemDefaultDevice());
+    if (not available || not available->supportsFamily(MTL::GPUFamilyMetal3)) {
+        GTEST_SKIP() << "A Metal 3 device is required";
+    }
+    if (not kc::FileSystem{}.isFile(STARLIGHT_SIMPLE_SHADER)) {
+        GTEST_SKIP()
+            << "Compile assets/shaders/simple.slang to exercise tinting";
+    }
+
+    MetalContext context;
+    MetalResourcePool resources{{}, context};
+    const auto shader =
+        ShaderLoader::loadShaderDescription(STARLIGHT_SIMPLE_SHADER);
+    ASSERT_TRUE(shader) << shader.error().message();
+    const auto handle = resources.createShader(*shader);
+    ASSERT_TRUE(handle) << handle.error().message();
+    auto cube = ProceduralGeometry::cube();
+    const auto pipeline = resources.createGraphicsPipeline({
+        .colorFormat = TextureFormat::bgra8unorm,
+        .shader = *handle,
+        .vertexLayout = cube.vertexLayout,
+    });
+    ASSERT_TRUE(pipeline) << pipeline.error().message();
+    const auto vertices = resources.createBuffer({
+        .usage = DeviceBufferUsage::vertexBuffer,
+        .bytes = std::move(cube.vertexData),
+    });
+    const auto indices = resources.createBuffer({
+        .usage = DeviceBufferUsage::indexBuffer,
+        .bytes = std::move(cube.indexData),
+    });
+    const auto texture = resources.createTexture(
+        {.width = 1, .height = 1, .pixels = {255, 255, 255, 255}}
+    );
+    const auto sampler = resources.createSampler({});
+    ASSERT_TRUE(vertices);
+    ASSERT_TRUE(indices);
+    ASSERT_TRUE(texture);
+    ASSERT_TRUE(sampler);
+
+    constexpr size_t width = 8;
+    constexpr size_t height = 4;
+    auto* description = MTL::TextureDescriptor::texture2DDescriptor(
+        MTL::PixelFormatBGRA8Unorm, width, height, false
+    );
+    description->setUsage(MTL::TextureUsageRenderTarget);
+    description->setStorageMode(MTL::StorageModeShared);
+    auto target = NS::TransferPtr(context.device().newTexture(description));
+    ASSERT_TRUE(target);
+    auto* pass = MTL::RenderPassDescriptor::renderPassDescriptor();
+    auto* color = pass->colorAttachments()->object(0);
+    color->setTexture(target.get());
+    color->setLoadAction(MTL::LoadActionClear);
+    color->setStoreAction(MTL::StoreActionStore);
+    auto* commands = context.commandQueue().commandBuffer();
+    auto* native = commands->renderCommandEncoder(pass);
+    ASSERT_NE(native, nullptr);
+    {
+        MetalRenderPassEncoder encoder{resources, native};
+        ASSERT_TRUE(encoder.setPipeline(*pipeline));
+        ASSERT_TRUE(encoder.setVertexBuffer({.handle = *vertices}));
+        ASSERT_TRUE(encoder.setIndexBuffer({.handle = *indices}));
+        const ShaderResourceDependencies sampledResources{
+            .textures = {*texture}, .samplers = {*sampler}
+        };
+        const std::array<u32, 4> slots{texture->id, sampler->id, 0, 0};
+        const auto draw = [&](f32 x, Vec4f baseColor) {
+            const auto modelToWorld = glm::scale(
+                glm::translate(Mat4f{1.0f}, Vec3f{x, 0.0f, 0.5f}), Vec3f{0.75f}
+            );
+            const std::array parameters{
+                ShaderParameterBlock::fromValue("draw", slots),
+                ShaderParameterBlock::fromValue("baseColor", baseColor),
+                ShaderParameterBlock::fromValue("transform", modelToWorld),
+                ShaderParameterBlock::fromValue("view", CameraMatrices{}),
+            };
+            const auto r = encoder.setShaderParameters(
+                *shader, parameters, sampledResources
+            );
+            ASSERT_TRUE(r) << r.error().message();
+            encoder.drawIndexed({.indexCount = cube.indexCount});
+        };
+        draw(-0.5f, Vec4f{1.0f, 0.0f, 0.0f, 1.0f});
+        draw(0.5f, Vec4f{0.0f, 0.0f, 1.0f, 1.0f});
+    }
+    commands->commit();
+    commands->waitUntilCompleted();
+    ASSERT_EQ(commands->status(), MTL::CommandBufferStatusCompleted);
+    std::array<Byte, width * height * rgba8BytesPerPixel> pixels;
+    target->getBytes(
+        pixels.data(), width * rgba8BytesPerPixel,
+        MTL::Region(0, 0, width, height), 0
+    );
+    const auto left = (width + 2) * rgba8BytesPerPixel;
+    const auto right = (width + 6) * rgba8BytesPerPixel;
+    EXPECT_GT(pixels[left + 2], pixels[left]);
+    EXPECT_GT(pixels[right], pixels[right + 2]);
 }
 
 }  // namespace

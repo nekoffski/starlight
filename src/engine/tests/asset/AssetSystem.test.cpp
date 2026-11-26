@@ -601,6 +601,37 @@ TEST_F(
     EXPECT_FALSE(RenderRequestBuilder{}.addDraw({}).build());
 }
 
+TEST_F(Assets, BaseColorCanChangeBetweenMaterialBuilds) {
+    const auto shader = assets->loadShader("shader.bin");
+    ASSERT_TRUE(shader);
+    publish();
+
+    const Vec4f warm{1.0f, 0.30f, 0.15f, 1.0f};
+    const Vec4f cool{0.15f, 0.55f, 1.0f, 1.0f};
+    MaterialBuilder builder{*shader};
+    builder.addParameter("custom", u32{9});
+    const auto first = builder.withBaseColor(warm).build();
+    const auto second = builder.withBaseColor(cool).build();
+    ASSERT_TRUE(first);
+    ASSERT_TRUE(second);
+    const auto& firstBlocks = (*first)->parameters().blocks;
+    const auto& secondBlocks = (*second)->parameters().blocks;
+    ASSERT_EQ(firstBlocks.size(), 2);
+    ASSERT_EQ(secondBlocks.size(), 2);
+    EXPECT_EQ(firstBlocks[0].name, "custom");
+    EXPECT_EQ(secondBlocks[0].bytes, firstBlocks[0].bytes);
+    EXPECT_EQ(firstBlocks[1].name, "baseColor");
+    EXPECT_EQ(secondBlocks[1].name, "baseColor");
+    EXPECT_EQ(
+        firstBlocks[1].bytes,
+        ShaderParameterBlock::fromValue("baseColor", warm).bytes
+    );
+    EXPECT_EQ(
+        secondBlocks[1].bytes,
+        ShaderParameterBlock::fromValue("baseColor", cool).bytes
+    );
+}
+
 TEST_F(Assets, MaterialAndRequestSnapshotsOwnTheirParameterBytes) {
     auto shader = assets->loadShader("shader.bin");
     ASSERT_TRUE(shader);

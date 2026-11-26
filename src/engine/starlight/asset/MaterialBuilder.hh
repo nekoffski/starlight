@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "Material.hh"
+#include "starlight/math/Math.hh"
 
 namespace sl {
 
@@ -29,6 +30,8 @@ class MaterialBuilder {
     MaterialBuilder& withBaseColorTexture(
         TextureRef texture, SamplerRef sampler
     );
+
+    MaterialBuilder& withBaseColor(Vec4f color);
 
     Result<MaterialRef> build() const;
 

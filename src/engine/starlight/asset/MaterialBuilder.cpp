@@ -1,5 +1,7 @@
 #include "MaterialBuilder.hh"
 
+#include <algorithm>
+
 namespace sl {
 
 MaterialBuilder& MaterialBuilder::withBaseColorTexture(
@@ -10,6 +12,19 @@ MaterialBuilder& MaterialBuilder::withBaseColorTexture(
         .texture = std::move(texture),
         .sampler = std::move(sampler),
     }};
+    return *this;
+}
+
+MaterialBuilder& MaterialBuilder::withBaseColor(Vec4f color) {
+    auto block = ShaderParameterBlock::fromValue("baseColor", color);
+    auto& parameters = m_description.parameters;
+    const auto existing =
+        std::ranges::find(parameters, block.name, &ShaderParameterBlock::name);
+    if (existing == parameters.end()) {
+        parameters.push_back(std::move(block));
+    } else {
+        *existing = std::move(block);
+    }
     return *this;
 }
 

@@ -65,6 +65,5 @@ If `xcrun metal --version` reports a missing toolchain, install it using
 `xcodebuild -downloadComponent MetalToolchain`. If lookup remains stale after
 installation, run `xcrun --kill-cache` and retry `xcrun metal --version`.
 Shader outputs are ignored and must be regenerated when sources change. The
-sandbox renders two overlapping procedural checkerboard cubes with depth testing
-through the Metal 3 indexed texture/sampler path; Vulkan rendering is not
-implemented.
+sandbox renders two depth-tested checkerboard cubes with warm and cool materials
+through the Metal 3 indexed texture/sampler path. The Vulkan backend is a stub.

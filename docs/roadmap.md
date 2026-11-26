@@ -36,7 +36,8 @@ policy (including no ADRs), see [Maintaining knowledge nodes](README.md#maintain
   collects owned draw/view descriptions and composes material/draw/view blocks and declared
   dependencies at build time, before queueing.
   Renderer acceptance validates blocks against its shader description. The
-  sandbox cube alternates two checkerboard materials. GPU handles remain non-owning.
+  sandbox shows two checkerboard materials on cubes that share one geometry
+  upload. GPU handles remain non-owning.
 - **Depth:** the renderer's opaque pass selects clear-to-1, less comparison and
   depth writes. RHI attachment configuration is separate from pipeline draw state;
   binding validates compatibility. Metal caches depth attachments per surface and

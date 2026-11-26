@@ -62,39 +62,35 @@ int main() {
     const auto checkerboard = kc::unwrap(makeCheckerboard(64, 8));
     const auto texture = kc::unwrap(as.createTexture(checkerboard));
     const auto sampler = kc::unwrap(as.createSampler({}));
-    const auto smoothSampler =
-        kc::unwrap(as.createSampler({.filter = TextureFilter::linear}));
 
     kc::unwrap(as.waitForPending());
-    const auto material = kc::unwrap(
-        MaterialBuilder{shader}.withBaseColorTexture(texture, sampler).build()
-    );
-    const auto smoothMaterial = kc::unwrap(
+    const auto warmMaterial = kc::unwrap(
         MaterialBuilder{shader}
-            .withBaseColorTexture(texture, smoothSampler)
+            .withBaseColorTexture(texture, sampler)
+            .withBaseColor({1.0f, 0.30f, 0.15f, 1.0f})
             .build()
     );
-    const std::array sectionMaterials{material, smoothMaterial};
-    constexpr u32 indicesPerFace = 6;
-    std::vector<MeshPart> cubeParts;
-    for (u32 firstIndex = 0; firstIndex < cubeData.indexCount;
-         firstIndex += indicesPerFace) {
-        const auto materialIndex =
-            (firstIndex / indicesPerFace) % sectionMaterials.size();
-        cubeParts.push_back({
-            .geometry = geometry,
-            .indexRange = IndexRange{firstIndex, indicesPerFace},
-            .material = sectionMaterials[materialIndex],
-        });
-    }
-    const auto cube = kc::unwrap(Mesh::create(std::move(cubeParts)));
-    const auto model =
-        kc::unwrap(Model::create({{.name = "cube", .mesh = cube}}));
+    const auto coolMaterial = kc::unwrap(
+        MaterialBuilder{shader}
+            .withBaseColorTexture(texture, sampler)
+            .withBaseColor({0.15f, 0.55f, 1.0f, 1.0f})
+            .build()
+    );
+    const auto warmMesh = kc::unwrap(
+        Mesh::create({{.geometry = geometry, .material = warmMaterial}})
+    );
+    const auto coolMesh = kc::unwrap(
+        Mesh::create({{.geometry = geometry, .material = coolMaterial}})
+    );
+    const auto warmCube =
+        kc::unwrap(Model::create({{.name = "warm cube", .mesh = warmMesh}}));
+    const auto coolCube =
+        kc::unwrap(Model::create({{.name = "cool cube", .mesh = coolMesh}}));
 
     Scene scene;
-    const auto cubeEntity = kc::unwrap(scene.addModel(model));
+    const auto cubeEntity = kc::unwrap(scene.addModel(warmCube));
     kc::unwrap(scene.addModel(
-        model, glm::translate(Mat4f{1.0f}, Vec3f{0.4f, 0.2f, -0.9f})
+        coolCube, glm::translate(Mat4f{1.0f}, Vec3f{0.65f, 0.15f, -0.5f})
     ));
 
     constexpr f32 wheelScaleStep = 0.05f;
@@ -157,8 +153,10 @@ int main() {
                 )},
             })
             .setClearColor({0.2f, 0.2f, 0.6f, 1.0f});
-        auto modelToWorld = glm::rotate(
-            Mat4f{1.0f}, angle, glm::normalize(Vec3f{0.5f, 1.0f, 0.25f})
+        auto modelToWorld =
+            glm::translate(Mat4f{1.0f}, Vec3f{-0.65f, 0.0f, 0.0f});
+        modelToWorld = glm::rotate(
+            modelToWorld, angle, glm::normalize(Vec3f{0.5f, 1.0f, 0.25f})
         );
         modelToWorld = glm::scale(modelToWorld, Vec3f{geometryScale});
         kc::unwrap(scene.setTransform(cubeEntity, modelToWorld));
