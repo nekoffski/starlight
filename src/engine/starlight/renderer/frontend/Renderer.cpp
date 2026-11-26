@@ -1,13 +1,50 @@
 #include "Renderer.hh"
 
+#include <algorithm>
 #include <kcore/Functional.hh>
 #include <kcore/Pipeline.hh>
+#include <string_view>
+#include <unordered_set>
 
 #include "RenderGraph.hh"
 #include "starlight/renderer/core/RenderResource.hh"
 
 namespace sl {
 namespace {
+
+Result<void> validateViewParameterNames(
+    std::span<const ShaderParameterBlock> parameters
+) {
+    std::unordered_set<std::string_view> names;
+    names.reserve(parameters.size());
+    for (const auto& block : parameters) {
+        if (not names.insert(block.name).second) {
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument,
+                "Duplicate view parameter block: {}", block.name
+            );
+        }
+    }
+    return {};
+}
+
+std::vector<ShaderParameterBlock> resolveItemParameters(
+    const ShaderDescription& shader, const RenderItem& item,
+    std::span<const ShaderParameterBlock> viewParameters
+) {
+    std::vector<ShaderParameterBlock> blocks;
+    blocks.reserve(item.parameters.size() + viewParameters.size());
+    blocks.insert(blocks.end(), item.parameters.begin(), item.parameters.end());
+    for (const auto& block : viewParameters) {
+        const bool usesBlock = std::ranges::contains(
+            shader.uniforms, block.name, &ShaderUniform::name
+        );
+        if (usesBlock) {
+            blocks.push_back(block);
+        }
+    }
+    return blocks;
+}
 
 Result<void> validateItemParameters(
     const ShaderDescription& shader, const RenderItem& item,
@@ -20,7 +57,7 @@ Result<void> validateItemParameters(
     }
     for (const auto& view : views) {
         const auto blocks =
-            combineShaderParameterBlocks(item.parameters, view.parameters);
+            resolveItemParameters(shader, item, view.parameters);
         const auto r =
             ShaderParameterValidator::validateAll(shader.uniforms, blocks);
         if (not r) {
@@ -71,6 +108,10 @@ Result<void> Renderer::validateRequest(const RenderRequest& request) {
             return Error::unexpected(
                 kc::ErrorCode::invalidArgument, "Invalid view surface"
             );
+        }
+        const auto r = validateViewParameterNames(view.parameters);
+        if (not r) {
+            return r;
         }
     }
     const auto r = m_device.validateResources(request.resources);
@@ -293,7 +334,7 @@ Result<void> Renderer::recordItem(
         );
     }
     const auto parameters =
-        combineShaderParameterBlocks(item.parameters, viewParameters);
+        resolveItemParameters(*shader, item, viewParameters);
     const auto r =
         encoder.setShaderParameters(*shader, parameters, item.sampledResources);
     if (not r) {

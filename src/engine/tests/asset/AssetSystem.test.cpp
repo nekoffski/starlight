@@ -1310,6 +1310,56 @@ TEST(GeometryUpload, RejectsInvalidExplicitLayoutsBeforeAllocatingBuffers) {
     EXPECT_EQ(device.bufferAttempts, 0);
 }
 
+TEST(RenderViews, MixedShadersSelectSharedBlocksPerView) {
+    TestDevice device;
+    Renderer renderer{{}, device};
+    ShaderDescription description{
+        .vertexInputs = ShaderVertexInputs{{0, ValueType::f32_3x1}},
+        .uniforms = {{0, sizeof(u32), "camera"}},
+    };
+    const auto unlit = renderer.createShader(description);
+    description.uniforms.push_back({1, sizeof(Vec4f), "light"});
+    const auto lit = renderer.createShader(description);
+    const auto primitive = renderer.createPrimitive(triangleGeometry());
+    ASSERT_TRUE(unlit);
+    ASSERT_TRUE(lit);
+    ASSERT_TRUE(primitive);
+
+    const auto light =
+        ShaderParameterBlock::fromValue("light", Vec4f{0.0f, 0.0f, 1.0f, 1.0f});
+    const auto firstCamera = ShaderParameterBlock::fromValue("camera", u32{42});
+    const auto secondCamera = ShaderParameterBlock::fromValue("camera", u32{7});
+    const RenderItem litItem{
+        .primitives = {{.primitive = *primitive}}, .shader = *lit
+    };
+    const RenderItem unlitItem{
+        .primitives = {{.primitive = *primitive}}, .shader = *unlit
+    };
+    const RenderRequest request{
+        .scene = {.items = {litItem, unlitItem}},
+        .views = {
+            {.target = SurfaceHandle{0}, .parameters = {firstCamera, light}},
+            {.target = SurfaceHandle{1}, .parameters = {secondCamera, light}},
+        },
+    };
+    ASSERT_TRUE(renderer.submit(request));
+    renderer.flush();
+    const auto& encoder = device.recorder.encoder;
+    EXPECT_EQ(encoder.indexedDraws.size(), 4);
+    const auto& bindings = encoder.parameterBindings;
+    ASSERT_EQ(bindings.size(), 4);
+    for (size_t i = 0; i < request.views.size(); ++i) {
+        const auto& litBlocks = bindings[2 * i];
+        const auto& unlitBlocks = bindings[2 * i + 1];
+        const auto& camera = request.views[i].parameters.front();
+        ASSERT_EQ(litBlocks.size(), 2);
+        ASSERT_EQ(unlitBlocks.size(), 1);
+        EXPECT_EQ(litBlocks[0].bytes, camera.bytes);
+        EXPECT_EQ(litBlocks[1].bytes, light.bytes);
+        EXPECT_EQ(unlitBlocks[0].bytes, camera.bytes);
+    }
+}
+
 TEST(RendererDepth, OpaquePassOwnsDepthPolicyAndReusesPipelines) {
     TestDevice device;
     Renderer renderer{{}, device};

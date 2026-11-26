@@ -90,24 +90,20 @@ their bindings. Neither the renderer nor the backend reserves a camera block
 name or depends on an Euler camera type.
 
 [`RenderRequestBuilder`](../src/engine/starlight/scene/RenderRequestBuilder.cpp)
-assembles the request; renderer acceptance validates the complete
-material/draw/view block union for every draw/view pair.
-Unknown names, missing blocks, size mismatches and duplicate names across scopes
-are errors; view values do not override material or draw values. With no views,
-renderer acceptance requires complete material/draw blocks. Raw requests and
-builder-produced requests use the same acceptance validation.
+assembles the request. For each item and view, acceptance combines the item's
+material/draw blocks with the view blocks named by that item's shader.
+Unknown item blocks, missing required blocks, size mismatches and duplicate
+names are errors. With no views, acceptance requires complete material/draw
+blocks. This validation applies to raw and builder-produced requests.
 
 The builder copies view blocks when added and retains shared materials.
 Later camera edits do not change collected view bytes. Requests retain view and
 draw blocks separately; [`Renderer::recordFrame()`](../src/engine/starlight/renderer/frontend/Renderer.cpp)
-combines the current view's blocks with each item's blocks before the existing
-RHI binding call. Submission owns a copy, so subsequent camera/request changes do
-not mutate accepted frames. Initial uploads still occur per draw.
-Resources selected through view bytes must be declared in the request's resource
-list or the material/draw dependency declarations; byte blocks do not infer handles.
+uses the same view block selection when binding parameters. Submission owns a
+copy of the camera and request data. Declare resources that view bytes can select
+in the affected items' sampled lists and in the frame resource list.
 
-Every view renders the same scene items. All shaders used in a view must accept
-its supplied blocks. The renderer's opaque pass selects depth behavior independently
+Every view renders the same scene items. The renderer's opaque pass selects depth behavior independently
 of the camera matrices; views contain no depth switch. See
 [Depth attachments and draw state](renderer-design.md#depth-attachments-and-draw-state).
 Separate per-view visibility lists and UI passes are not implemented.

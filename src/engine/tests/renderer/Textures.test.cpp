@@ -280,6 +280,8 @@ TEST(RendererValidation, RequiresCompleteParametersForEveryItemAndView) {
     const auto surface =
         sl::ShaderParameterBlock::fromValue("surface", sl::u32{3});
     const auto view = sl::ShaderParameterBlock::fromValue("view", sl::u32{1});
+    const auto unused =
+        sl::ShaderParameterBlock::fromValue("unused", sl::u32{1});
     const sl::RenderRequest valid{
         .scene =
             {.items = {{.shader = device.shader, .parameters = {surface}}}},
@@ -301,6 +303,7 @@ TEST(RendererValidation, RequiresCompleteParametersForEveryItemAndView) {
     rejectsView({sl::ShaderParameterBlock::fromValue("view", sl::u64{1})});
     rejectsView({sl::ShaderParameterBlock::fromValue("unknown", sl::u32{1})});
     rejectsView({view, view});
+    rejectsView({view, unused, unused});
     rejectsView({view, surface});
 
     auto request = valid;
@@ -311,6 +314,7 @@ TEST(RendererValidation, RequiresCompleteParametersForEveryItemAndView) {
     request.scene.items.back().parameters = {
         sl::ShaderParameterBlock::fromValue("surface", sl::u32{9})
     };
+    request.views.back().parameters.push_back(unused);
     ASSERT_TRUE(renderer.submit(request));
     ASSERT_TRUE(renderer.tick());
     ASSERT_EQ(device.frame.bindings.size(), 4);

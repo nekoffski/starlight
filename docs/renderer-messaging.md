@@ -93,10 +93,10 @@ not prove GPU resource liveness; render-thread validation remains authoritative.
 calls `validateRequest()` to check queue capacity, declared texture/sampler
 handle IDs/generations, inclusion of all item dependencies in the frame list,
 and scene shader/primitive handles before copying a
-request into the pending queue. For each item/view pair, it validates the
-combined parameter blocks directly against the device shader's reflected
-uniforms: every required name must appear exactly once with the expected byte
-size, and unknown names are rejected. With no views, item blocks must be
+request into the pending queue. For each item/view pair, it combines the item's
+blocks with the view blocks named in the shader's reflected uniforms.
+Every required name must appear exactly once with the expected byte size.
+Unknown item blocks and duplicate view names are rejected. With no views, item blocks must be
 complete on their own. This applies to raw requests and builder-produced
 requests; parameter-contract errors reach the synchronous submission reply.
 Native binding restrictions and later device failures still belong to recording.

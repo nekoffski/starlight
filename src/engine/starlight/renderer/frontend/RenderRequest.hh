@@ -12,6 +12,7 @@ namespace sl {
 
 struct RenderView {
     SurfaceHandle target;
+    // Shared blocks selected by name from each item's shader reflection.
     std::vector<ShaderParameterBlock> parameters;
 };
 

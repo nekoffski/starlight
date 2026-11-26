@@ -52,9 +52,9 @@ material bindings before building. Building combines blocks and
 dependencies into an owned request without copying or querying shader layouts.
 [Renderer acceptance](../src/engine/starlight/renderer/frontend/Renderer.cpp)
 checks each view's surface against the device before queueing. It validates each
-item's blocks plus each view's blocks against the live shader description,
-including raw requests.
-It rejects missing, unknown, duplicate and wrong-sized blocks before queueing.
+item's blocks together with the view blocks named by that item's shader.
+It rejects missing, duplicate and wrong-sized inputs, as well as unknown
+item blocks. Each view also requires unique block names.
 Without views, an item's blocks must be complete on their own. This uses
 [`ShaderParameterValidator`](../src/engine/starlight/renderer/core/Shader.cpp)
 and does not copy a shader layout; backend-native checks remain in recording.
@@ -121,8 +121,8 @@ limits, and the sandbox's vertex texture coordinates.
 For each view, `Renderer::recordFrame()` adds one color pass named `Main Pass`.
 Its attachment uses the request's clear color, `LoadOp::clear`, and
 `StoreOp::store`. Every pass draws all scene items; a view does not filter the
-scene. For each item, the pass combines the current view's blocks with the item's
-blocks and binds the shader parameters/resource tables. For each primitive it
+scene. For each item, recording uses the same view block selection as acceptance,
+then binds the combined shader parameters and resource tables. For each primitive it
 resolves/binds a pipeline for that primitive's layout, binds vertex/index buffers,
 and calls `drawIndexed()` with the selected range's count and first index.
 Selections without a range draw the whole primitive. Acceptance validates range

@@ -181,15 +181,14 @@ The resulting request owns all bytes and dependencies and uses the existing
 submission path; there are no material commands or GPU material handles.
 Request assembly belongs to the CPU scene module; the material module has no
 dependency on render requests. A successful build does not prove GPU resource
-liveness or renderer acceptance. `Renderer::submit()` independently checks
-complete item/view parameter sets against the device shader's own reflected
-uniforms through `ShaderParameterValidator::validateAll()`. The
-caller merges item/view blocks into one list before validation; the validator
-has no knowledge of their original scopes and does not construct another layout.
-Missing, unknown, wrong-sized and overlapping blocks reject acceptance, including
-those in raw requests or later views/items. Requests without views require
-complete item blocks. Backend-native binding restrictions are still checked
-when recording.
+liveness or renderer acceptance. [Acceptance and recording](../src/engine/starlight/renderer/frontend/Renderer.cpp)
+combine each item's material/draw blocks with the view blocks declared by that
+item's shader. One view can supply lighting to a shader that declares it and
+camera data to multiple shaders. `ShaderParameterValidator::validateAll()` checks
+the selected list directly against reflection. Unknown item blocks, missing or
+wrong-sized required blocks, and overlapping names reject acceptance. View block
+names must be unique even if no item reads them. Requests without views require
+complete item blocks. Recording checks backend-native binding restrictions.
 
 Parameter validation does not inspect fields, pack bytes, transpose matrices or infer
 resource dependencies. Declarations must include every resource that parameter
