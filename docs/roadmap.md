@@ -29,7 +29,7 @@ policy (including no ADRs), see [Maintaining knowledge nodes](README.md#maintain
 - **Transforms:** [Shader parameter blocks](../src/engine/starlight/renderer/core/ShaderDataLayout.hh)
   copy typed values into owned bytes. [Euler cameras](camera.md) calculate view
   and projection matrices supplied per view; the sandbox updates a model matrix
-  per item/frame. [simple.slang](../assets/shaders/simple.slang) combines them.
+  per item/frame. [textured.slangh](../assets/shaders/textured.slangh) combines them.
 - **CPU materials:** [Material](../src/engine/starlight/asset/Material.cpp)
   retains asset references and shares reusable blocks through `MaterialRef`. Frontend
   [request building](../src/engine/starlight/scene/RenderRequestBuilder.cpp)

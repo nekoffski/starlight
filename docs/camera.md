@@ -84,7 +84,7 @@ into a `view` block for that view and supplies a model-to-world `transform` bloc
 per draw. Its shader computes `projection * view * model * position` using
 column-major matrices and `mul(matrix, vector)`.
 
-The [shader](../assets/shaders/simple.slang) declares a 128-byte view block
+The [shared vertex shader](../assets/shaders/textured.slangh) declares a 128-byte view block
 (two float4x4 matrices) and a 64-byte transform block. Shader reflection determines
 their bindings. Neither the renderer nor the backend reserves a camera block
 name or depends on an Euler camera type.

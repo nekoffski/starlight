@@ -276,32 +276,51 @@ TEST(MetalTextures, SamplesNonzeroIndicesAndRejectsStaleHandles) {
     EXPECT_EQ(resources.getSampler(*sampler), nullptr);
 }
 
-TEST(MetalTextures, StockShaderTintsCubesSharingGeometryAndTexture) {
+TEST(MetalTextures, DirectionalLightStaysInWorldSpaceWithUnlitCube) {
     using namespace sl;
     auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
     auto available = NS::TransferPtr(MTL::CreateSystemDefaultDevice());
     if (not available || not available->supportsFamily(MTL::GPUFamilyMetal3)) {
         GTEST_SKIP() << "A Metal 3 device is required";
     }
-    if (not kc::FileSystem{}.isFile(STARLIGHT_SIMPLE_SHADER)) {
+    const kc::FileSystem filesystem;
+    const bool shadersCompiled = filesystem.isFile(STARLIGHT_SIMPLE_SHADER) &&
+                                 filesystem.isFile(STARLIGHT_UNLIT_SHADER);
+    if (not shadersCompiled) {
         GTEST_SKIP()
-            << "Compile assets/shaders/simple.slang to exercise tinting";
+            << "Compile assets/shaders to exercise directional lighting";
     }
 
     MetalContext context;
     MetalResourcePool resources{{}, context};
-    const auto shader =
+    const auto lit =
         ShaderLoader::loadShaderDescription(STARLIGHT_SIMPLE_SHADER);
-    ASSERT_TRUE(shader) << shader.error().message();
-    const auto handle = resources.createShader(*shader);
-    ASSERT_TRUE(handle) << handle.error().message();
+    const auto unlit =
+        ShaderLoader::loadShaderDescription(STARLIGHT_UNLIT_SHADER);
+    ASSERT_TRUE(lit) << lit.error().message();
+    ASSERT_TRUE(unlit) << unlit.error().message();
     auto cube = ProceduralGeometry::cube();
-    const auto pipeline = resources.createGraphicsPipeline({
-        .colorFormat = TextureFormat::bgra8unorm,
-        .shader = *handle,
-        .vertexLayout = cube.vertexLayout,
-    });
-    ASSERT_TRUE(pipeline) << pipeline.error().message();
+    const auto createPipeline =
+        [&](const ShaderDescription& shader) -> Result<GraphicsPipelineHandle> {
+        const auto handle = resources.createShader(shader);
+        if (not handle) {
+            return Error::unexpected(handle.error());
+        }
+        return resources.createGraphicsPipeline({
+            .colorFormat = TextureFormat::bgra8unorm,
+            .shader = *handle,
+            .vertexLayout = cube.vertexLayout,
+            .depth = {
+                .format = DepthFormat::depth32float,
+                .compare = DepthCompare::less,
+                .writeEnabled = true,
+            },
+        });
+    };
+    const auto litPipeline = createPipeline(*lit);
+    const auto unlitPipeline = createPipeline(*unlit);
+    ASSERT_TRUE(litPipeline) << litPipeline.error().message();
+    ASSERT_TRUE(unlitPipeline) << unlitPipeline.error().message();
     const auto vertices = resources.createBuffer({
         .usage = DeviceBufferUsage::vertexBuffer,
         .bytes = std::move(cube.vertexData),
@@ -319,8 +338,11 @@ TEST(MetalTextures, StockShaderTintsCubesSharingGeometryAndTexture) {
     ASSERT_TRUE(texture);
     ASSERT_TRUE(sampler);
 
-    constexpr size_t width = 8;
-    constexpr size_t height = 4;
+    constexpr size_t width = 16;
+    constexpr size_t height = 8;
+    const auto depth =
+        resources.createDepthTexture({.width = width, .height = height});
+    ASSERT_TRUE(depth);
     auto* description = MTL::TextureDescriptor::texture2DDescriptor(
         MTL::PixelFormatBGRA8Unorm, width, height, false
     );
@@ -333,49 +355,85 @@ TEST(MetalTextures, StockShaderTintsCubesSharingGeometryAndTexture) {
     color->setTexture(target.get());
     color->setLoadAction(MTL::LoadActionClear);
     color->setStoreAction(MTL::StoreActionStore);
-    auto* commands = context.commandQueue().commandBuffer();
-    auto* native = commands->renderCommandEncoder(pass);
-    ASSERT_NE(native, nullptr);
-    {
-        MetalRenderPassEncoder encoder{resources, native};
-        ASSERT_TRUE(encoder.setPipeline(*pipeline));
-        ASSERT_TRUE(encoder.setVertexBuffer({.handle = *vertices}));
-        ASSERT_TRUE(encoder.setIndexBuffer({.handle = *indices}));
-        const ShaderResourceDependencies sampledResources{
-            .textures = {*texture}, .samplers = {*sampler}
-        };
-        const std::array<u32, 4> slots{texture->id, sampler->id, 0, 0};
-        const auto draw = [&](f32 x, Vec4f baseColor) {
-            const auto modelToWorld = glm::scale(
-                glm::translate(Mat4f{1.0f}, Vec3f{x, 0.0f, 0.5f}), Vec3f{0.75f}
-            );
-            const std::array parameters{
-                ShaderParameterBlock::fromValue("draw", slots),
-                ShaderParameterBlock::fromValue("baseColor", baseColor),
-                ShaderParameterBlock::fromValue("transform", modelToWorld),
-                ShaderParameterBlock::fromValue("view", CameraMatrices{}),
+    auto* depthTarget = pass->depthAttachment();
+    depthTarget->setTexture(resources.getTexture(*depth));
+    depthTarget->setLoadAction(MTL::LoadActionClear);
+    depthTarget->setClearDepth(1.0);
+    depthTarget->setStoreAction(MTL::StoreActionDontCare);
+    const ShaderResourceDependencies sampledResources{
+        .textures = {*texture}, .samplers = {*sampler}
+    };
+    const std::array<u32, 4> slots{texture->id, sampler->id, 0, 0};
+    const Mat4f identity{1.0f};
+    const auto orbit = glm::translate(identity, Vec3f{0, 0, 0.5f}) *
+                       glm::rotate(identity, 0.55f, Vec3f{0, 1, 0}) *
+                       glm::translate(identity, Vec3f{0, 0, -0.5f});
+    struct LightingCase {
+        Mat4f worldToView;
+        Vec4f light;
+        u8 expectedRed;
+    };
+    const Vec4f frontLight{0.0f, 0.0f, -1.0f, 0.75f};
+    const std::array lightingCases{
+        LightingCase{identity, frontLight, 255},
+        LightingCase{orbit, frontLight, 255},
+        LightingCase{orbit, {0.0f, 0.0f, -1.0f, 0.0f}, 64},
+        LightingCase{orbit, {0.0f, 0.0f, 1.0f, 0.75f}, 64},
+    };
+    for (const auto& test : lightingCases) {
+        auto* commands = context.commandQueue().commandBuffer();
+        auto* native = commands->renderCommandEncoder(pass);
+        ASSERT_NE(native, nullptr);
+        {
+            MetalRenderPassEncoder encoder{
+                resources, native, DepthAttachment{.texture = *depth}
             };
-            const auto r = encoder.setShaderParameters(
-                *shader, parameters, sampledResources
-            );
-            ASSERT_TRUE(r) << r.error().message();
-            encoder.drawIndexed({.indexCount = cube.indexCount});
-        };
-        draw(-0.5f, Vec4f{1.0f, 0.0f, 0.0f, 1.0f});
-        draw(0.5f, Vec4f{0.0f, 0.0f, 1.0f, 1.0f});
+            ASSERT_TRUE(encoder.setVertexBuffer({.handle = *vertices}));
+            ASSERT_TRUE(encoder.setIndexBuffer({.handle = *indices}));
+            const auto draw = [&](const ShaderDescription& shader,
+                                  GraphicsPipelineHandle pipeline, f32 x,
+                                  Vec4f baseColor) {
+                ASSERT_TRUE(encoder.setPipeline(pipeline));
+                const auto modelToWorld = glm::scale(
+                    glm::translate(identity, Vec3f{x, 0.0f, 0.5f}), Vec3f{0.4f}
+                );
+                const CameraMatrices view{.worldToView = test.worldToView};
+                std::vector parameters{
+                    ShaderParameterBlock::fromValue("draw", slots),
+                    ShaderParameterBlock::fromValue("baseColor", baseColor),
+                    ShaderParameterBlock::fromValue("transform", modelToWorld),
+                    ShaderParameterBlock::fromValue("view", view),
+                };
+                if (pipeline == *litPipeline) {
+                    parameters.push_back(
+                        ShaderParameterBlock::fromValue("light", test.light)
+                    );
+                }
+                const auto r = encoder.setShaderParameters(
+                    shader, parameters, sampledResources
+                );
+                ASSERT_TRUE(r) << r.error().message();
+                encoder.drawIndexed({.indexCount = cube.indexCount});
+            };
+            draw(*lit, *litPipeline, -0.5f, Vec4f{1.0f, 0.0f, 0.0f, 1.0f});
+            draw(*unlit, *unlitPipeline, 0.5f, Vec4f{0.0f, 0.0f, 1.0f, 1.0f});
+        }
+        commands->commit();
+        commands->waitUntilCompleted();
+        ASSERT_EQ(commands->status(), MTL::CommandBufferStatusCompleted);
+        std::array<Byte, width * height * rgba8BytesPerPixel> pixels;
+        target->getBytes(
+            pixels.data(), width * rgba8BytesPerPixel,
+            MTL::Region(0, 0, width, height), 0
+        );
+        const auto left =
+            (width * (height / 2) + width / 4) * rgba8BytesPerPixel;
+        const auto right = left + (width / 2) * rgba8BytesPerPixel;
+        EXPECT_NEAR(pixels[left + 2], test.expectedRed, 1);
+        EXPECT_EQ(pixels[left], 0);
+        EXPECT_EQ(pixels[right], 255);
+        EXPECT_EQ(pixels[right + 2], 0);
     }
-    commands->commit();
-    commands->waitUntilCompleted();
-    ASSERT_EQ(commands->status(), MTL::CommandBufferStatusCompleted);
-    std::array<Byte, width * height * rgba8BytesPerPixel> pixels;
-    target->getBytes(
-        pixels.data(), width * rgba8BytesPerPixel,
-        MTL::Region(0, 0, width, height), 0
-    );
-    const auto left = (width + 2) * rgba8BytesPerPixel;
-    const auto right = (width + 6) * rgba8BytesPerPixel;
-    EXPECT_GT(pixels[left + 2], pixels[left]);
-    EXPECT_GT(pixels[right], pixels[right + 2]);
 }
 
 }  // namespace

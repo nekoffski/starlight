@@ -247,9 +247,10 @@ also draws depth and checks covered and uncovered pixels.
 The implemented backend is Metal. `Platform::createRenderDevice()` selects it
 for Metal builds; the Vulkan branch has no device implementation. The renderer
 has no compute or copy passes, render graph dependency tracking, offscreen color
-outputs or a renderer lighting system. The sandbox shader adds a fixed view-space
-diffuse/ambient term; depth testing handles occlusion between its two cube
-instances. Materials are CPU parameter values,
+outputs or a renderer lighting system. The sandbox supplies a single world-space
+directional light through a view block. One cube uses the lit shader and the other
+uses the unlit shader. Depth testing handles occlusion between them.
+Materials are CPU parameter values,
 not a surface shading model, GPU material table, or pass-specific shader system.
 Uploaded color textures have one mip
 level, initial upload only, and linear RGBA8 storage (no sRGB conversion).

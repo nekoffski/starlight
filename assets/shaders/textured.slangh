@@ -1,0 +1,51 @@
+// Resource table capacity matches renderer/core/Texture.hh.
+struct Resources {
+    Texture2D<float4> textures[64];
+    SamplerState samplers[64];
+};
+ParameterBlock<Resources> resources;
+
+struct DrawParameters {
+    uint textureIndex;
+    uint samplerIndex;
+    uint2 padding;
+};
+ConstantBuffer<DrawParameters> draw;
+
+struct BaseColorParameters {
+    float4 factor;
+};
+ConstantBuffer<BaseColorParameters> baseColor;
+
+struct TransformParameters {
+    float4x4 modelToWorld;
+};
+ConstantBuffer<TransformParameters> transform;
+
+struct ViewParameters {
+    float4x4 worldToView;
+    float4x4 viewToClip;
+};
+ConstantBuffer<ViewParameters> view;
+
+struct VertexOutput {
+    float4 position : SV_Position;
+    float2 uv : TEXCOORD0;
+    float3 worldNormal : TEXCOORD1;
+};
+
+[shader("vertex")]
+VertexOutput vertexMain(float3 position, float3 normal, float2 texCoord) {
+    VertexOutput output;
+    float4 worldPosition = mul(transform.modelToWorld, float4(position, 1.0));
+    output.position = mul(view.viewToClip, mul(view.worldToView, worldPosition));
+    output.uv = texCoord;
+    // The sandbox uses rotation and uniform scale.
+    output.worldNormal = mul(transform.modelToWorld, float4(normal, 0.0)).xyz;
+    return output;
+}
+
+float4 sampleBaseColor(float2 uv) {
+    return resources.textures[draw.textureIndex].Sample(
+        resources.samplers[draw.samplerIndex], uv) * baseColor.factor;
+}

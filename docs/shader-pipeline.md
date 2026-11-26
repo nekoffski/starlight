@@ -94,7 +94,7 @@ The sandbox supplies a GLM `Mat4f` as the named `transform` block per draw:
 auto block = ShaderParameterBlock::fromValue("transform", modelToWorld);
 ```
 
-[`simple.slang`](../assets/shaders/simple.slang) declares a
+[`textured.slangh`](../assets/shaders/textured.slangh) declares a
 `ConstantBuffer<TransformParameters>` with a `float4x4 modelToWorld` member. A
 separate `view` block contains `worldToView` and `viewToClip` matrices copied
 from the engine-side [camera](camera.md). The vertex shader computes
@@ -213,7 +213,7 @@ shader requires constructing a material with that shader's handle.
 
 ## Mixed resource binding
 
-[`simple.slang`](../assets/shaders/simple.slang) declares a
+[`textured.slangh`](../assets/shaders/textured.slangh) declares a
 `ParameterBlock<Resources>` with arrays of 64 textures and 64 samplers, and a
 separate `ConstantBuffer<DrawParameters>`. Draw parameters select table entries
 by logical resource index. This is bounded indexed resource access, rather than
@@ -264,20 +264,21 @@ return an error instead of terminating during native conversion.
 
 [`Vertex3`](../src/engine/starlight/geometry/Vertex.hh) has position and
 normal `float3` fields and a `float2` texture-coordinate field. The
-[sandbox](../src/sandbox/main.cpp) supplies UVs explicitly; the shader's normal
-input is transformed into view space along with position. The sandbox uploads a
+[sandbox](../src/sandbox/main.cpp) supplies UVs explicitly. The sandbox uploads a
 checkerboard from [`asset/Texture.cpp`](../src/engine/starlight/asset/Texture.cpp).
 Two CPU materials share the texture and sampler and supply warm and cool base
 colors. Both meshes use the same upload from
 [`ProceduralGeometry::cube()`](../src/engine/starlight/geometry/ProceduralGeometry.cpp).
 Each cube supplies its own `transform` matrix.
 
-The shader passes view-space normals to the fragment stage. Its normal transform
-is appropriate for the sandbox's rotation and uniform scale. The fragment shader
-multiplies the checkerboard by the material's RGBA color and applies a fixed
-ambient/directional diffuse term to RGB. The renderer draws both cubes in its
-opaque depth-tested pass. See
-[Depth attachments and draw state](renderer-design.md#depth-attachments-and-draw-state).
+The shared vertex shader transforms normals into world space using the model
+matrix for rotation and uniform scale. The sandbox supplies one `light` block
+per view. Its `Vec4f` contains a unit world-space vector pointing toward the
+light in XYZ and diffuse intensity in W. The lit shader applies a fixed ambient
+term plus directional diffuse lighting to the warm cube's tinted texture.
+The unlit shader displays the cool cube's tinted texture. Both draw in the
+opaque depth-tested pass. [Lit shader](../assets/shaders/simple.slang) ·
+[Unlit shader](../assets/shaders/unlit.slang)
 
 ## Engine-thread asset ownership
 

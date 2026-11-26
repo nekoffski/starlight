@@ -54,7 +54,9 @@ int main() {
         log::info("Window resized: {}x{}", event.width, event.height);
     });
 
-    const auto shader = kc::unwrap(as.loadShader("shaders/simple.metallib"));
+    const auto litShader = kc::unwrap(as.loadShader("shaders/simple.metallib"));
+    const auto unlitShader =
+        kc::unwrap(as.loadShader("shaders/unlit.metallib"));
 
     const auto cubeData = ProceduralGeometry::cube();
     const auto geometry = kc::unwrap(as.createGeometry(cubeData));
@@ -65,13 +67,13 @@ int main() {
 
     kc::unwrap(as.waitForPending());
     const auto warmMaterial = kc::unwrap(
-        MaterialBuilder{shader}
+        MaterialBuilder{litShader}
             .withBaseColorTexture(texture, sampler)
             .withBaseColor({1.0f, 0.30f, 0.15f, 1.0f})
             .build()
     );
     const auto coolMaterial = kc::unwrap(
-        MaterialBuilder{shader}
+        MaterialBuilder{unlitShader}
             .withBaseColorTexture(texture, sampler)
             .withBaseColor({0.15f, 0.55f, 1.0f, 1.0f})
             .build()
@@ -121,6 +123,10 @@ int main() {
     });
 
     auto previousUpdate = Clock::now();
+    const auto directionToLight = glm::normalize(Vec3f{0.4f, 0.8f, 1.0f});
+    const auto light = ShaderParameterBlock::fromValue(
+        "light", Vec4f{directionToLight, 0.75f}
+    );
     while (running) {
         kc::unwrap(as.update());
         window->pollEvents();
@@ -148,9 +154,8 @@ int main() {
         requestBuilder
             .addView({
                 .target = target,
-                .parameters = {ShaderParameterBlock::fromValue(
-                    "view", matrices
-                )},
+                .parameters =
+                    {ShaderParameterBlock::fromValue("view", matrices), light},
             })
             .setClearColor({0.2f, 0.2f, 0.6f, 1.0f});
         auto modelToWorld =
