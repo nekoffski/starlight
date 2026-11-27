@@ -20,6 +20,10 @@ class MetalRenderPassEncoder : public RenderPassEncoder {
     );
     ~MetalRenderPassEncoder() override;
 
+    Result<AttachmentFormats> attachmentFormats() const override {
+        return m_attachmentFormats;
+    }
+
     Result<void> setPipeline(GraphicsPipelineHandle pipeline) override;
 
     Result<void> setVertexBuffer(const DeviceBufferSlice& slice) override;

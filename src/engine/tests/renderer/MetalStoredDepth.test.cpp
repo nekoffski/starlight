@@ -149,6 +149,10 @@ TEST(MetalAttachments, MatchesTheActualPassFormatsBeforeBinding) {
     ASSERT_NE(native, nullptr);
     {
         MetalRenderPassEncoder encoder{resources, native, *pass};
+        const auto formats = encoder.attachmentFormats();
+        ASSERT_TRUE(formats);
+        EXPECT_EQ(formats->color, TextureFormat::bgra8unorm);
+        EXPECT_FALSE(formats->depth);
         EXPECT_FALSE(encoder.setPipeline(*withDepth));
         EXPECT_TRUE(encoder.setPipeline(*colorOnly));
     }
@@ -157,6 +161,9 @@ TEST(MetalAttachments, MatchesTheActualPassFormatsBeforeBinding) {
     ASSERT_NE(native, nullptr);
     {
         MetalRenderPassEncoder encoder{resources, native, *pass};
+        const auto formats = encoder.attachmentFormats();
+        ASSERT_TRUE(formats);
+        EXPECT_EQ(formats->color, TextureFormat::rgba8unorm);
         EXPECT_FALSE(encoder.setPipeline(*colorOnly));
     }
     auto* second = pass->colorAttachments()->object(1);
@@ -166,6 +173,7 @@ TEST(MetalAttachments, MatchesTheActualPassFormatsBeforeBinding) {
     ASSERT_NE(native, nullptr);
     {
         MetalRenderPassEncoder encoder{resources, native, *pass};
+        EXPECT_FALSE(encoder.attachmentFormats());
         const auto r = encoder.setPipeline(*colorOnly);
         ASSERT_FALSE(r);
         EXPECT_EQ(
@@ -243,6 +251,12 @@ TEST_P(StoredDepth, SamplesDepthInALaterPass) {
         }
     };
     const auto record = [&](RenderPassEncoder& encoder) -> Result<void> {
+        const auto formats = encoder.attachmentFormats();
+        if (not formats) {
+            return Error::unexpected(formats.error());
+        }
+        EXPECT_FALSE(formats->color);
+        EXPECT_EQ(formats->depth, DepthFormat::depth32float);
         const auto feedback = encoder.setShaderParameters({}, {}, dependencies);
         EXPECT_FALSE(feedback);
         auto r = encoder.setShaderParameters({}, {}, {});

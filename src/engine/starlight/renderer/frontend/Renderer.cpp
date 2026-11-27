@@ -278,10 +278,8 @@ Result<void> Renderer::recordFrame(
     RenderFrameRecorder& recorder, const RenderRequest& request
 ) {
     RenderGraph graph;
-    constexpr PassConfiguration opaquePass{
-        .depthAttachment = DepthAttachment{},
-        .depthCompare = DepthCompare::less,
-        .depthWrite = true,
+    constexpr DepthState opaqueDepth{
+        .compare = DepthCompare::less, .writeEnabled = true
     };
 
     for (const auto& view : request.views) {
@@ -295,12 +293,12 @@ Result<void> Renderer::recordFrame(
         RenderPassDescription pass{
             .label = "Opaque Pass",
             .colorAttachments = std::span(&attachment, 1),
-            .depthAttachment = opaquePass.depthAttachment
+            .depthAttachment = DepthAttachment{}
         };
 
         auto recordPass = [this, &request, parameters = view.parameters,
-                           opaquePass](RenderPassEncoder& encoder) {
-            return recordView(encoder, request, parameters, opaquePass);
+                           opaqueDepth](RenderPassEncoder& encoder) {
+            return recordView(encoder, request, parameters, opaqueDepth);
         };
         graph.addRenderPass(pass, std::move(recordPass));
     }
@@ -310,11 +308,10 @@ Result<void> Renderer::recordFrame(
 
 Result<void> Renderer::recordView(
     RenderPassEncoder& encoder, const RenderRequest& request,
-    std::span<const ShaderParameterBlock> viewParameters,
-    const PassConfiguration& pass
+    std::span<const ShaderParameterBlock> viewParameters, DepthState depth
 ) {
     for (const auto& item : request.scene.items) {
-        const auto r = recordItem(encoder, item, viewParameters, pass);
+        const auto r = recordItem(encoder, item, viewParameters, depth);
         if (not r) {
             return r;
         }
@@ -324,8 +321,7 @@ Result<void> Renderer::recordView(
 
 Result<void> Renderer::recordItem(
     RenderPassEncoder& encoder, const RenderItem& item,
-    std::span<const ShaderParameterBlock> viewParameters,
-    const PassConfiguration& pass
+    std::span<const ShaderParameterBlock> viewParameters, DepthState depth
 ) {
     const auto* shader = m_device.getShaderDescription(item.shader);
     if (not shader) {
@@ -341,7 +337,7 @@ Result<void> Renderer::recordItem(
         return r;
     }
     for (const auto& draw : item.primitives) {
-        const auto r = recordPrimitive(encoder, item.shader, draw, pass);
+        const auto r = recordPrimitive(encoder, item.shader, draw, depth);
         if (not r) {
             return r;
         }
@@ -351,7 +347,7 @@ Result<void> Renderer::recordItem(
 
 Result<void> Renderer::recordPrimitive(
     RenderPassEncoder& encoder, ShaderHandle shader, const PrimitiveDraw& draw,
-    const PassConfiguration& pass
+    DepthState depth
 ) {
     const auto* primitive = m_resourcePool.getPrimitive(draw.primitive);
     if (not primitive) {
@@ -359,18 +355,15 @@ Result<void> Renderer::recordPrimitive(
             kc::ErrorCode::invalidArgument, "Invalid primitive handle"
         );
     }
-    Opt<DepthFormat> depthFormat;
-    if (pass.depthAttachment) {
-        depthFormat = pass.depthAttachment->format;
+    const auto formats = encoder.attachmentFormats();
+    if (not formats) {
+        return Error::unexpected(formats.error());
     }
     GraphicsPipelineDescription description{
-        .attachmentFormats =
-            {.color = TextureFormat::bgra8unorm, .depth = depthFormat},
+        .attachmentFormats = *formats,
         .shader = shader,
         .vertexLayout = primitive->vertexLayout,
-        .depth = {
-            .compare = pass.depthCompare, .writeEnabled = pass.depthWrite
-        },
+        .depth = depth,
     };
     const auto resolvePipeline = [&] {
         return resolveGraphicsPipeline(description);

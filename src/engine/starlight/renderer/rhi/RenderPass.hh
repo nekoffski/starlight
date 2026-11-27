@@ -4,6 +4,7 @@
 #include <kcore/Functional.hh>
 #include <span>
 
+#include "AttachmentFormats.hh"
 #include "starlight/core/Core.hh"
 #include "starlight/core/Error.hh"
 #include "starlight/math/Math.hh"
@@ -49,6 +50,9 @@ struct IndexedDrawDescription {
 class RenderPassEncoder : public kc::NonCopyable, public kc::NonMovable {
    public:
     virtual ~RenderPassEncoder() = default;
+
+    // Returns the resolved formats for a draw pipeline on this pass.
+    virtual Result<AttachmentFormats> attachmentFormats() const = 0;
 
     virtual Result<void> setPipeline(GraphicsPipelineHandle pipeline) = 0;
     virtual Result<void> setVertexBuffer(const DeviceBufferSlice& slice) = 0;

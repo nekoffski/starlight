@@ -187,6 +187,12 @@ class CapturedFrame : public sl::RenderFrameRecorder,
         }
         return record(*this);
     }
+    sl::Result<sl::AttachmentFormats> attachmentFormats() const override {
+        return sl::AttachmentFormats{
+            .color = sl::TextureFormat::bgra8unorm,
+            .depth = sl::DepthFormat::depth32float,
+        };
+    }
     sl::Result<void> setPipeline(sl::GraphicsPipelineHandle) override {
         return {};
     }

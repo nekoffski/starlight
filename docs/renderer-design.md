@@ -211,15 +211,18 @@ dependencies and uses the existing indexed texture table. The encoder rejects a
 draw that declares its active depth target as a sampling dependency.
 
 [`DepthState`](../src/engine/starlight/renderer/core/Depth.hh) describes comparison
-and writes. `always` with writes disabled
+and writes. The frontend chooses that policy when it builds the pass.
+`always` with writes disabled
 produces no depth rejection or updates, even when a compatible attachment is
 present. Read-only testing uses a comparison such as `less` with writes disabled.
 A pipeline's attachment format must match the active pass, including when testing
 is disabled. Testing or writing without a declared attachment is rejected.
 The [pipeline description](../src/engine/starlight/renderer/rhi/GraphicsPipeline.hh)
 uses `AttachmentFormats` for the expected color and depth formats. Cache equality
-includes both formats and the depth state. The opaque frontend selects BGRA8
-and takes its expected depth format from the pass configuration.
+includes both formats and the depth state. For each draw, the frontend gets the
+resolved formats from `RenderPassEncoder::attachmentFormats()` before looking up
+or creating a pipeline. Attachment handles, dimensions, and clear/load/store
+settings belong to the pass. [Draw recording](../src/engine/starlight/renderer/frontend/Renderer.cpp)
 
 The [Metal recorder](../src/engine/starlight/platform/metal/MetalRenderFrameRecorder.cpp)
 validates the depth texture handle and requires matching dimensions when a pass also attaches color.

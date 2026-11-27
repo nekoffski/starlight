@@ -222,6 +222,12 @@ class PipelineDevice : public RenderDevice,
     ) override {
         return record(*this);
     }
+    Result<AttachmentFormats> attachmentFormats() const override {
+        return AttachmentFormats{
+            .color = TextureFormat::bgra8unorm,
+            .depth = DepthFormat::depth32float,
+        };
+    }
     Result<void> setPipeline(GraphicsPipelineHandle handle) override {
         boundStalePipeline |= not pipelines.contains(handle);
         return {};

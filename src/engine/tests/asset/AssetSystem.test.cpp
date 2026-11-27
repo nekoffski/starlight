@@ -43,9 +43,14 @@ static_assert(not PublicSamplerFactory<SamplerAsset>);
 
 class TestEncoder : public RenderPassEncoder {
    public:
+    AttachmentFormats formats;
     std::vector<IndexRange> indexedDraws;
     std::vector<DeviceBufferSlice> indexBindings;
     std::vector<std::vector<ShaderParameterBlock>> parameterBindings;
+
+    Result<AttachmentFormats> attachmentFormats() const override {
+        return formats;
+    }
 
     Result<void> setPipeline(GraphicsPipelineHandle) override { return {}; }
     Result<void> setVertexBuffer(const DeviceBufferSlice&) override {
@@ -72,6 +77,7 @@ class TestEncoder : public RenderPassEncoder {
 class TestRecorder : public RenderFrameRecorder {
    public:
     TestEncoder encoder;
+    Opt<TextureFormat> resolvedColorFormat{TextureFormat::bgra8unorm};
     std::vector<Opt<DepthAttachment>> depthAttachments;
 
     Result<void> renderPass(
@@ -79,6 +85,13 @@ class TestRecorder : public RenderFrameRecorder {
         const RenderPassCallback& record
     ) override {
         depthAttachments.push_back(description.depthAttachment);
+        encoder.formats = {};
+        if (not description.colorAttachments.empty()) {
+            encoder.formats.color = resolvedColorFormat;
+        }
+        if (description.depthAttachment) {
+            encoder.formats.depth = description.depthAttachment->format;
+        }
         return record(encoder);
     }
 };
@@ -1391,7 +1404,7 @@ TEST(RenderViews, MixedShadersSelectSharedBlocksPerView) {
     }
 }
 
-TEST(RendererDepth, OpaquePassOwnsDepthPolicyAndReusesPipelines) {
+TEST(RendererPipeline, UsesResolvedFormatsAndReusesPipelinesAcrossViews) {
     TestDevice device;
     Renderer renderer{{}, device};
     const auto geometry = renderer.createPrimitive(triangleGeometry());
@@ -1419,12 +1432,32 @@ TEST(RendererDepth, OpaquePassOwnsDepthPolicyAndReusesPipelines) {
     ASSERT_EQ(device.pipelineDescriptions.size(), 1);
     const auto& pipeline = device.pipelineDescriptions.front();
     const auto& depth = pipeline.depth;
+    EXPECT_EQ(pipeline.attachmentFormats.color, TextureFormat::bgra8unorm);
     EXPECT_EQ(pipeline.attachmentFormats.depth, DepthFormat::depth32float);
     EXPECT_EQ(depth.compare, DepthCompare::less);
     EXPECT_TRUE(depth.writeEnabled);
+    request.clearColor = Vec4f{0.25f, 0.5f, 0.75f, 1.0f};
     ASSERT_TRUE(renderer.submit(request));
     renderer.flush();
     EXPECT_EQ(device.pipelineCount, 1);
+
+    device.recorder.resolvedColorFormat = TextureFormat::rgba8unorm;
+    ASSERT_TRUE(renderer.submit(request));
+    renderer.flush();
+    ASSERT_EQ(device.pipelineDescriptions.size(), 2);
+    EXPECT_EQ(
+        device.pipelineDescriptions.back().attachmentFormats.color,
+        TextureFormat::rgba8unorm
+    );
+
+    device.recorder.resolvedColorFormat.reset();
+    ASSERT_TRUE(renderer.submit(request));
+    renderer.flush();
+    ASSERT_EQ(device.pipelineDescriptions.size(), 3);
+    const auto& depthOnly = device.pipelineDescriptions.back();
+    EXPECT_FALSE(depthOnly.attachmentFormats.color);
+    EXPECT_EQ(depthOnly.attachmentFormats.depth, DepthFormat::depth32float);
+    EXPECT_EQ(device.recorder.encoder.indexedDraws.size(), 8);
 }
 
 TEST(GeometryLayout, ReusesExtraAttributesAndCachesEachPhysicalLayout) {
