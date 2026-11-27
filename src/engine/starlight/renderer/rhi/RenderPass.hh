@@ -54,18 +54,19 @@ class RenderPassEncoder : public kc::NonCopyable, public kc::NonMovable {
     // Returns the resolved formats for a draw pipeline on this pass.
     virtual Result<AttachmentFormats> attachmentFormats() const = 0;
 
+    // A shader change requires a new parameter bind before drawing.
     virtual Result<void> setPipeline(GraphicsPipelineHandle pipeline) = 0;
     virtual Result<void> setVertexBuffer(const DeviceBufferSlice& slice) = 0;
     virtual Result<void> setIndexBuffer(const DeviceBufferSlice& slice) = 0;
 
+    // Uses the active pipeline's shader layout.
     virtual Result<void> setShaderParameters(
-        const ShaderDescription& shader,
         std::span<const ShaderParameterBlock> parameters,
         const ShaderResourceDependencies& resources
     ) = 0;
 
-    virtual void draw(u32 vertexCount) = 0;
-    virtual void drawIndexed(const IndexedDrawDescription& draw) = 0;
+    virtual Result<void> draw(u32 vertexCount) = 0;
+    virtual Result<void> drawIndexed(const IndexedDrawDescription& draw) = 0;
 };
 
 using RenderPassCallback =

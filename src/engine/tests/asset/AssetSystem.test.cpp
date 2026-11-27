@@ -61,16 +61,16 @@ class TestEncoder : public RenderPassEncoder {
         return {};
     }
     Result<void> setShaderParameters(
-        const ShaderDescription&,
         std::span<const ShaderParameterBlock> parameters,
         const ShaderResourceDependencies&
     ) override {
         parameterBindings.emplace_back(parameters.begin(), parameters.end());
         return {};
     }
-    void draw(u32) override {}
-    void drawIndexed(const IndexedDrawDescription& draw) override {
+    Result<void> draw(u32) override { return {}; }
+    Result<void> drawIndexed(const IndexedDrawDescription& draw) override {
         indexedDraws.push_back({draw.firstIndex, draw.indexCount});
+        return {};
     }
 };
 
@@ -443,10 +443,14 @@ TEST_F(Assets, SharedMaterialsRetainAssetsThroughRequestPreparation) {
         auto shader = assets->loadShader("shader.bin");
         auto texture = assets->createTexture(*makeCheckerboard(4, 2));
         auto sampler = assets->createSampler({});
+        const auto geometry = assets->createGeometry(triangleGeometry());
         ASSERT_TRUE(shader);
         ASSERT_TRUE(texture);
         ASSERT_TRUE(sampler);
+        ASSERT_TRUE(geometry);
         publish();
+        const auto primitive = geometry->handle();
+        ASSERT_TRUE(primitive);
         auto material = MaterialBuilder{*shader}
                             .withBaseColorTexture(*texture, *sampler)
                             .build();
@@ -454,8 +458,14 @@ TEST_F(Assets, SharedMaterialsRetainAssetsThroughRequestPreparation) {
         weak = *material;
         RenderRequestBuilder builder;
         builder.addView({.target = SurfaceHandle{0}})
-            .addDraw({.material = *material})
-            .addDraw({.material = *material});
+            .addDraw(
+                {.material = *material,
+                 .primitives = {{.primitive = *primitive}}}
+            )
+            .addDraw(
+                {.material = *material,
+                 .primitives = {{.primitive = *primitive}}}
+            );
         shader = ShaderRef{};
         texture = TextureRef{};
         sampler = SamplerRef{};
@@ -1495,9 +1505,11 @@ TEST(GeometryLayout, ReusesExtraAttributesAndCachesEachPhysicalLayout) {
     EXPECT_EQ(device.pipelineDescriptions[1].vertexLayout, data.vertexLayout);
     EXPECT_EQ(device.pipelineDescriptions[0].shader, *shader);
     EXPECT_EQ(device.pipelineDescriptions[1].shader, *shader);
+    EXPECT_EQ(device.recorder.encoder.parameterBindings.size(), 1);
     ASSERT_TRUE(renderer.submit(request));
     renderer.flush();
     EXPECT_EQ(device.pipelineCount, 2);
+    EXPECT_EQ(device.recorder.encoder.parameterBindings.size(), 2);
 
     for (auto input :
          {VertexInput{3, ValueType::f32_3x1},

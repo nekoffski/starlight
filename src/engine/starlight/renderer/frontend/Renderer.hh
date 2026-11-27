@@ -76,9 +76,9 @@ class Renderer : public kc::NonCopyable, public kc::NonMovable {
         std::span<const ShaderParameterBlock> viewParameters, DepthState depth
     );
 
-    Result<void> recordPrimitive(
-        RenderPassEncoder& encoder, ShaderHandle shader,
-        const PrimitiveDraw& draw, DepthState depth
+    static Result<void> recordPrimitive(
+        RenderPassEncoder& encoder, const Primitive& primitive,
+        const Opt<IndexRange>& indexRange
     );
 
     Config m_config;

@@ -37,6 +37,7 @@ class MetalResourcePool : public kc::NonCopyable, public kc::NonMovable {
     );
 
     Result<ShaderHandle> createShader(const ShaderDescription& description);
+    ShaderHandle registerShader(std::unique_ptr<MetalShader> shader);
     void destroyShader(ShaderHandle handle);
 
     auto getShader(this auto&& self, ShaderHandle handle) {

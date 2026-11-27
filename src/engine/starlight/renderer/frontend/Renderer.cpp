@@ -323,21 +323,50 @@ Result<void> Renderer::recordItem(
     RenderPassEncoder& encoder, const RenderItem& item,
     std::span<const ShaderParameterBlock> viewParameters, DepthState depth
 ) {
+    if (item.primitives.empty()) {
+        return {};
+    }
     const auto* shader = m_device.getShaderDescription(item.shader);
     if (not shader) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument, "Invalid shader handle"
         );
     }
+    const auto formats = encoder.attachmentFormats();
+    if (not formats) {
+        return Error::unexpected(formats.error());
+    }
     const auto parameters =
         resolveItemParameters(*shader, item, viewParameters);
-    const auto r =
-        encoder.setShaderParameters(*shader, parameters, item.sampledResources);
-    if (not r) {
-        return r;
-    }
+    bool parametersBound = false;
     for (const auto& draw : item.primitives) {
-        const auto r = recordPrimitive(encoder, item.shader, draw, depth);
+        const auto* primitive = m_resourcePool.getPrimitive(draw.primitive);
+        if (not primitive) {
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument, "Invalid primitive handle"
+            );
+        }
+        const auto pipeline = resolveGraphicsPipeline({
+            .attachmentFormats = *formats,
+            .shader = item.shader,
+            .vertexLayout = primitive->vertexLayout,
+            .depth = depth,
+        });
+        if (not pipeline) {
+            return Error::unexpected(pipeline.error());
+        }
+        auto r = encoder.setPipeline(*pipeline);
+        if (not r) {
+            return r;
+        }
+        if (not parametersBound) {
+            r = encoder.setShaderParameters(parameters, item.sampledResources);
+            if (not r) {
+                return r;
+            }
+            parametersBound = true;
+        }
+        r = recordPrimitive(encoder, *primitive, draw.indexRange);
         if (not r) {
             return r;
         }
@@ -346,58 +375,34 @@ Result<void> Renderer::recordItem(
 }
 
 Result<void> Renderer::recordPrimitive(
-    RenderPassEncoder& encoder, ShaderHandle shader, const PrimitiveDraw& draw,
-    DepthState depth
+    RenderPassEncoder& encoder, const Primitive& primitive,
+    const Opt<IndexRange>& indexRange
 ) {
-    const auto* primitive = m_resourcePool.getPrimitive(draw.primitive);
-    if (not primitive) {
-        return Error::unexpected(
-            kc::ErrorCode::invalidArgument, "Invalid primitive handle"
-        );
-    }
-    const auto formats = encoder.attachmentFormats();
-    if (not formats) {
-        return Error::unexpected(formats.error());
-    }
-    GraphicsPipelineDescription description{
-        .attachmentFormats = *formats,
-        .shader = shader,
-        .vertexLayout = primitive->vertexLayout,
-        .depth = depth,
-    };
-    const auto resolvePipeline = [&] {
-        return resolveGraphicsPipeline(description);
-    };
-    const auto bindPipeline = [&](GraphicsPipelineHandle pipeline) {
-        return encoder.setPipeline(pipeline);
-    };
     const auto bindVertexBuffer = [&] {
         return encoder.setVertexBuffer({
-            .handle = primitive->vertexBuffer,
-            .offset = primitive->vertexBufferOffset,
+            .handle = primitive.vertexBuffer,
+            .offset = primitive.vertexBufferOffset,
         });
     };
     const auto bindIndexBuffer = [&] {
         return encoder.setIndexBuffer({
-            .handle = primitive->indexBuffer,
-            .offset = primitive->indexBufferOffset,
+            .handle = primitive.indexBuffer,
+            .offset = primitive.indexBufferOffset,
         });
     };
     const auto resolveIndices = [&] {
-        return primitive->resolveIndexRange(draw.indexRange);
+        return primitive.resolveIndexRange(indexRange);
     };
     const auto drawIndices = [&](const IndexRange& indices) {
-        encoder.drawIndexed({
+        return encoder.drawIndexed({
             .indexCount = indices.indexCount,
             .firstIndex = indices.firstIndex,
         });
     };
-    return kc::startPipeline(resolvePipeline)
-        .then(bindPipeline)
-        .then(bindVertexBuffer)
+    return kc::startPipeline(bindVertexBuffer)
         .then(bindIndexBuffer)
         .then(resolveIndices)
-        .transform(drawIndices)
+        .then(drawIndices)
         .result();
 }
 

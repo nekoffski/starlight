@@ -239,13 +239,14 @@ class PipelineDevice : public RenderDevice,
         return {};
     }
     Result<void> setShaderParameters(
-        const ShaderDescription&, std::span<const ShaderParameterBlock>,
-        const ShaderResourceDependencies&
+        std::span<const ShaderParameterBlock>, const ShaderResourceDependencies&
     ) override {
         return {};
     }
-    void draw(u32) override {}
-    void drawIndexed(const IndexedDrawDescription&) override {}
+    Result<void> draw(u32) override { return {}; }
+    Result<void> drawIndexed(const IndexedDrawDescription&) override {
+        return {};
+    }
     Result<DeviceBufferHandle> createBuffer(
         const DeviceBufferDescription&
     ) override {

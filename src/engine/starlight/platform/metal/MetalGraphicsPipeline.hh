@@ -31,12 +31,13 @@ class MetalGraphicsPipeline : public kc::NonCopyable, public kc::NonMovable {
     explicit MetalGraphicsPipeline(
         NS::SharedPtr<MTL::RenderPipelineState> pipelineState,
         NS::SharedPtr<MTL::DepthStencilState> depthState,
-        AttachmentFormats attachmentFormats, Guard
+        AttachmentFormats attachmentFormats, ShaderHandle shader, Guard
     );
     ~MetalGraphicsPipeline() = default;
 
     MTL::RenderPipelineState& state();
     MTL::DepthStencilState* depthState() const { return m_depthState.get(); }
+    ShaderHandle shader() const { return m_shader; }
 
     const AttachmentFormats& attachmentFormats() const {
         return m_attachmentFormats;
@@ -46,6 +47,7 @@ class MetalGraphicsPipeline : public kc::NonCopyable, public kc::NonMovable {
     NS::SharedPtr<MTL::RenderPipelineState> m_pipelineState;
     NS::SharedPtr<MTL::DepthStencilState> m_depthState;
     AttachmentFormats m_attachmentFormats;
+    ShaderHandle m_shader;
 };
 
 }  // namespace sl

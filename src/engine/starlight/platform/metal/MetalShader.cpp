@@ -3,7 +3,6 @@
 #include <dispatch/dispatch.h>
 
 #include <kcore/Functional.hh>
-#include <ranges>
 
 namespace sl {
 
@@ -33,7 +32,7 @@ Result<std::unique_ptr<MetalShader>> MetalShader::create(
     KCORE_NAMED_DEFER(dataReleaser) { dispatch_release(data); };
 
     NS::Error* nativeError = nullptr;
-    auto* library = ctx.device().newLibrary(data, &nativeError);
+    auto library = NS::TransferPtr(ctx.device().newLibrary(data, &nativeError));
 
     if (not library) {
         return Error::unexpected(
@@ -42,19 +41,26 @@ Result<std::unique_ptr<MetalShader>> MetalShader::create(
         );
     }
 
-    KCORE_NAMED_DEFER(libraryReleaser) { library->release(); };
+    return create(std::move(library), description);
+}
 
+Result<std::unique_ptr<MetalShader>> MetalShader::create(
+    NS::SharedPtr<MTL::Library> library, const ShaderDescription& description
+) {
+    if (not library || description.entryPoints.empty()) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Invalid Metal shader library or entry points"
+        );
+    }
+    auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
     Functions functions;
-
-    KCORE_NAMED_DEFER(functionsReleaser) {
-        functions.forEach([](auto* function) { function->release(); });
-    };
 
     for (const auto& [stage, entryPoint] : description.entryPoints) {
         auto* name =
             NS::String::string(entryPoint.c_str(), NS::UTF8StringEncoding);
 
-        auto* function = library->newFunction(name);
+        auto function = NS::TransferPtr(library->newFunction(name));
 
         if (not function) {
             return Error::unexpected(
@@ -63,32 +69,24 @@ Result<std::unique_ptr<MetalShader>> MetalShader::create(
             );
         }
 
-        functions.emplace(stage, function);
+        functions.emplace(stage, std::move(function));
     }
 
-    functionsReleaser.dismiss();
-    libraryReleaser.dismiss();
-
     return std::make_unique<MetalShader>(
-        library, std::move(functions), description, Guard{}
+        std::move(library), std::move(functions), description, Guard{}
     );
 }
 
 MTL::Function* MetalShader::function(ShaderStage stage) {
-    auto** result = m_functions.find(stage);
-    return result ? *result : nullptr;
-}
-
-MetalShader::~MetalShader() {
-    m_functions.forEach([](auto* function) { function->release(); });
-    m_library->release();
+    const auto* result = m_functions.find(stage);
+    return result ? result->get() : nullptr;
 }
 
 MetalShader::MetalShader(
-    MTL::Library* library, Functions&& functions,
+    NS::SharedPtr<MTL::Library> library, Functions&& functions,
     const ShaderDescription& description, Guard
 )
-    : m_library(library),
+    : m_library(std::move(library)),
       m_functions(std::move(functions)),
       m_description(description) {}
 

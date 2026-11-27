@@ -9,6 +9,7 @@
 
 #include "starlight/asset/Texture.hh"
 #include "starlight/asset/loaders/ShaderLoader.hh"
+#include "starlight/geometry/ProceduralGeometry.hh"
 #include "starlight/math/Math.hh"
 #include "starlight/renderer/executor/RendererCommandDispatcher.hh"
 #include "starlight/renderer/frontend/Renderer.hh"
@@ -82,6 +83,7 @@ class BusyDevice : public sl::RenderDevice {
     sl::ShaderDescription shaderDescription;
     std::unordered_set<sl::SurfaceHandle> surfaces{{0}, {1}};
     sl::u32 nextSurfaceId{2};
+    sl::u32 nextBufferId{0};
 
     sl::Result<void> trySubmitFrame(RecordFrame) override {
         EXPECT_TRUE(alive);
@@ -143,7 +145,7 @@ class BusyDevice : public sl::RenderDevice {
     sl::Result<sl::DeviceBufferHandle> createBuffer(
         const sl::DeviceBufferDescription&
     ) override {
-        return sl::DeviceBufferHandle{};
+        return sl::DeviceBufferHandle{nextBufferId++};
     }
     void destroyBuffer(sl::DeviceBufferHandle) override {}
     sl::Result<sl::TextureHandle> createDepthTexture(
@@ -174,11 +176,14 @@ class CapturedFrame : public sl::RenderFrameRecorder,
     std::vector<sl::RenderTarget> targets;
     sl::Opt<sl::RenderTarget> unavailableTarget;
     sl::Error parameterError;
+    bool pipelineBound{false};
+    size_t indexedDraws{0};
 
     sl::Result<void> renderPass(
         const sl::RenderPassDescription& description,
         const sl::RenderPassCallback& record
     ) override {
+        pipelineBound = false;
         targets.push_back(description.colorAttachments.front().target);
         if (unavailableTarget && targets.back() == *unavailableTarget) {
             return sl::Error::unexpected(
@@ -194,6 +199,7 @@ class CapturedFrame : public sl::RenderFrameRecorder,
         };
     }
     sl::Result<void> setPipeline(sl::GraphicsPipelineHandle) override {
+        pipelineBound = true;
         return {};
     }
     sl::Result<void> setVertexBuffer(const sl::DeviceBufferSlice&) override {
@@ -203,10 +209,10 @@ class CapturedFrame : public sl::RenderFrameRecorder,
         return {};
     }
     sl::Result<void> setShaderParameters(
-        const sl::ShaderDescription&,
         std::span<const sl::ShaderParameterBlock> parameters,
         const sl::ShaderResourceDependencies& resources
     ) override {
+        EXPECT_TRUE(pipelineBound);
         bindings.emplace_back(parameters.begin(), parameters.end());
         sampledResources.push_back(resources);
         if (parameterError.valid()) {
@@ -214,12 +220,19 @@ class CapturedFrame : public sl::RenderFrameRecorder,
         }
         return {};
     }
-    void draw(sl::u32) override {}
-    void drawIndexed(const sl::IndexedDrawDescription&) override {}
+    sl::Result<void> draw(sl::u32) override { return {}; }
+    sl::Result<void> drawIndexed(const sl::IndexedDrawDescription&) override {
+        ++indexedDraws;
+        return {};
+    }
 };
 
 class RecordingDevice : public BusyDevice {
    public:
+    explicit RecordingDevice() {
+        shaderDescription.vertexInputs = sl::ShaderVertexInputs{};
+    }
+
     CapturedFrame frame;
     sl::Error recordingError;
 
@@ -267,9 +280,15 @@ TEST(RendererValidation, RejectsInvalidParameterBlocksBeforeAcceptance) {
     );
     rejects({surface, surface}, "Duplicate shader parameter block: surface");
 
+    const auto primitive =
+        renderer.createPrimitive(sl::ProceduralGeometry::cube());
+    ASSERT_TRUE(primitive);
     ASSERT_TRUE(renderer.submit({
         .scene =
-            {.items = {{.shader = device.shader, .parameters = {surface}}}},
+            {.items =
+                 {{.primitives = {{.primitive = *primitive}},
+                   .shader = device.shader,
+                   .parameters = {surface}}}},
         .views = {{.target = sl::SurfaceHandle{0}}},
     }));
     ASSERT_TRUE(renderer.tick());
@@ -288,9 +307,15 @@ TEST(RendererValidation, RequiresCompleteParametersForEveryItemAndView) {
     const auto view = sl::ShaderParameterBlock::fromValue("view", sl::u32{1});
     const auto unused =
         sl::ShaderParameterBlock::fromValue("unused", sl::u32{1});
+    const auto primitive =
+        renderer.createPrimitive(sl::ProceduralGeometry::cube());
+    ASSERT_TRUE(primitive);
     const sl::RenderRequest valid{
         .scene =
-            {.items = {{.shader = device.shader, .parameters = {surface}}}},
+            {.items =
+                 {{.primitives = {{.primitive = *primitive}},
+                   .shader = device.shader,
+                   .parameters = {surface}}}},
         .views = {
             {.target = sl::SurfaceHandle{0}, .parameters = {view}},
             {.target = sl::SurfaceHandle{1}, .parameters = {view}},
@@ -313,7 +338,9 @@ TEST(RendererValidation, RequiresCompleteParametersForEveryItemAndView) {
     rejectsView({view, surface});
 
     auto request = valid;
-    request.scene.items.push_back({.shader = device.shader});
+    request.scene.items.push_back(
+        {.primitives = {{.primitive = *primitive}}, .shader = device.shader}
+    );
     EXPECT_FALSE(renderer.submit(request));
     EXPECT_FALSE(renderer.tick());
     EXPECT_TRUE(device.frame.bindings.empty());
@@ -348,7 +375,6 @@ TEST(RendererValidation, ValidatesItemParametersWithoutViews) {
 
 TEST(RenderViews, RecordsIndependentViewSnapshotsForTheSameScene) {
     RecordingDevice device;
-    device.shaderDescription.vertexInputs = sl::ShaderVertexInputs{};
     device.shaderDescription.uniforms = {
         {0, sizeof(sl::Mat4f), "view"}, {1, sizeof(sl::Mat4f), "transform"}
     };
@@ -360,8 +386,15 @@ TEST(RenderViews, RecordsIndependentViewSnapshotsForTheSameScene) {
     const auto second = sl::ShaderParameterBlock::fromValue(
         "view", glm::translate(sl::Mat4f{1.0f}, sl::Vec3f{2, 0, 0})
     );
+    const auto primitive =
+        renderer.createPrimitive(sl::ProceduralGeometry::cube());
+    ASSERT_TRUE(primitive);
     sl::RenderRequest request{
-        .scene = {.items = {{.shader = device.shader, .parameters = {model}}}},
+        .scene =
+            {.items =
+                 {{.primitives = {{.primitive = *primitive}},
+                   .shader = device.shader,
+                   .parameters = {model}}}},
         .views = {
             {.target = sl::SurfaceHandle{0}, .parameters = {first}},
             {.target = sl::SurfaceHandle{1}, .parameters = {second}}
@@ -391,8 +424,14 @@ TEST(RenderViews, SkipsUnavailableTargetAndRecordsTheNextView) {
     sl::Renderer renderer{{}, device};
     const auto first = sl::ShaderParameterBlock::fromValue("view", sl::u32{1});
     const auto second = sl::ShaderParameterBlock::fromValue("view", sl::u32{2});
+    const auto primitive =
+        renderer.createPrimitive(sl::ProceduralGeometry::cube());
+    ASSERT_TRUE(primitive);
     const sl::RenderRequest request{
-        .scene = {.items = {{.shader = device.shader}}},
+        .scene =
+            {.items =
+                 {{.primitives = {{.primitive = *primitive}},
+                   .shader = device.shader}}},
         .views = {
             {.target = sl::SurfaceHandle{0}, .parameters = {first}},
             {.target = sl::SurfaceHandle{1}, .parameters = {second}}
@@ -421,17 +460,19 @@ TEST(RendererResources, BindsOnlyEachItemsSampledResources) {
     const sl::ShaderResourceDependencies second{
         .textures = {{7}}, .samplers = {{5}}
     };
+    const auto primitive =
+        renderer.createPrimitive(sl::ProceduralGeometry::cube());
+    ASSERT_TRUE(primitive);
+    const sl::RenderItem item{
+        .primitives = {{.primitive = *primitive}}, .shader = device.shader
+    };
     sl::RenderRequest request{
-        .scene =
-            {.items =
-                 {
-                     {.shader = device.shader, .sampledResources = first},
-                     {.shader = device.shader, .sampledResources = second},
-                     {.shader = device.shader},
-                 }},
+        .scene = {.items = {item, item, item}},
         .views = {{.target = sl::SurfaceHandle{0}}},
         .resources = first,
     };
+    request.scene.items[0].sampledResources = first;
+    request.scene.items[1].sampledResources = second;
     const auto missingResources = renderer.submit(request);
     ASSERT_FALSE(missingResources);
     EXPECT_EQ(missingResources.error().code(), kc::ErrorCode::invalidArgument);
@@ -494,9 +535,14 @@ TEST(RenderViews, RecordingErrorStopsTheFrameAndAllowsLaterRequests) {
         kc::ErrorCode::invalidArgument, "Injected parameter binding failure"
     };
     sl::Renderer renderer{{}, device};
+    const auto primitive =
+        renderer.createPrimitive(sl::ProceduralGeometry::cube());
+    ASSERT_TRUE(primitive);
+    const sl::RenderItem item{
+        .primitives = {{.primitive = *primitive}}, .shader = device.shader
+    };
     const sl::RenderRequest request{
-        .scene =
-            {.items = {{.shader = device.shader}, {.shader = device.shader}}},
+        .scene = {.items = {item, item}},
         .views = {
             {.target = sl::SurfaceHandle{0}}, {.target = sl::SurfaceHandle{1}}
         },
@@ -510,6 +556,7 @@ TEST(RenderViews, RecordingErrorStopsTheFrameAndAllowsLaterRequests) {
     );
     EXPECT_EQ(device.frame.bindings.size(), 1);
     EXPECT_EQ(device.frame.targets.size(), 1);
+    EXPECT_EQ(device.frame.indexedDraws, 0);
 
     device.frame.parameterError.reset();
     ASSERT_TRUE(renderer.submit(request));
@@ -518,6 +565,7 @@ TEST(RenderViews, RecordingErrorStopsTheFrameAndAllowsLaterRequests) {
     EXPECT_FALSE(device.recordingError.valid());
     EXPECT_EQ(device.frame.bindings.size(), 5);
     EXPECT_EQ(device.frame.targets.size(), 3);
+    EXPECT_EQ(device.frame.indexedDraws, 4);
 }
 
 TEST(TextureLifetime, DrainsAcceptedFramesAndWaitsBeforeRelease) {

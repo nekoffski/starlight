@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include "MetalTestPipeline.hh"
 #include "starlight/asset/loaders/ShaderLoader.hh"
 #include "starlight/platform/metal/MetalRenderFrameRecorder.hh"
 #include "starlight/platform/metal/MetalRenderPass.hh"
@@ -17,9 +18,9 @@ void expectStoredDepth(
         #include <metal_stdlib>
         using namespace metal;
         struct Textures { array<depth2d<float>, 2> depth; };
-        vertex float4 vertexMain(uint id [[vertex_id]]) {
-            const float2 p[] = {float2(-1,-1), float2(3,-1), float2(-1,3)};
-            return float4(p[id],0,1);
+        struct VertexInput { float2 position [[attribute(0)]]; };
+        vertex float4 vertexMain(VertexInput input [[stage_in]]) {
+            return float4(input.position, 0, 1);
         }
         fragment float4 fragmentMain(constant Textures& textures [[buffer(0)]]) {
             constexpr sampler nearest(coord::normalized, filter::nearest);
@@ -35,25 +36,22 @@ void expectStoredDepth(
         &error
     ));
     ASSERT_TRUE(library) << parseMetalError(error);
-    auto vertex = NS::TransferPtr(library->newFunction(
-        NS::String::string("vertexMain", NS::UTF8StringEncoding)
-    ));
-    auto fragment = NS::TransferPtr(library->newFunction(
-        NS::String::string("fragmentMain", NS::UTF8StringEncoding)
-    ));
-    auto descriptor =
-        NS::TransferPtr(MTL::RenderPipelineDescriptor::alloc()->init());
-    descriptor->setVertexFunction(vertex.get());
-    descriptor->setFragmentFunction(fragment.get());
-    descriptor->colorAttachments()->object(0)->setPixelFormat(
-        MTL::PixelFormatRGBA32Float
-    );
-    auto readPipeline = NS::TransferPtr(
-        context.device().newRenderPipelineState(descriptor.get(), &error)
-    );
-    ASSERT_TRUE(readPipeline) << parseMetalError(error);
+    const ShaderDescription shader{
+        .entryPoints =
+            {{ShaderStage::vertex, "vertexMain"},
+             {ShaderStage::fragment, "fragmentMain"}},
+        .vertexInputs = ShaderVertexInputs{{0, ValueType::f32_2x1}},
+        .resourceTables = {
+            {"textures", 0, 16, {{ShaderResourceKind::texture, 2, 0, 8, 0}}}
+        },
+    };
+    const auto readPipeline =
+        test::createColorPipeline(resources, library, shader);
+    ASSERT_TRUE(readPipeline) << readPipeline.error().message();
+    const auto triangle = test::uploadFullscreenTriangle(resources);
+    ASSERT_TRUE(triangle);
     auto* outputDescription = MTL::TextureDescriptor::texture2DDescriptor(
-        MTL::PixelFormatRGBA32Float, 1, 1, false
+        MTL::PixelFormatBGRA8Unorm, 1, 1, false
     );
     outputDescription->setUsage(MTL::TextureUsageRenderTarget);
     auto output =
@@ -65,17 +63,13 @@ void expectStoredDepth(
     color->setStoreAction(MTL::StoreActionStore);
     auto* native = commands->renderCommandEncoder(reader);
     ASSERT_NE(native, nullptr);
-    native->setRenderPipelineState(readPipeline.get());
     {
         MetalRenderPassEncoder encoder{resources, native, *reader};
-        ShaderDescription shader{
-            .resourceTables = {
-                {"textures", 0, 16, {{ShaderResourceKind::texture, 2, 0, 8, 0}}}
-            }
-        };
-        const auto r = encoder.setShaderParameters(shader, {}, dependencies);
+        ASSERT_TRUE(encoder.setPipeline(*readPipeline));
+        ASSERT_TRUE(encoder.setVertexBuffer({.handle = *triangle}));
+        const auto r = encoder.setShaderParameters({}, dependencies);
         ASSERT_TRUE(r) << r.error().message();
-        encoder.draw(3);
+        ASSERT_TRUE(encoder.draw(3));
     }
     auto readback = NS::TransferPtr(
         context.device().newBuffer(256, MTL::ResourceStorageModeShared)
@@ -90,9 +84,9 @@ void expectStoredDepth(
     commands->commit();
     commands->waitUntilCompleted();
     ASSERT_EQ(commands->status(), MTL::CommandBufferStatusCompleted);
-    const auto* samples = static_cast<const float*>(readback->contents());
-    EXPECT_FLOAT_EQ(samples[0], expectedCenter);
-    EXPECT_FLOAT_EQ(samples[1], 0.75f);
+    const auto* samples = static_cast<const u8*>(readback->contents());
+    EXPECT_NEAR(samples[2], expectedCenter * 255.0f, 1.0f);
+    EXPECT_NEAR(samples[1], 0.75f * 255.0f, 1.0f);
 }
 
 class StoredDepth : public ::testing::TestWithParam<bool> {};
@@ -257,15 +251,15 @@ TEST_P(StoredDepth, SamplesDepthInALaterPass) {
         }
         EXPECT_FALSE(formats->color);
         EXPECT_EQ(formats->depth, DepthFormat::depth32float);
-        const auto feedback = encoder.setShaderParameters({}, {}, dependencies);
-        EXPECT_FALSE(feedback);
-        auto r = encoder.setShaderParameters({}, {}, {});
-        if (not r) {
-            return r;
-        }
         if (drawTriangle) {
             EXPECT_FALSE(encoder.setPipeline(colorPipeline));
-            r = encoder.setPipeline(depthPipeline);
+            auto r = encoder.setPipeline(depthPipeline);
+            if (not r) {
+                return r;
+            }
+            const auto feedback = encoder.setShaderParameters({}, dependencies);
+            EXPECT_FALSE(feedback);
+            r = encoder.setShaderParameters({}, {});
             if (not r) {
                 return r;
             }
@@ -273,7 +267,7 @@ TEST_P(StoredDepth, SamplesDepthInALaterPass) {
             if (not r) {
                 return r;
             }
-            encoder.draw(3);
+            return encoder.draw(3);
         }
         return {};
     };

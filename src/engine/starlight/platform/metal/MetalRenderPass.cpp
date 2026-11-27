@@ -261,18 +261,36 @@ Result<void> MetalRenderPassEncoder::setPipeline(
             "Pipeline attachment formats do not match the pass"
         );
     }
+    const auto shader = pipeline->shader();
+    if (not m_resourcePool.getShader(shader)) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Pipeline shader is unavailable"
+        );
+    }
     m_encoder->setRenderPipelineState(&pipeline->state());
     if (auto* depth = pipeline->depthState()) {
         m_encoder->setDepthStencilState(depth);
+    }
+    if (m_activeShader != shader) {
+        m_activeShader = shader;
+        m_parametersBound = false;
     }
     return {};
 }
 
 Result<void> MetalRenderPassEncoder::setShaderParameters(
-    const ShaderDescription& description,
     std::span<const ShaderParameterBlock> parameters,
     const ShaderResourceDependencies& dependencies
 ) {
+    m_parametersBound = false;
+    const auto* shader = m_resourcePool.getShader(m_activeShader);
+    if (not shader) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Bind a pipeline before setting shader parameters"
+        );
+    }
+    const auto& description = shader->description();
     const bool samplesDepthAttachment =
         m_depthTexture &&
         std::ranges::contains(dependencies.textures, *m_depthTexture);
@@ -294,19 +312,40 @@ Result<void> MetalRenderPassEncoder::setShaderParameters(
             dependencies, bindingMask
         );
     };
-    return kc::startPipeline(validateDependencies)
-        .then(bindParameterBlocks)
-        .then(bindTables)
-        .result();
+    auto r = kc::startPipeline(validateDependencies)
+                 .then(bindParameterBlocks)
+                 .then(bindTables)
+                 .result();
+    m_parametersBound = r.has_value();
+    return r;
 }
 
-void MetalRenderPassEncoder::draw(u32 vertexCount) {
+Result<void> MetalRenderPassEncoder::validateDraw() const {
+    if (not m_parametersBound) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Bind shader parameters before drawing"
+        );
+    }
+    return {};
+}
+
+Result<void> MetalRenderPassEncoder::draw(u32 vertexCount) {
+    if (const auto r = validateDraw(); not r) {
+        return r;
+    }
     m_encoder->drawPrimitives(
         MTL::PrimitiveType::PrimitiveTypeTriangle, 0u, vertexCount, 1u
     );
+    return {};
 }
 
-void MetalRenderPassEncoder::drawIndexed(const IndexedDrawDescription& draw) {
+Result<void> MetalRenderPassEncoder::drawIndexed(
+    const IndexedDrawDescription& draw
+) {
+    if (const auto r = validateDraw(); not r) {
+        return r;
+    }
     u64 indexBufferOffset = u64(draw.firstIndex) * sizeof(u32);
     MTL::Buffer* indexBuffer = nullptr;
 
@@ -320,6 +359,7 @@ void MetalRenderPassEncoder::drawIndexed(const IndexedDrawDescription& draw) {
         MTL::IndexType::IndexTypeUInt32, indexBuffer, indexBufferOffset,
         draw.instanceCount
     );
+    return {};
 }
 
 Result<void> MetalRenderPassEncoder::setVertexBuffer(

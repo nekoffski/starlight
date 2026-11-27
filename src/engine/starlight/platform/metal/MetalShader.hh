@@ -13,25 +13,28 @@ namespace sl {
 class MetalShader : public kc::NonCopyable, public kc::NonMovable {
     using Guard = FactoryGuard<MetalShader>;
 
-    using Functions = kc::FlatMap<ShaderStage, MTL::Function*>;
+    using Functions = kc::FlatMap<ShaderStage, NS::SharedPtr<MTL::Function>>;
 
    public:
     static Result<std::unique_ptr<MetalShader>> create(
         MetalContext& ctx, const ShaderDescription& description
     );
+    static Result<std::unique_ptr<MetalShader>> create(
+        NS::SharedPtr<MTL::Library> library,
+        const ShaderDescription& description
+    );
 
     MTL::Function* function(ShaderStage stage);
 
     explicit MetalShader(
-        MTL::Library* library, Functions&& functions,
+        NS::SharedPtr<MTL::Library> library, Functions&& functions,
         const ShaderDescription& description, Guard
     );
-    ~MetalShader();
 
     const ShaderDescription& description() const { return m_description; }
 
    private:
-    MTL::Library* m_library;
+    NS::SharedPtr<MTL::Library> m_library;
     Functions m_functions;
     ShaderDescription m_description;
 };

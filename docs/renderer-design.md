@@ -121,19 +121,22 @@ limits, and the sandbox's vertex texture coordinates.
 For each view, `Renderer::recordFrame()` adds one color pass named `Main Pass`.
 Its attachment uses the request's clear color, `LoadOp::clear`, and
 `StoreOp::store`. Every pass draws all scene items; a view does not filter the
-scene. For each item, recording uses the same view block selection as acceptance,
-then binds the combined shader parameters and resource tables. For each primitive it
-resolves/binds a pipeline for that primitive's layout, binds vertex/index buffers,
-and calls `drawIndexed()` with the selected range's count and first index.
+scene. For each item, recording selects view blocks the same way as acceptance.
+The first primitive's pipeline is bound before the item supplies its shader
+parameters and resource tables. The item's remaining primitives reuse those
+bindings across pipelines for the same shader. Each draw binds vertex/index
+buffers and calls `drawIndexed()` with the selected range.
 Selections without a range draw the whole primitive. Acceptance validates range
 bounds and complete triangle alignment. Metal draws triangles with 32-bit
 indices and converts first-index offsets to bytes inside the backend.
 
 The recording helpers follow that sequence: `recordFrame()` builds the graph,
-`recordView()` visits scene items, `recordItem()` combines and binds parameters,
-and `recordPrimitive()` resolves the pipeline, binds buffers, and draws a range.
-Its kcore pipeline sequences pipeline/buffer binding, index-range resolution, and
-drawing; the first error skips all later steps.
+`recordView()` visits scene items, `recordItem()` selects pipelines and binds
+parameters, and `recordPrimitive()` binds buffers and draws a range. A failed
+binding or draw stops recording the pass.
+The [Metal encoder](../src/engine/starlight/platform/metal/MetalRenderPass.cpp)
+gets the binding layout from the active pipeline's shader record. Switching
+shaders or failing a parameter bind requires a successful bind before drawing.
 Graph callbacks own copied view parameters and borrow the accepted request while
 the graph is recorded within `recordFrame()`. Errors propagate back through the
 helpers; `RenderGraph` continues past unavailable surfaces and stops on other

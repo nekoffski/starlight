@@ -30,20 +30,23 @@ class MetalRenderPassEncoder : public RenderPassEncoder {
     Result<void> setIndexBuffer(const DeviceBufferSlice& slice) override;
 
     Result<void> setShaderParameters(
-        const ShaderDescription& shader,
         std::span<const ShaderParameterBlock> parameters,
         const ShaderResourceDependencies& resources
     ) override;
 
-    void draw(u32 vertexCount) override;
-    void drawIndexed(const IndexedDrawDescription& draw) override;
+    Result<void> draw(u32 vertexCount) override;
+    Result<void> drawIndexed(const IndexedDrawDescription& draw) override;
 
    private:
+    Result<void> validateDraw() const;
+
     MetalResourcePool& m_resourcePool;
     MTL::RenderCommandEncoder* m_encoder;
     Opt<MetalBufferSlice> m_indexBuffer;
     Result<AttachmentFormats> m_attachmentFormats;
     Opt<TextureHandle> m_depthTexture;
+    ShaderHandle m_activeShader;
+    bool m_parametersBound{false};
 };
 
 MTL::LoadAction toMetal(LoadOp op);

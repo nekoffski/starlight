@@ -136,7 +136,8 @@ Result<std::unique_ptr<MetalGraphicsPipeline>> MetalGraphicsPipeline::create(
     }
 
     return std::make_unique<MetalGraphicsPipeline>(
-        std::move(pipelineState), std::move(*depthState), formats, Guard{}
+        std::move(pipelineState), std::move(*depthState), formats,
+        description.shader, Guard{}
     );
 }
 
@@ -169,11 +170,12 @@ MetalGraphicsPipeline::createDepthState(
 MetalGraphicsPipeline::MetalGraphicsPipeline(
     NS::SharedPtr<MTL::RenderPipelineState> pipelineState,
     NS::SharedPtr<MTL::DepthStencilState> depthState,
-    AttachmentFormats attachmentFormats, Guard
+    AttachmentFormats attachmentFormats, ShaderHandle shader, Guard
 )
     : m_pipelineState(std::move(pipelineState)),
       m_depthState(std::move(depthState)),
-      m_attachmentFormats(attachmentFormats) {}
+      m_attachmentFormats(attachmentFormats),
+      m_shader(shader) {}
 
 MTL::RenderPipelineState& MetalGraphicsPipeline::state() {
     return *m_pipelineState.get();

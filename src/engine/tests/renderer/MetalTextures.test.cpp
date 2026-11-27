@@ -2,6 +2,7 @@
 
 #include <kcore/io/FileSystem.hh>
 
+#include "MetalTestPipeline.hh"
 #include "starlight/asset/Texture.hh"
 #include "starlight/asset/loaders/ShaderLoader.hh"
 #include "starlight/camera/Camera.hh"
@@ -60,10 +61,10 @@ TEST(MetalTextures, SamplesNonzeroIndicesAndRejectsStaleHandles) {
         struct Params { uint textureIndex; uint samplerIndex; uint2 padding; };
         struct View { float4x4 worldToView; float4x4 viewToClip; };
         struct Output { float4 position [[position]]; float2 uv; };
-        vertex Output vertexMain(uint id [[vertex_id]], constant float4x4& transform [[buffer(2)]],
+        struct VertexInput { float2 position [[attribute(0)]]; };
+        vertex Output vertexMain(VertexInput input [[stage_in]], constant float4x4& transform [[buffer(2)]],
             constant View& view [[buffer(3)]]) {
-            const float2 positions[3] = {float2(-1,-1),float2(3,-1),float2(-1,3)};
-            return {view.viewToClip * view.worldToView * transform * float4(positions[id],0,1),positions[id] * 0.5 + 0.5};
+            return {view.viewToClip * view.worldToView * transform * float4(input.position,0,1),input.position * 0.5 + 0.5};
         }
         fragment float4 fragmentMain(Output input [[stage_in]],
             constant Resources& resources [[buffer(0)]], constant Params& draw [[buffer(1)]]) {
@@ -78,25 +79,8 @@ TEST(MetalTextures, SamplesNonzeroIndicesAndRejectsStaleHandles) {
         &error
     ));
     ASSERT_TRUE(library) << sl::parseMetalError(error);
-    auto vertex = NS::TransferPtr(library->newFunction(
-        NS::String::string("vertexMain", NS::UTF8StringEncoding)
-    ));
-    auto fragment = NS::TransferPtr(library->newFunction(
-        NS::String::string("fragmentMain", NS::UTF8StringEncoding)
-    ));
-    auto pipelineDescription =
-        NS::TransferPtr(MTL::RenderPipelineDescriptor::alloc()->init());
-    pipelineDescription->setVertexFunction(vertex.get());
-    pipelineDescription->setFragmentFunction(fragment.get());
-    pipelineDescription->colorAttachments()->object(0)->setPixelFormat(
-        MTL::PixelFormatRGBA8Unorm
-    );
-    auto pipeline = NS::TransferPtr(context.device().newRenderPipelineState(
-        pipelineDescription.get(), &error
-    ));
-    ASSERT_TRUE(pipeline) << sl::parseMetalError(error);
     auto* targetDescription = MTL::TextureDescriptor::texture2DDescriptor(
-        MTL::PixelFormatRGBA8Unorm, 4, 4, false
+        MTL::PixelFormatBGRA8Unorm, 4, 4, false
     );
     targetDescription->setUsage(MTL::TextureUsageRenderTarget);
     targetDescription->setStorageMode(MTL::StorageModeShared);
@@ -110,11 +94,12 @@ TEST(MetalTextures, SamplesNonzeroIndicesAndRejectsStaleHandles) {
         MTL::ClearColor{0, 0, 0, 0}
     );
     pass->colorAttachments()->object(0)->setStoreAction(MTL::StoreActionStore);
-    auto* commandBuffer = context.commandQueue().commandBuffer();
-    auto* nativeEncoder = commandBuffer->renderCommandEncoder(pass);
-    ASSERT_NE(nativeEncoder, nullptr);
-    nativeEncoder->setRenderPipelineState(pipeline.get());
-    sl::ShaderDescription shader;
+    sl::ShaderDescription shader{
+        .entryPoints =
+            {{sl::ShaderStage::vertex, "vertexMain"},
+             {sl::ShaderStage::fragment, "fragmentMain"}},
+        .vertexInputs = sl::ShaderVertexInputs{{0, sl::ValueType::f32_2x1}},
+    };
     shader.uniforms.push_back({1, 16, "draw"});
     shader.uniforms.push_back({2, sizeof(sl::Mat4f), "transform"});
     shader.uniforms.push_back({3, sizeof(sl::CameraMatrices), "view"});
@@ -125,6 +110,11 @@ TEST(MetalTextures, SamplesNonzeroIndicesAndRejectsStaleHandles) {
          {{sl::ShaderResourceKind::texture, 2, 0, 8, 0},
           {sl::ShaderResourceKind::sampler, 2, 16, 8, 0}}}
     );
+    const auto pipeline =
+        sl::test::createColorPipeline(resources, library, shader);
+    ASSERT_TRUE(pipeline) << pipeline.error().message();
+    const auto triangle = sl::test::uploadFullscreenTriangle(resources);
+    ASSERT_TRUE(triangle);
     const std::array<sl::u32, 4> indices{texture->id, sampler->id, 0, 0};
     sl::RenderRequest request;
     auto& item = request.scene.items.emplace_back();
@@ -138,53 +128,57 @@ TEST(MetalTextures, SamplesNonzeroIndicesAndRejectsStaleHandles) {
     item.sampledResources = {.textures = {*texture}, .samplers = {*sampler}};
     request.resources = item.sampledResources;
     const auto& usage = item.sampledResources;
+    auto* commandBuffer = context.commandQueue().commandBuffer();
+    auto* nativeEncoder = commandBuffer->renderCommandEncoder(pass);
+    ASSERT_NE(nativeEncoder, nullptr);
     {
         sl::MetalRenderPassEncoder encoder{resources, nativeEncoder, *pass};
-        EXPECT_FALSE(encoder.setShaderParameters(shader, {}, usage));
+        ASSERT_TRUE(encoder.setPipeline(*pipeline));
+        EXPECT_FALSE(encoder.setShaderParameters({}, usage));
         {
             auto staleDependencies = usage;
             ++staleDependencies.textures.front().generation;
-            const auto r =
-                encoder.setShaderParameters(shader, {}, staleDependencies);
+            const auto r = encoder.setShaderParameters({}, staleDependencies);
             ASSERT_FALSE(r);
             EXPECT_EQ(r.error().message(), "Invalid texture dependency");
-        }
-        {
-            auto invalidTable = shader;
-            invalidTable.resourceTables.front().size = 0;
-            const auto r = encoder.setShaderParameters(invalidTable, {}, usage);
-            ASSERT_FALSE(r);
-            EXPECT_EQ(
-                r.error().message(),
-                "Shader parameter block count does not match reflection"
-            );
         }
         const auto blocks = sl::combineShaderParameterBlocks(
             request.scene.items.front().parameters,
             request.views.front().parameters
         );
+        const auto rejectsLayout = [&](const sl::ShaderDescription& invalid) {
+            const auto handle =
+                sl::test::createColorPipeline(resources, library, invalid);
+            ASSERT_TRUE(handle) << handle.error().message();
+            ASSERT_TRUE(encoder.setPipeline(*handle));
+            EXPECT_FALSE(encoder.setShaderParameters(blocks, usage));
+        };
         auto invalidShader = shader;
         invalidShader.uniforms.front().binding = sl::metalVertexBufferIndex;
-        EXPECT_FALSE(encoder.setShaderParameters(invalidShader, blocks, usage));
+        rejectsLayout(invalidShader);
 
         invalidShader = shader;
         invalidShader.resourceTables.front().binding =
             shader.uniforms.front().binding;
-        EXPECT_FALSE(encoder.setShaderParameters(invalidShader, blocks, usage));
+        rejectsLayout(invalidShader);
 
         invalidShader = shader;
         invalidShader.resourceTables.front().size =
             sl::metalMaxInlineBufferSize + 1;
-        EXPECT_FALSE(encoder.setShaderParameters(invalidShader, blocks, usage));
+        rejectsLayout(invalidShader);
 
         invalidShader = shader;
         invalidShader.resourceTables.front().arrays.front().stride = 0;
-        EXPECT_FALSE(encoder.setShaderParameters(invalidShader, blocks, usage));
+        rejectsLayout(invalidShader);
 
         invalidShader = shader;
         invalidShader.resourceTables.front().arrays.front().offset =
             shader.resourceTables.front().size;
-        EXPECT_FALSE(encoder.setShaderParameters(invalidShader, blocks, usage));
+        rejectsLayout(invalidShader);
+
+        invalidShader = shader;
+        invalidShader.resourceTables.front().size = 0;
+        rejectsLayout(invalidShader);
 
         auto smallTableShader = shader;
         auto& table = smallTableShader.resourceTables.front();
@@ -197,20 +191,23 @@ TEST(MetalTextures, SamplesNonzeroIndicesAndRejectsStaleHandles) {
         };
         auto frameReads = smallTableReads;
         frameReads.mergeWith(usage);
-        const auto overflow =
-            encoder.setShaderParameters(smallTableShader, blocks, frameReads);
+        const auto smallTable =
+            sl::test::createColorPipeline(resources, library, smallTableShader);
+        ASSERT_TRUE(smallTable) << smallTable.error().message();
+        ASSERT_TRUE(encoder.setPipeline(*smallTable));
+        const auto overflow = encoder.setShaderParameters(blocks, frameReads);
         ASSERT_FALSE(overflow);
         EXPECT_EQ(
             overflow.error().message(),
             "Resource index exceeds shader table capacity"
         );
-        ASSERT_TRUE(encoder.setShaderParameters(
-            smallTableShader, blocks, smallTableReads
-        ));
+        ASSERT_TRUE(encoder.setShaderParameters(blocks, smallTableReads));
 
-        const auto r = encoder.setShaderParameters(shader, blocks, usage);
+        ASSERT_TRUE(encoder.setPipeline(*pipeline));
+        const auto r = encoder.setShaderParameters(blocks, usage);
         ASSERT_TRUE(r) << r.error().message();
-        encoder.draw(3);
+        ASSERT_TRUE(encoder.setVertexBuffer({.handle = *triangle}));
+        ASSERT_TRUE(encoder.draw(3));
     }
     commandBuffer->commit();
     commandBuffer->waitUntilCompleted();
@@ -236,21 +233,21 @@ TEST(MetalTextures, SamplesNonzeroIndicesAndRejectsStaleHandles) {
     auto* transformedCommands = context.commandQueue().commandBuffer();
     auto* transformedEncoder = transformedCommands->renderCommandEncoder(pass);
     ASSERT_NE(transformedEncoder, nullptr);
-    transformedEncoder->setRenderPipelineState(pipeline.get());
     {
         sl::MetalRenderPassEncoder encoder{
             resources, transformedEncoder, *pass
         };
+        ASSERT_TRUE(encoder.setPipeline(*pipeline));
+        ASSERT_TRUE(encoder.setVertexBuffer({.handle = *triangle}));
         const auto blocks = sl::combineShaderParameterBlocks(
             transformedRequest.scene.items.front().parameters,
             transformedRequest.views.front().parameters
         );
         const auto r = encoder.setShaderParameters(
-            shader, blocks,
-            transformedRequest.scene.items.front().sampledResources
+            blocks, transformedRequest.scene.items.front().sampledResources
         );
         ASSERT_TRUE(r) << r.error().message();
-        encoder.draw(3);
+        ASSERT_TRUE(encoder.draw(3));
     }
     transformedCommands->commit();
     transformedCommands->waitUntilCompleted();
@@ -276,6 +273,100 @@ TEST(MetalTextures, SamplesNonzeroIndicesAndRejectsStaleHandles) {
     EXPECT_EQ(replacementSampler->id, sampler->id);
     EXPECT_NE(replacementSampler->generation, sampler->generation);
     EXPECT_EQ(resources.getSampler(*sampler), nullptr);
+}
+
+TEST(MetalParameters, RebindsEqualSizeBlocksWhenSwitchingPrograms) {
+    using namespace sl;
+    auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+    if (not NS::TransferPtr(MTL::CreateSystemDefaultDevice())) {
+        GTEST_SKIP() << "A Metal device is required";
+    }
+    MetalContext context;
+    MetalResourcePool resources{{}, context};
+    const char* source = R"(
+        #include <metal_stdlib>
+        using namespace metal;
+        struct VertexInput { float2 position [[attribute(0)]]; };
+        vertex float4 vertexMain(VertexInput input [[stage_in]]) {
+            return float4(input.position, 0, 1);
+        }
+        fragment float4 firstMain(constant float4& color [[buffer(0)]]) {
+            return color;
+        }
+        fragment float4 secondMain(constant float4& color [[buffer(1)]]) {
+            return color;
+        }
+    )";
+    NS::Error* error = nullptr;
+    const auto library = NS::TransferPtr(context.device().newLibrary(
+        NS::String::string(source, NS::UTF8StringEncoding), nullptr, &error
+    ));
+    ASSERT_TRUE(library) << parseMetalError(error);
+    ShaderDescription shader{
+        .entryPoints =
+            {{ShaderStage::vertex, "vertexMain"},
+             {ShaderStage::fragment, "firstMain"}},
+        .vertexInputs = ShaderVertexInputs{{0, ValueType::f32_2x1}},
+        .uniforms = {{0, sizeof(Vec4f), "color"}},
+    };
+    const auto first = test::createColorPipeline(resources, library, shader);
+    ASSERT_TRUE(first) << first.error().message();
+    shader.entryPoints.at(ShaderStage::fragment) = "secondMain";
+    shader.uniforms.front().binding = 1;
+    const auto second = test::createColorPipeline(resources, library, shader);
+    ASSERT_TRUE(second) << second.error().message();
+    const auto triangle = test::uploadFullscreenTriangle(resources);
+    ASSERT_TRUE(triangle);
+
+    auto* description = MTL::TextureDescriptor::texture2DDescriptor(
+        MTL::PixelFormatBGRA8Unorm, 3, 1, false
+    );
+    description->setUsage(MTL::TextureUsageRenderTarget);
+    description->setStorageMode(MTL::StorageModeShared);
+    const auto target =
+        NS::TransferPtr(context.device().newTexture(description));
+    ASSERT_TRUE(target);
+    auto* pass = MTL::RenderPassDescriptor::renderPassDescriptor();
+    auto* color = pass->colorAttachments()->object(0);
+    color->setTexture(target.get());
+    color->setLoadAction(MTL::LoadActionClear);
+    color->setStoreAction(MTL::StoreActionStore);
+    auto* commands = context.commandQueue().commandBuffer();
+    auto* native = commands->renderCommandEncoder(pass);
+    ASSERT_NE(native, nullptr);
+    {
+        MetalRenderPassEncoder encoder{resources, native, *pass};
+        EXPECT_FALSE(encoder.setShaderParameters({}, {}));
+        EXPECT_FALSE(encoder.draw(3));
+        ASSERT_TRUE(encoder.setVertexBuffer({.handle = *triangle}));
+        const std::array pipelines{*first, *second, *first};
+        const std::array colors{
+            Vec4f{1, 0, 0, 1}, Vec4f{0, 1, 0, 1}, Vec4f{0, 0, 1, 1}
+        };
+        for (size_t i = 0; i < pipelines.size(); ++i) {
+            ASSERT_TRUE(encoder.setPipeline(pipelines[i]));
+            EXPECT_FALSE(encoder.draw(3));
+            const std::array blocks{
+                ShaderParameterBlock::fromValue("color", colors[i])
+            };
+            const auto r = encoder.setShaderParameters(blocks, {});
+            ASSERT_TRUE(r) << r.error().message();
+            ASSERT_TRUE(encoder.setPipeline(pipelines[i]));
+            native->setScissorRect({i, 0, 1, 1});
+            ASSERT_TRUE(encoder.draw(3));
+        }
+        EXPECT_FALSE(encoder.setShaderParameters({}, {}));
+        EXPECT_FALSE(encoder.draw(3));
+    }
+    commands->commit();
+    commands->waitUntilCompleted();
+    ASSERT_EQ(commands->status(), MTL::CommandBufferStatusCompleted);
+    std::array<Byte, 12> pixels;
+    target->getBytes(pixels.data(), pixels.size(), MTL::Region(0, 0, 3, 1), 0);
+    EXPECT_EQ(
+        pixels,
+        (std::array<Byte, 12>{0, 0, 255, 255, 0, 255, 0, 255, 255, 0, 0, 255})
+    );
 }
 
 TEST(MetalTextures, DirectionalLightStaysInWorldSpaceWithUnlitCube) {
@@ -393,8 +484,7 @@ TEST(MetalTextures, DirectionalLightStaysInWorldSpaceWithUnlitCube) {
             MetalRenderPassEncoder encoder{resources, native, *pass, *depth};
             ASSERT_TRUE(encoder.setVertexBuffer({.handle = *vertices}));
             ASSERT_TRUE(encoder.setIndexBuffer({.handle = *indices}));
-            const auto draw = [&](const ShaderDescription& shader,
-                                  GraphicsPipelineHandle pipeline, f32 x,
+            const auto draw = [&](GraphicsPipelineHandle pipeline, f32 x,
                                   Vec4f baseColor) {
                 ASSERT_TRUE(encoder.setPipeline(pipeline));
                 const auto modelToWorld = glm::scale(
@@ -412,14 +502,15 @@ TEST(MetalTextures, DirectionalLightStaysInWorldSpaceWithUnlitCube) {
                         ShaderParameterBlock::fromValue("light", test.light)
                     );
                 }
-                const auto r = encoder.setShaderParameters(
-                    shader, parameters, sampledResources
-                );
+                const auto r =
+                    encoder.setShaderParameters(parameters, sampledResources);
                 ASSERT_TRUE(r) << r.error().message();
-                encoder.drawIndexed({.indexCount = cube.indexCount});
+                ASSERT_TRUE(
+                    encoder.drawIndexed({.indexCount = cube.indexCount})
+                );
             };
-            draw(*lit, *litPipeline, -0.5f, Vec4f{1.0f, 0.0f, 0.0f, 1.0f});
-            draw(*unlit, *unlitPipeline, 0.5f, Vec4f{0.0f, 0.0f, 1.0f, 1.0f});
+            draw(*litPipeline, -0.5f, Vec4f{1.0f, 0.0f, 0.0f, 1.0f});
+            draw(*unlitPipeline, 0.5f, Vec4f{0.0f, 0.0f, 1.0f, 1.0f});
         }
         commands->commit();
         commands->waitUntilCompleted();
