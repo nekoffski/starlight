@@ -326,19 +326,23 @@ Result<void> Renderer::recordItem(
     if (item.primitives.empty()) {
         return {};
     }
+
     const auto* shader = m_device.getShaderDescription(item.shader);
     if (not shader) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument, "Invalid shader handle"
         );
     }
+
     const auto formats = encoder.attachmentFormats();
     if (not formats) {
         return Error::unexpected(formats.error());
     }
+
     const auto parameters =
         resolveItemParameters(*shader, item, viewParameters);
     bool parametersBound = false;
+
     for (const auto& draw : item.primitives) {
         const auto* primitive = m_resourcePool.getPrimitive(draw.primitive);
         if (not primitive) {
@@ -346,6 +350,7 @@ Result<void> Renderer::recordItem(
                 kc::ErrorCode::invalidArgument, "Invalid primitive handle"
             );
         }
+
         const auto pipeline = resolveGraphicsPipeline({
             .attachmentFormats = *formats,
             .shader = item.shader,
@@ -359,6 +364,7 @@ Result<void> Renderer::recordItem(
         if (not r) {
             return r;
         }
+
         if (not parametersBound) {
             r = encoder.setShaderParameters(parameters, item.sampledResources);
             if (not r) {
@@ -366,11 +372,13 @@ Result<void> Renderer::recordItem(
             }
             parametersBound = true;
         }
+
         r = recordPrimitive(encoder, *primitive, draw.indexRange);
         if (not r) {
             return r;
         }
     }
+
     return {};
 }
 
@@ -390,6 +398,7 @@ Result<void> Renderer::recordPrimitive(
             .offset = primitive.indexBufferOffset,
         });
     };
+
     const auto resolveIndices = [&] {
         return primitive.resolveIndexRange(indexRange);
     };
@@ -399,6 +408,7 @@ Result<void> Renderer::recordPrimitive(
             .firstIndex = indices.firstIndex,
         });
     };
+
     return kc::startPipeline(bindVertexBuffer)
         .then(bindIndexBuffer)
         .then(resolveIndices)

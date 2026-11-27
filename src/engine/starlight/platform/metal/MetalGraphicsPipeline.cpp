@@ -76,7 +76,6 @@ Result<std::unique_ptr<MetalGraphicsPipeline>> MetalGraphicsPipeline::create(
     auto* vertexStage = shader.function(ShaderStage::vertex);
     auto* fragmentStage =
         formats.color ? shader.function(ShaderStage::fragment) : nullptr;
-
     if (not vertexStage || (formats.color && not fragmentStage)) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument,
@@ -109,6 +108,7 @@ Result<std::unique_ptr<MetalGraphicsPipeline>> MetalGraphicsPipeline::create(
     if (not layout) {
         return Error::unexpected(layout.error());
     }
+
     descriptor->setVertexDescriptor(layout->get());
     if (formats.color) {
         descriptor->colorAttachments()->object(0)->setPixelFormat(
@@ -123,11 +123,11 @@ Result<std::unique_ptr<MetalGraphicsPipeline>> MetalGraphicsPipeline::create(
     if (formats.depth) {
         descriptor->setDepthAttachmentPixelFormat(MTL::PixelFormatDepth32Float);
     }
+
     NS::Error* error = nullptr;
     auto pipelineState = NS::TransferPtr(
         ctx.device().newRenderPipelineState(descriptor, &error)
     );
-
     if (not pipelineState) {
         return Error::unexpected(
             ErrorCode::metalError, "Failed to create render pipeline state: {}",
@@ -153,10 +153,12 @@ MetalGraphicsPipeline::createDepthState(
     if (not attachmentFormat) {
         return NS::SharedPtr<MTL::DepthStencilState>{};
     }
+
     auto description =
         NS::TransferPtr(MTL::DepthStencilDescriptor::alloc()->init());
     description->setDepthCompareFunction(toMetal(stateDescription.compare));
     description->setDepthWriteEnabled(stateDescription.writeEnabled);
+
     auto state =
         NS::TransferPtr(ctx.device().newDepthStencilState(description.get()));
     if (not state) {

@@ -100,7 +100,6 @@ Result<ShaderHandle> MetalResourcePool::createShader(
     const ShaderDescription& description
 ) {
     auto maybeShader = MetalShader::create(m_ctx, description);
-
     if (not maybeShader) {
         return Error::unexpected(maybeShader.error());
     }
@@ -112,6 +111,7 @@ ShaderHandle MetalResourcePool::registerShader(
     std::unique_ptr<MetalShader> shader
 ) {
     log::expect(shader != nullptr, "Cannot register a null Metal shader");
+
     const ShaderHandle handle{m_idAllocator.acquire<ShaderHandle>()};
     m_shaders.emplace(handle, std::move(shader));
     return handle;

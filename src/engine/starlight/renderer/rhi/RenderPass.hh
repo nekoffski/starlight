@@ -56,6 +56,7 @@ class RenderPassEncoder : public kc::NonCopyable, public kc::NonMovable {
 
     // A shader change requires a new parameter bind before drawing.
     virtual Result<void> setPipeline(GraphicsPipelineHandle pipeline) = 0;
+
     virtual Result<void> setVertexBuffer(const DeviceBufferSlice& slice) = 0;
     virtual Result<void> setIndexBuffer(const DeviceBufferSlice& slice) = 0;
 

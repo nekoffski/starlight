@@ -91,6 +91,9 @@ its compiler profile; bootstrap again afterward.
 - Keep functions focused. Prefer standalone implementation helpers for separable
   work; keep method groups and adjacent type/command declarations separated by
   blank lines. Use named types for repeated or long container declarations.
+- Group statements by purpose within functions. Use one blank line between
+  distinct steps such as validation, preparation, and drawing. Keep closely
+  related statements together, such as a lookup and its immediate error check.
 - If a function call in an `if` initializer spans multiple lines, evaluate it
   first into a variable, then check that variable in `if`. Use `r` for status-only
   results such as `Result<void>`; use descriptive names for results carrying values.

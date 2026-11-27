@@ -22,7 +22,6 @@ Result<std::unique_ptr<MetalShader>> MetalShader::create(
         description.byteCode.data(), description.byteCode.size(), nullptr,
         DISPATCH_DATA_DESTRUCTOR_DEFAULT
     );
-
     if (not data) {
         return Error::unexpected(
             ErrorCode::metalError, "Failed to create dispatch data"
@@ -33,7 +32,6 @@ Result<std::unique_ptr<MetalShader>> MetalShader::create(
 
     NS::Error* nativeError = nullptr;
     auto library = NS::TransferPtr(ctx.device().newLibrary(data, &nativeError));
-
     if (not library) {
         return Error::unexpected(
             ErrorCode::metalError, "Could not create Metal library: {}",
@@ -53,15 +51,14 @@ Result<std::unique_ptr<MetalShader>> MetalShader::create(
             "Invalid Metal shader library or entry points"
         );
     }
+
     auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
     Functions functions;
 
     for (const auto& [stage, entryPoint] : description.entryPoints) {
         auto* name =
             NS::String::string(entryPoint.c_str(), NS::UTF8StringEncoding);
-
         auto function = NS::TransferPtr(library->newFunction(name));
-
         if (not function) {
             return Error::unexpected(
                 ErrorCode::metalError, "Could not create Metal function: {}",
