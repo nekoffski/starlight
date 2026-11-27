@@ -27,6 +27,7 @@ class MetalContext : public kc::NonCopyable, public kc::NonMovable {
 // Reserve the last Metal buffer slot for geometry, away from Slang's low slots.
 constexpr u32 metalVertexBufferIndex = 30;
 constexpr u32 metalMaxInlineBufferSize = 4096;
+constexpr u32 metalMaxColorAttachments = 8;
 
 Str parseMetalError(NS::Error* error);
 Result<MTL::VertexFormat> toMetal(ValueType type);

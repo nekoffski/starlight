@@ -139,7 +139,7 @@ TEST(MetalTextures, SamplesNonzeroIndicesAndRejectsStaleHandles) {
     request.resources = item.sampledResources;
     const auto& usage = item.sampledResources;
     {
-        sl::MetalRenderPassEncoder encoder{resources, nativeEncoder};
+        sl::MetalRenderPassEncoder encoder{resources, nativeEncoder, *pass};
         EXPECT_FALSE(encoder.setShaderParameters(shader, {}, usage));
         {
             auto staleDependencies = usage;
@@ -238,7 +238,9 @@ TEST(MetalTextures, SamplesNonzeroIndicesAndRejectsStaleHandles) {
     ASSERT_NE(transformedEncoder, nullptr);
     transformedEncoder->setRenderPipelineState(pipeline.get());
     {
-        sl::MetalRenderPassEncoder encoder{resources, transformedEncoder};
+        sl::MetalRenderPassEncoder encoder{
+            resources, transformedEncoder, *pass
+        };
         const auto blocks = sl::combineShaderParameterBlocks(
             transformedRequest.scene.items.front().parameters,
             transformedRequest.views.front().parameters
@@ -307,11 +309,14 @@ TEST(MetalTextures, DirectionalLightStaysInWorldSpaceWithUnlitCube) {
             return Error::unexpected(handle.error());
         }
         return resources.createGraphicsPipeline({
-            .colorFormat = TextureFormat::bgra8unorm,
+            .attachmentFormats =
+                {
+                    .color = TextureFormat::bgra8unorm,
+                    .depth = DepthFormat::depth32float,
+                },
             .shader = *handle,
             .vertexLayout = cube.vertexLayout,
             .depth = {
-                .format = DepthFormat::depth32float,
                 .compare = DepthCompare::less,
                 .writeEnabled = true,
             },
@@ -385,9 +390,7 @@ TEST(MetalTextures, DirectionalLightStaysInWorldSpaceWithUnlitCube) {
         auto* native = commands->renderCommandEncoder(pass);
         ASSERT_NE(native, nullptr);
         {
-            MetalRenderPassEncoder encoder{
-                resources, native, DepthAttachment{.texture = *depth}
-            };
+            MetalRenderPassEncoder encoder{resources, native, *pass, *depth};
             ASSERT_TRUE(encoder.setVertexBuffer({.handle = *vertices}));
             ASSERT_TRUE(encoder.setIndexBuffer({.handle = *indices}));
             const auto draw = [&](const ShaderDescription& shader,

@@ -210,15 +210,16 @@ The render-thread caller owns its `TextureHandle` and releases it through
 dependencies and uses the existing indexed texture table. The encoder rejects a
 draw that declares its active depth target as a sampling dependency.
 
-[`DepthState`](../src/engine/starlight/renderer/core/Depth.hh) describes pipeline
-attachment compatibility, comparison and writes. `always` with writes disabled
+[`DepthState`](../src/engine/starlight/renderer/core/Depth.hh) describes comparison
+and writes. `always` with writes disabled
 produces no depth rejection or updates, even when a compatible attachment is
 present. Read-only testing uses a comparison such as `less` with writes disabled.
 A pipeline's attachment format must match the active pass, including when testing
 is disabled. Testing or writing without a declared attachment is rejected.
-[`GraphicsPipelineDescription`](../src/engine/starlight/renderer/rhi/GraphicsPipeline.hh)
-includes the optional color format and complete depth state in cache equality. The renderer derives the
-pipeline attachment format from its pass configuration.
+The [pipeline description](../src/engine/starlight/renderer/rhi/GraphicsPipeline.hh)
+uses `AttachmentFormats` for the expected color and depth formats. Cache equality
+includes both formats and the depth state. The opaque frontend selects BGRA8
+and takes its expected depth format from the pass configuration.
 
 The [Metal recorder](../src/engine/starlight/platform/metal/MetalRenderFrameRecorder.cpp)
 validates the depth texture handle and requires matching dimensions when a pass also attaches color.
@@ -229,9 +230,12 @@ command buffers keep replaced attachments alive through GPU execution. These
 attachments are not sampled texture assets or shader-table entries.
 
 [Metal pipelines](../src/engine/starlight/platform/metal/MetalGraphicsPipeline.cpp)
-with an empty color format use the vertex stage alone and require a depth format. The
-[pass encoder](../src/engine/starlight/platform/metal/MetalRenderPass.cpp) validates
-the color target count and depth format before binding a pipeline, then sets its native depth state.
+validate depth state at creation. A pipeline with only a depth format uses the
+vertex stage. The [pass encoder](../src/engine/starlight/platform/metal/MetalRenderPass.cpp)
+reads the actual formats from the resolved Metal attachment textures and checks
+both for equality before binding a pipeline. The recorder accepts clear-only
+passes with multiple color attachments. Pipeline draws support a single color
+attachment at slot zero.
 
 [`Depth.test.cpp`](../src/engine/tests/renderer/Depth.test.cpp) checks compatibility,
 invalid state, cache identity and graph snapshots. Native readback tests in

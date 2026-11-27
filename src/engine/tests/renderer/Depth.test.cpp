@@ -7,55 +7,51 @@ namespace {
 
 using namespace sl;
 
-TEST(DepthState, ValidatesAttachmentPresenceIndependentlyOfTestingAndWrites) {
-    EXPECT_TRUE(DepthState{}.validateAttachment({}));
-    DepthState depth{.format = DepthFormat::depth32float};
-    EXPECT_TRUE(depth.validateAttachment(DepthFormat::depth32float));
-    EXPECT_FALSE(depth.validateAttachment({}));
-    EXPECT_FALSE(DepthState{}.validateAttachment(DepthFormat::depth32float));
+TEST(DepthState, RequiresADepthFormatForTestingOrWrites) {
+    constexpr auto format = DepthFormat::depth32float;
+    DepthState depth;
+    EXPECT_TRUE(depth.validate({}));
+    EXPECT_TRUE(depth.validate(format));
     depth.compare = DepthCompare::less;
-    EXPECT_TRUE(depth.validateAttachment(depth.format));
+    EXPECT_TRUE(depth.validate(format));
+    EXPECT_FALSE(depth.validate({}));
     depth.writeEnabled = true;
-    EXPECT_TRUE(depth.validateAttachment(depth.format));
-    depth.format.reset();
-    EXPECT_FALSE(depth.validateAttachment({}));
+    EXPECT_TRUE(depth.validate(format));
     depth.compare = DepthCompare::always;
-    EXPECT_FALSE(depth.validateAttachment({}));
-    depth.writeEnabled = false;
-    depth.compare = DepthCompare::equal;
-    EXPECT_FALSE(depth.validateAttachment({}));
+    EXPECT_FALSE(depth.validate({}));
 }
 
 TEST(DepthState, RejectsUnsupportedFormatsAndComparisons) {
-    DepthState state{.format = static_cast<DepthFormat>(-1)};
-    EXPECT_FALSE(state.validateAttachment(state.format));
-    state.format = DepthFormat::depth32float;
+    DepthState state;
+    EXPECT_FALSE(state.validate(static_cast<DepthFormat>(-1)));
+    constexpr auto format = DepthFormat::depth32float;
     state.compare = static_cast<DepthCompare>(-1);
-    EXPECT_FALSE(state.validateAttachment(state.format));
+    EXPECT_FALSE(state.validate(format));
     state.compare = static_cast<DepthCompare>(99);
-    EXPECT_FALSE(state.validateAttachment(state.format));
+    EXPECT_FALSE(state.validate(format));
     for (const auto compare :
          {DepthCompare::never, DepthCompare::less, DepthCompare::equal,
           DepthCompare::lessEqual, DepthCompare::greater,
           DepthCompare::notEqual, DepthCompare::greaterEqual,
           DepthCompare::always}) {
         state.compare = compare;
-        EXPECT_TRUE(state.validateAttachment(state.format));
+        EXPECT_TRUE(state.validate(format));
     }
 }
 
 TEST(
-    GraphicsPipelineDescription,
-    DepthFormatComparisonAndWritesAffectCacheIdentity
+    GraphicsPipelineDescription, FormatsComparisonAndWritesAffectCacheIdentity
 ) {
     const GraphicsPipelineDescription base{
-        .colorFormat = TextureFormat::bgra8unorm
+        .attachmentFormats = {.color = TextureFormat::bgra8unorm}
     };
     auto changed = base;
-    changed.colorFormat.reset();
+    changed.attachmentFormats.color.reset();
+    EXPECT_NE(base, changed);
+    changed.attachmentFormats.color = TextureFormat::rgba8unorm;
     EXPECT_NE(base, changed);
     changed = base;
-    changed.depth.format = DepthFormat::depth32float;
+    changed.attachmentFormats.depth = DepthFormat::depth32float;
     EXPECT_NE(base, changed);
     const auto attached = changed;
     changed.depth.compare = DepthCompare::less;

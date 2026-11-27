@@ -67,7 +67,7 @@ void expectStoredDepth(
     ASSERT_NE(native, nullptr);
     native->setRenderPipelineState(readPipeline.get());
     {
-        MetalRenderPassEncoder encoder{resources, native};
+        MetalRenderPassEncoder encoder{resources, native, *reader};
         ShaderDescription shader{
             .resourceTables = {
                 {"textures", 0, 16, {{ShaderResourceKind::texture, 2, 0, 8, 0}}}
@@ -96,6 +96,87 @@ void expectStoredDepth(
 }
 
 class StoredDepth : public ::testing::TestWithParam<bool> {};
+
+TEST(MetalAttachments, MatchesTheActualPassFormatsBeforeBinding) {
+    auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+    auto available = NS::TransferPtr(MTL::CreateSystemDefaultDevice());
+    if (not available) {
+        GTEST_SKIP() << "A Metal device is required";
+    }
+    if (not kc::FileSystem{}.isFile(STARLIGHT_TRIANGLE_SHADER)) {
+        GTEST_SKIP()
+            << "Compile assets/shaders/triangle.slang to create pipelines";
+    }
+    MetalContext context;
+    MetalResourcePool resources{{}, context};
+    const auto shader =
+        ShaderLoader::loadShaderDescription(STARLIGHT_TRIANGLE_SHADER);
+    ASSERT_TRUE(shader) << shader.error().message();
+    const auto handle = resources.createShader(*shader);
+    ASSERT_TRUE(handle) << handle.error().message();
+    GraphicsPipelineDescription description{
+        .attachmentFormats = {.color = TextureFormat::bgra8unorm},
+        .shader = *handle,
+        .vertexLayout = {
+            .stride = 8, .attributes = {{0, ValueType::f32_2x1, 0}}
+        },
+    };
+    const auto colorOnly = resources.createGraphicsPipeline(description);
+    ASSERT_TRUE(colorOnly) << colorOnly.error().message();
+    description.depth.writeEnabled = true;
+    EXPECT_FALSE(resources.createGraphicsPipeline(description));
+    description.attachmentFormats.depth = DepthFormat::depth32float;
+    const auto withDepth = resources.createGraphicsPipeline(description);
+    ASSERT_TRUE(withDepth) << withDepth.error().message();
+
+    const auto makeColor = [&](MTL::PixelFormat format) {
+        auto* texture =
+            MTL::TextureDescriptor::texture2DDescriptor(format, 1, 1, false);
+        texture->setUsage(MTL::TextureUsageRenderTarget);
+        return NS::TransferPtr(context.device().newTexture(texture));
+    };
+    const auto bgra = makeColor(MTL::PixelFormatBGRA8Unorm);
+    const auto rgba = makeColor(MTL::PixelFormatRGBA8Unorm);
+    ASSERT_TRUE(bgra);
+    ASSERT_TRUE(rgba);
+    auto* pass = MTL::RenderPassDescriptor::renderPassDescriptor();
+    auto* color = pass->colorAttachments()->object(0);
+    color->setLoadAction(MTL::LoadActionClear);
+    auto* commands = context.commandQueue().commandBuffer();
+
+    color->setTexture(bgra.get());
+    auto* native = commands->renderCommandEncoder(pass);
+    ASSERT_NE(native, nullptr);
+    {
+        MetalRenderPassEncoder encoder{resources, native, *pass};
+        EXPECT_FALSE(encoder.setPipeline(*withDepth));
+        EXPECT_TRUE(encoder.setPipeline(*colorOnly));
+    }
+    color->setTexture(rgba.get());
+    native = commands->renderCommandEncoder(pass);
+    ASSERT_NE(native, nullptr);
+    {
+        MetalRenderPassEncoder encoder{resources, native, *pass};
+        EXPECT_FALSE(encoder.setPipeline(*colorOnly));
+    }
+    auto* second = pass->colorAttachments()->object(1);
+    second->setTexture(bgra.get());
+    second->setLoadAction(MTL::LoadActionClear);
+    native = commands->renderCommandEncoder(pass);
+    ASSERT_NE(native, nullptr);
+    {
+        MetalRenderPassEncoder encoder{resources, native, *pass};
+        const auto r = encoder.setPipeline(*colorOnly);
+        ASSERT_FALSE(r);
+        EXPECT_EQ(
+            r.error().message(),
+            "Pipelines support one color attachment at slot zero"
+        );
+    }
+    commands->commit();
+    commands->waitUntilCompleted();
+    EXPECT_EQ(commands->status(), MTL::CommandBufferStatusCompleted);
+}
 
 TEST_P(StoredDepth, SamplesDepthInALaterPass) {
     auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
@@ -139,20 +220,16 @@ TEST_P(StoredDepth, SamplesDepthInALaterPass) {
         ASSERT_TRUE(buffer);
         vertices = *buffer;
         GraphicsPipelineDescription pipeline{
-            .colorFormat = {},
+            .attachmentFormats = {.depth = DepthFormat::depth32float},
             .shader = *handle,
             .vertexLayout =
                 {.stride = 8, .attributes = {{0, ValueType::f32_2x1, 0}}},
-            .depth = {
-                .format = DepthFormat::depth32float,
-                .compare = DepthCompare::less,
-                .writeEnabled = true
-            }
+            .depth = {.compare = DepthCompare::less, .writeEnabled = true}
         };
         auto created = resources.createGraphicsPipeline(pipeline);
         ASSERT_TRUE(created) << created.error().message();
         depthPipeline = *created;
-        pipeline.colorFormat = TextureFormat::bgra8unorm;
+        pipeline.attachmentFormats.color = TextureFormat::bgra8unorm;
         created = resources.createGraphicsPipeline(pipeline);
         ASSERT_TRUE(created) << created.error().message();
         colorPipeline = *created;

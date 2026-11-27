@@ -78,6 +78,7 @@ TEST(MetalDepth, RecordsDepthPassThroughSurfaceRecorder) {
     };
     const sl::RenderPassCallback record =
         [](sl::RenderPassEncoder&) -> sl::Result<void> { return {}; };
+    EXPECT_FALSE(recorder.renderPass({}, record));
     auto invalid = pass;
     for (const auto clear :
          {-1.0f, 2.0f, std::numeric_limits<float>::quiet_NaN()}) {
@@ -92,6 +93,18 @@ TEST(MetalDepth, RecordsDepthPassThroughSurfaceRecorder) {
     EXPECT_FALSE(recorder.renderPass(invalid, record));
     const auto r = recorder.renderPass(pass, record);
     ASSERT_TRUE(r) << r.error().message();
+
+    auto otherProvider = std::make_shared<DepthSurface>();
+    otherProvider->getLayer()->setDrawableSize(CGSize{8, 8});
+    const auto otherSurface = resources.attachSurface(otherProvider);
+    ASSERT_TRUE(otherSurface);
+    auto otherColor = color;
+    otherColor.target = *otherSurface;
+    const std::array colors{color, otherColor};
+    const auto clear =
+        recorder.renderPass({.colorAttachments = colors}, record);
+    ASSERT_TRUE(clear) << clear.error().message();
+
     commands->commit();
     commands->waitUntilCompleted();
     EXPECT_EQ(commands->status(), MTL::CommandBufferStatusCompleted);
@@ -142,22 +155,25 @@ TEST(MetalDepth, NearFragmentsWinInEitherOrderAndSurviveAttachmentReplacement) {
     ASSERT_TRUE(target);
     const std::array<float, 4> near{0.2f, 1, 0, 0};
     const std::array<float, 4> far{0.8f, 0, 0, 1};
-    const std::array<sl::DepthState, 4> states{
-        sl::DepthState{},
-        sl::DepthState{.format = sl::DepthFormat::depth32float},
-        sl::DepthState{
+    struct DepthCase {
+        sl::Opt<sl::DepthFormat> format;
+        sl::DepthState state;
+    };
+    const std::array states{
+        DepthCase{},
+        DepthCase{.format = sl::DepthFormat::depth32float},
+        DepthCase{
             .format = sl::DepthFormat::depth32float,
-            .compare = sl::DepthCompare::less
+            .state = {.compare = sl::DepthCompare::less},
         },
-        sl::DepthState{
+        DepthCase{
             .format = sl::DepthFormat::depth32float,
-            .compare = sl::DepthCompare::less,
-            .writeEnabled = true
+            .state = {.compare = sl::DepthCompare::less, .writeEnabled = true},
         },
     };
-    for (const auto& state : states) {
+    for (const auto& [format, state] : states) {
         const auto depthState =
-            sl::MetalGraphicsPipeline::createDepthState(context, state);
+            sl::MetalGraphicsPipeline::createDepthState(context, state, format);
         ASSERT_TRUE(depthState);
         auto descriptor =
             NS::TransferPtr(MTL::RenderPipelineDescriptor::alloc()->init());
@@ -166,7 +182,7 @@ TEST(MetalDepth, NearFragmentsWinInEitherOrderAndSurviveAttachmentReplacement) {
         descriptor->colorAttachments()->object(0)->setPixelFormat(
             MTL::PixelFormatRGBA8Unorm
         );
-        if (state.format) {
+        if (format) {
             descriptor->setDepthAttachmentPixelFormat(
                 MTL::PixelFormatDepth32Float
             );
@@ -181,7 +197,7 @@ TEST(MetalDepth, NearFragmentsWinInEitherOrderAndSurviveAttachmentReplacement) {
             color->setTexture(target.get());
             color->setLoadAction(MTL::LoadActionClear);
             color->setStoreAction(MTL::StoreActionStore);
-            if (state.format) {
+            if (format) {
                 const auto depth =
                     resources.acquireDepthTexture(*surface, 1, 1);
                 ASSERT_TRUE(depth);
@@ -199,7 +215,7 @@ TEST(MetalDepth, NearFragmentsWinInEitherOrderAndSurviveAttachmentReplacement) {
             auto* encoder = commands->renderCommandEncoder(pass);
             ASSERT_NE(encoder, nullptr);
             encoder->setRenderPipelineState(pipeline.get());
-            if (state.format) {
+            if (format) {
                 encoder->setDepthStencilState(depthState->get());
             }
             const auto& first = nearFirst ? near : far;

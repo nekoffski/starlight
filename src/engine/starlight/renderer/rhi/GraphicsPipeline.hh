@@ -7,8 +7,15 @@
 
 namespace sl {
 
+struct AttachmentFormats {
+    Opt<TextureFormat> color;
+    Opt<DepthFormat> depth;
+
+    bool operator==(const AttachmentFormats&) const = default;
+};
+
 struct GraphicsPipelineDescription {
-    Opt<TextureFormat> colorFormat{TextureFormat::bgra8unorm};
+    AttachmentFormats attachmentFormats;
     ShaderHandle shader;
     VertexLayout vertexLayout;
     DepthState depth;

@@ -23,11 +23,10 @@ enum class DepthCompare {
 };
 
 struct DepthState {
-    Opt<DepthFormat> format;
     DepthCompare compare{DepthCompare::always};
     bool writeEnabled{false};
 
-    Result<void> validateAttachment(Opt<DepthFormat> attachmentFormat) const;
+    Result<void> validate(Opt<DepthFormat> attachmentFormat) const;
 
     bool operator==(const DepthState&) const = default;
 };

@@ -187,16 +187,57 @@ Result<void> bindResourceTables(
     return {};
 }
 
+Result<AttachmentFormats> resolveAttachmentFormats(
+    const MTL::RenderPassDescriptor& pass
+) {
+    AttachmentFormats formats;
+    for (u32 index = 0; index < metalMaxColorAttachments; ++index) {
+        const auto* texture = pass.colorAttachments()->object(index)->texture();
+        if (not texture) {
+            continue;
+        }
+        if (index != 0) {
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument,
+                "Pipelines support one color attachment at slot zero"
+            );
+        }
+        switch (texture->pixelFormat()) {
+            case MTL::PixelFormatBGRA8Unorm:
+                formats.color = TextureFormat::bgra8unorm;
+                break;
+            case MTL::PixelFormatRGBA8Unorm:
+                formats.color = TextureFormat::rgba8unorm;
+                break;
+            default:
+                return Error::unexpected(
+                    kc::ErrorCode::invalidArgument,
+                    "Unsupported color attachment format"
+                );
+        }
+    }
+    if (const auto* depth = pass.depthAttachment()->texture()) {
+        if (depth->pixelFormat() != MTL::PixelFormatDepth32Float) {
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument,
+                "Unsupported depth attachment format"
+            );
+        }
+        formats.depth = DepthFormat::depth32float;
+    }
+    return formats;
+}
+
 }  // namespace
 
 MetalRenderPassEncoder::MetalRenderPassEncoder(
     MetalResourcePool& resourcePool, MTL::RenderCommandEncoder* encoder,
-    Opt<DepthAttachment> depth, size_t colorCount
+    const MTL::RenderPassDescriptor& pass, Opt<TextureHandle> depthTexture
 )
     : m_resourcePool(resourcePool),
       m_encoder(encoder),
-      m_colorCount(colorCount),
-      m_depthAttachment(depth) {}
+      m_attachmentFormats(resolveAttachmentFormats(pass)),
+      m_depthTexture(depthTexture) {}
 
 MetalRenderPassEncoder::~MetalRenderPassEncoder() { m_encoder->endEncoding(); }
 
@@ -211,11 +252,14 @@ Result<void> MetalRenderPassEncoder::setPipeline(
         );
     }
 
-    const Opt<DepthFormat> depthFormat =
-        m_depthAttachment ? Opt{m_depthAttachment->format} : std::nullopt;
-    const auto r = pipeline->validateAttachments(m_colorCount, depthFormat);
-    if (not r) {
-        return r;
+    if (not m_attachmentFormats) {
+        return Error::unexpected(m_attachmentFormats.error());
+    }
+    if (pipeline->attachmentFormats() != *m_attachmentFormats) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Pipeline attachment formats do not match the pass"
+        );
     }
     m_encoder->setRenderPipelineState(&pipeline->state());
     if (auto* depth = pipeline->depthState()) {
@@ -230,10 +274,8 @@ Result<void> MetalRenderPassEncoder::setShaderParameters(
     const ShaderResourceDependencies& dependencies
 ) {
     const bool samplesDepthAttachment =
-        m_depthAttachment && m_depthAttachment->texture &&
-        std::ranges::contains(
-            dependencies.textures, *m_depthAttachment->texture
-        );
+        m_depthTexture &&
+        std::ranges::contains(dependencies.textures, *m_depthTexture);
     if (samplesDepthAttachment) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument,

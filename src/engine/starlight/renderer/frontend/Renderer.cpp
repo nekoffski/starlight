@@ -364,13 +364,12 @@ Result<void> Renderer::recordPrimitive(
         depthFormat = pass.depthAttachment->format;
     }
     GraphicsPipelineDescription description{
-        .colorFormat = TextureFormat::bgra8unorm,
+        .attachmentFormats =
+            {.color = TextureFormat::bgra8unorm, .depth = depthFormat},
         .shader = shader,
         .vertexLayout = primitive->vertexLayout,
         .depth = {
-            .format = depthFormat,
-            .compare = pass.depthCompare,
-            .writeEnabled = pass.depthWrite
+            .compare = pass.depthCompare, .writeEnabled = pass.depthWrite
         },
     };
     const auto resolvePipeline = [&] {

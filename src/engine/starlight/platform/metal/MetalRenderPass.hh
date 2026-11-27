@@ -15,7 +15,8 @@ class MetalRenderPassEncoder : public RenderPassEncoder {
    public:
     explicit MetalRenderPassEncoder(
         MetalResourcePool& resourcePool, MTL::RenderCommandEncoder* encoder,
-        Opt<DepthAttachment> depth = {}, size_t colorCount = 1
+        const MTL::RenderPassDescriptor& pass,
+        Opt<TextureHandle> depthTexture = {}
     );
     ~MetalRenderPassEncoder() override;
 
@@ -37,8 +38,8 @@ class MetalRenderPassEncoder : public RenderPassEncoder {
     MetalResourcePool& m_resourcePool;
     MTL::RenderCommandEncoder* m_encoder;
     Opt<MetalBufferSlice> m_indexBuffer;
-    size_t m_colorCount;
-    Opt<DepthAttachment> m_depthAttachment;
+    Result<AttachmentFormats> m_attachmentFormats;
+    Opt<TextureHandle> m_depthTexture;
 };
 
 MTL::LoadAction toMetal(LoadOp op);

@@ -105,8 +105,7 @@ Result<MTL::Texture*> MetalRenderFrameRecorder::resolveDepthTarget(
 Result<void> MetalRenderFrameRecorder::renderPass(
     const RenderPassDescription& description, const RenderPassCallback& record
 ) {
-    constexpr size_t maxColorAttachments = 8;
-    if (description.colorAttachments.size() > maxColorAttachments ||
+    if (description.colorAttachments.size() > metalMaxColorAttachments ||
         (description.colorAttachments.empty() &&
          not description.depthAttachment)) {
         return Error::unexpected(
@@ -168,9 +167,11 @@ Result<void> MetalRenderFrameRecorder::renderPass(
         );
     }
 
+    const auto depthTexture = description.depthAttachment
+                                  ? description.depthAttachment->texture
+                                  : std::nullopt;
     MetalRenderPassEncoder encoder{
-        m_resourcePool, nativeEncoder, description.depthAttachment,
-        description.colorAttachments.size()
+        m_resourcePool, nativeEncoder, *renderPass, depthTexture
     };
     return record(encoder);
 }

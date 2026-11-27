@@ -24,36 +24,28 @@ class MetalGraphicsPipeline : public kc::NonCopyable, public kc::NonMovable {
     );
 
     static Result<NS::SharedPtr<MTL::DepthStencilState>> createDepthState(
-        MetalContext& ctx, const DepthState& description
+        MetalContext& ctx, const DepthState& description,
+        Opt<DepthFormat> attachmentFormat
     );
 
     explicit MetalGraphicsPipeline(
         NS::SharedPtr<MTL::RenderPipelineState> pipelineState,
         NS::SharedPtr<MTL::DepthStencilState> depthState,
-        bool hasColorAttachment, DepthState depthDescription, Guard
+        AttachmentFormats attachmentFormats, Guard
     );
     ~MetalGraphicsPipeline() = default;
 
     MTL::RenderPipelineState& state();
     MTL::DepthStencilState* depthState() const { return m_depthState.get(); }
 
-    Result<void> validateAttachments(
-        size_t colorCount, Opt<DepthFormat> format
-    ) const {
-        if (colorCount != (m_hasColorAttachment ? 1u : 0u)) {
-            return Error::unexpected(
-                kc::ErrorCode::invalidArgument,
-                "Pipeline color targets do not match the pass"
-            );
-        }
-        return m_depthDescription.validateAttachment(format);
+    const AttachmentFormats& attachmentFormats() const {
+        return m_attachmentFormats;
     }
 
    private:
     NS::SharedPtr<MTL::RenderPipelineState> m_pipelineState;
     NS::SharedPtr<MTL::DepthStencilState> m_depthState;
-    bool m_hasColorAttachment;
-    DepthState m_depthDescription;
+    AttachmentFormats m_attachmentFormats;
 };
 
 }  // namespace sl

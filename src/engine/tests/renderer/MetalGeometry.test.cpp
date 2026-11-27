@@ -117,7 +117,7 @@ TEST(MetalGeometry, FetchesExplicitLayoutsAndSelectsIndexRanges) {
         ASSERT_NE(nativeEncoder, nullptr);
         nativeEncoder->setRenderPipelineState(pipeline.get());
         {
-            sl::MetalRenderPassEncoder encoder{resources, nativeEncoder};
+            sl::MetalRenderPassEncoder encoder{resources, nativeEncoder, *pass};
             ASSERT_TRUE(
                 encoder.setVertexBuffer({.handle = *buffer, .offset = 0})
             );

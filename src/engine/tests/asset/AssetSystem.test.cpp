@@ -1417,8 +1417,9 @@ TEST(RendererDepth, OpaquePassOwnsDepthPolicyAndReusesPipelines) {
         EXPECT_FLOAT_EQ(attachment->clearDepth, 1.0f);
     }
     ASSERT_EQ(device.pipelineDescriptions.size(), 1);
-    const auto& depth = device.pipelineDescriptions.front().depth;
-    EXPECT_EQ(depth.format, DepthFormat::depth32float);
+    const auto& pipeline = device.pipelineDescriptions.front();
+    const auto& depth = pipeline.depth;
+    EXPECT_EQ(pipeline.attachmentFormats.depth, DepthFormat::depth32float);
     EXPECT_EQ(depth.compare, DepthCompare::less);
     EXPECT_TRUE(depth.writeEnabled);
     ASSERT_TRUE(renderer.submit(request));

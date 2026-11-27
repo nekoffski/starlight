@@ -59,18 +59,14 @@ Result<std::unique_ptr<MetalGraphicsPipeline>> MetalGraphicsPipeline::create(
     MetalContext& ctx, MetalShader& shader,
     const GraphicsPipelineDescription& description
 ) {
-    auto r = description.depth.validateAttachment(description.depth.format);
-    if (not r) {
-        return Error::unexpected(r.error());
-    }
-    if (description.colorFormat &&
-        description.colorFormat != TextureFormat::bgra8unorm) {
+    const auto& formats = description.attachmentFormats;
+    if (formats.color && formats.color != TextureFormat::bgra8unorm) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument, "Unsupported texture format"
         );
     }
 
-    if (not description.colorFormat && not description.depth.format) {
+    if (not formats.color && not formats.depth) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument,
             "Pipeline requires a color or depth attachment"
@@ -78,11 +74,10 @@ Result<std::unique_ptr<MetalGraphicsPipeline>> MetalGraphicsPipeline::create(
     }
 
     auto* vertexStage = shader.function(ShaderStage::vertex);
-    auto* fragmentStage = description.colorFormat
-                              ? shader.function(ShaderStage::fragment)
-                              : nullptr;
+    auto* fragmentStage =
+        formats.color ? shader.function(ShaderStage::fragment) : nullptr;
 
-    if (not vertexStage || (description.colorFormat && not fragmentStage)) {
+    if (not vertexStage || (formats.color && not fragmentStage)) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument,
             "Missing shader stage required by the pipeline"
@@ -105,7 +100,8 @@ Result<std::unique_ptr<MetalGraphicsPipeline>> MetalGraphicsPipeline::create(
             "Shader does not declare vertex inputs"
         );
     }
-    r = validateVertexCompatibility(description.vertexLayout, *inputs);
+    const auto r =
+        validateVertexCompatibility(description.vertexLayout, *inputs);
     if (not r) {
         return Error::unexpected(r.error());
     }
@@ -114,20 +110,18 @@ Result<std::unique_ptr<MetalGraphicsPipeline>> MetalGraphicsPipeline::create(
         return Error::unexpected(layout.error());
     }
     descriptor->setVertexDescriptor(layout->get());
-    if (description.colorFormat) {
+    if (formats.color) {
         descriptor->colorAttachments()->object(0)->setPixelFormat(
             MTL::PixelFormatBGRA8Unorm
         );
     }
 
-    NS::SharedPtr<MTL::DepthStencilState> depthState;
-    if (description.depth.format) {
+    auto depthState = createDepthState(ctx, description.depth, formats.depth);
+    if (not depthState) {
+        return Error::unexpected(depthState.error());
+    }
+    if (formats.depth) {
         descriptor->setDepthAttachmentPixelFormat(MTL::PixelFormatDepth32Float);
-        auto state = createDepthState(ctx, description.depth);
-        if (not state) {
-            return Error::unexpected(state.error());
-        }
-        depthState = std::move(*state);
     }
     NS::Error* error = nullptr;
     auto pipelineState = NS::TransferPtr(
@@ -142,18 +136,21 @@ Result<std::unique_ptr<MetalGraphicsPipeline>> MetalGraphicsPipeline::create(
     }
 
     return std::make_unique<MetalGraphicsPipeline>(
-        std::move(pipelineState), std::move(depthState),
-        description.colorFormat.has_value(), description.depth, Guard{}
+        std::move(pipelineState), std::move(*depthState), formats, Guard{}
     );
 }
 
 Result<NS::SharedPtr<MTL::DepthStencilState>>
 MetalGraphicsPipeline::createDepthState(
-    MetalContext& ctx, const DepthState& stateDescription
+    MetalContext& ctx, const DepthState& stateDescription,
+    Opt<DepthFormat> attachmentFormat
 ) {
-    const auto r = stateDescription.validateAttachment(stateDescription.format);
+    const auto r = stateDescription.validate(attachmentFormat);
     if (not r) {
         return Error::unexpected(r.error());
+    }
+    if (not attachmentFormat) {
+        return NS::SharedPtr<MTL::DepthStencilState>{};
     }
     auto description =
         NS::TransferPtr(MTL::DepthStencilDescriptor::alloc()->init());
@@ -171,13 +168,12 @@ MetalGraphicsPipeline::createDepthState(
 
 MetalGraphicsPipeline::MetalGraphicsPipeline(
     NS::SharedPtr<MTL::RenderPipelineState> pipelineState,
-    NS::SharedPtr<MTL::DepthStencilState> depthState, bool hasColorAttachment,
-    DepthState depthDescription, Guard
+    NS::SharedPtr<MTL::DepthStencilState> depthState,
+    AttachmentFormats attachmentFormats, Guard
 )
     : m_pipelineState(std::move(pipelineState)),
       m_depthState(std::move(depthState)),
-      m_hasColorAttachment(hasColorAttachment),
-      m_depthDescription(depthDescription) {}
+      m_attachmentFormats(attachmentFormats) {}
 
 MTL::RenderPipelineState& MetalGraphicsPipeline::state() {
     return *m_pipelineState.get();
