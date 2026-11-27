@@ -107,7 +107,7 @@ TEST(MetalTextures, SamplesNonzeroIndicesAndRejectsStaleHandles) {
         {"resources",
          0,
          32,
-         {{sl::ShaderResourceKind::texture, 2, 0, 8, 0},
+         {{sl::ShaderResourceKind::colorTexture, 2, 0, 8, 0},
           {sl::ShaderResourceKind::sampler, 2, 16, 8, 0}}}
     );
     const auto pipeline =

@@ -210,7 +210,8 @@ begins with a clear.
 allocates a private, tracked, single-mip D32 texture at the requested size.
 The render-thread caller owns its `TextureHandle` and releases it through
 `destroyTexture` after use. A sampling pass declares the handle in its texture
-dependencies and uses the existing indexed texture table. The encoder rejects a
+dependencies and uses an indexed depth texture array. Color and depth arrays
+can share one parameter block. The encoder rejects a
 draw that declares its active depth target as a sampling dependency.
 
 [`DepthState`](../src/engine/starlight/renderer/core/Depth.hh) describes comparison

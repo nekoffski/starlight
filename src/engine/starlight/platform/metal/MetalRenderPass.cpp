@@ -92,22 +92,7 @@ Result<void> encodeResourceArray(
     const ShaderResourceDependencies& dependencies,
     MTL::RenderCommandEncoder& encoder
 ) {
-    if (array.kind == ShaderResourceKind::texture) {
-        for (auto texture : dependencies.textures) {
-            auto* resource = resourcePool.getTexture(texture);
-            const auto stored = storeResourceId(
-                bytes, array, texture.id, resource->gpuResourceID()
-            );
-            if (not stored) {
-                return stored;
-            }
-
-            encoder.useResource(
-                resource, MTL::ResourceUsageRead,
-                MTL::RenderStageVertex | MTL::RenderStageFragment
-            );
-        }
-    } else {
+    if (array.kind == ShaderResourceKind::sampler) {
         for (auto sampler : dependencies.samplers) {
             auto* resource = resourcePool.getSampler(sampler);
             const auto stored = storeResourceId(
@@ -117,7 +102,32 @@ Result<void> encodeResourceArray(
                 return stored;
             }
         }
+        return {};
     }
+
+    for (auto texture : dependencies.textures) {
+        auto* resource = resourcePool.getTexture(texture);
+        const auto kind =
+            resource->pixelFormat() == MTL::PixelFormatDepth32Float
+                ? ShaderResourceKind::depthTexture
+                : ShaderResourceKind::colorTexture;
+        if (kind != array.kind) {
+            continue;
+        }
+
+        const auto stored = storeResourceId(
+            bytes, array, texture.id, resource->gpuResourceID()
+        );
+        if (not stored) {
+            return stored;
+        }
+
+        encoder.useResource(
+            resource, MTL::ResourceUsageRead,
+            MTL::RenderStageVertex | MTL::RenderStageFragment
+        );
+    }
+
     return {};
 }
 

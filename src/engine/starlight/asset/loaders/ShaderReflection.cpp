@@ -116,17 +116,40 @@ Result<u32> parseUniformSize(const kc::Json& element) {
     return size;
 }
 
-Result<ShaderResourceKind> parseResourceKind(const kc::Json& resource) {
+Result<ShaderResourceKind> parseResourceKind(const kc::Json& field) {
+    const auto& resource = field.at("type").at("elementType");
     const auto kind = resource.at("kind").get<Str>();
-    if (kind == "samplerState") {
-        return ShaderResourceKind::sampler;
-    }
     const bool sampledTexture =
         kind == "resource" &&
         resource.at("baseShape").get<Str>() == "texture2D" &&
         resource.value("access", Str("read")) == "read";
+
+    const bool sampledDepth =
+        field.contains("userAttribs") &&
+        std::ranges::any_of(
+            arrayField(field, "userAttribs"), [](const auto& attribute) {
+                return attribute.at("name") == "SampledDepth";
+            }
+        );
+    if (sampledDepth) {
+        const bool validDepthType =
+            sampledTexture &&
+            resource.at("resultType").at("kind") == "scalar" &&
+            resource.at("resultType").at("scalarType") == "float32";
+        if (not validDepthType) {
+            return invalidReflection<ShaderResourceKind>(
+                "SampledDepth requires a read-only 2D scalar float texture "
+                "array"
+            );
+        }
+        return ShaderResourceKind::depthTexture;
+    }
+
     if (sampledTexture) {
-        return ShaderResourceKind::texture;
+        return ShaderResourceKind::colorTexture;
+    }
+    if (kind == "samplerState") {
+        return ShaderResourceKind::sampler;
     }
     return invalidReflection<ShaderResourceKind>(
         "Unsupported resource table element"
@@ -141,7 +164,7 @@ Result<ShaderResourceArray> parseResourceArray(const kc::Json& field) {
         );
     }
 
-    const auto kind = parseResourceKind(array.at("elementType"));
+    const auto kind = parseResourceKind(field);
     if (not kind) {
         return Error::unexpected(kind.error());
     }

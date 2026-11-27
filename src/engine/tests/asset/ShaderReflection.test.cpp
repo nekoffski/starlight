@@ -190,7 +190,7 @@ TEST(ShaderReflection, ReadsUniformAndMetalResourceLayouts) {
     EXPECT_EQ(table.binding, 0);
     EXPECT_EQ(table.size, 1024);
     ASSERT_EQ(table.arrays.size(), 2);
-    EXPECT_EQ(table.arrays[0].kind, sl::ShaderResourceKind::texture);
+    EXPECT_EQ(table.arrays[0].kind, sl::ShaderResourceKind::colorTexture);
     EXPECT_EQ(table.arrays[0].count, 64);
     EXPECT_EQ(table.arrays[0].offset, 0);
     EXPECT_EQ(table.arrays[0].stride, 8);
@@ -226,6 +226,39 @@ TEST(ShaderReflection, PreservesSpirvDescriptorBindingsWithoutMetalByteLayout) {
         EXPECT_EQ(array.offset, 0);
         EXPECT_EQ(array.stride, 0);
     }
+}
+
+TEST(ShaderReflection, IdentifiesAnnotatedDepthTextureArrays) {
+    auto block = resourceBlock();
+    auto& layout = block["type"]["elementVarLayout"]["type"];
+    auto& fields = layout["fields"];
+    const Json depthAttribute{
+        {"name", "SampledDepth"}, {"arguments", Json::array()}
+    };
+    Json depth = fields.front();
+    depth["name"] = "shadowMaps";
+    depth["binding"]["offset"] = 1024;
+    depth["type"]["elementCount"] = 2;
+    depth["type"]["elementType"]["resultType"] = {
+        {"kind", "scalar"}, {"scalarType", "float32"}
+    };
+    depth["userAttribs"] = Json::array({depthAttribute});
+    fields.push_back(depth);
+    layout["sizes"][0]["value"] = 1040;
+
+    const auto reflection = ShaderReflection::parse(metadataWithBlock(block));
+    ASSERT_TRUE(reflection);
+    ASSERT_EQ(reflection->resourceTables.size(), 1);
+    const auto& arrays = reflection->resourceTables.front().arrays;
+    ASSERT_EQ(arrays.size(), 3);
+    EXPECT_EQ(arrays[0].kind, sl::ShaderResourceKind::colorTexture);
+    EXPECT_EQ(arrays[1].kind, sl::ShaderResourceKind::sampler);
+    EXPECT_EQ(arrays[2].kind, sl::ShaderResourceKind::depthTexture);
+    EXPECT_EQ(arrays[2].offset, 1024);
+    EXPECT_EQ(arrays[2].count, 2);
+
+    fields[1]["userAttribs"] = Json::array({depthAttribute});
+    expectInvalid(metadataWithBlock(block));
 }
 
 TEST(ShaderReflection, RejectsMalformedDocumentsAndOptionalGlobalFields) {

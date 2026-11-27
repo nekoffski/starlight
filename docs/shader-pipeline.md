@@ -58,11 +58,19 @@ less than `maxVertexAttributes` (16). Semantic names are not retained. Only
 not prescribe the geometry's stride or offsets.
 
 Global parameters support constant buffers and parameter blocks containing
-ordinary data, or blocks containing arrays of sampled 2D textures and samplers.
+ordinary data, or blocks containing arrays of sampled 2D color textures,
+sampled 2D depth textures, and samplers.
 The loader validates names, counts, and nested layout fields and rejects
 unsupported/malformed resource layouts as `shaderParsingError`. Arrays of
 ordinary uniform values and blocks mixing data with resource arrays are not
 supported by this parser.
+
+Declare `[SampledDepth]` on a Slang `DepthTexture2D` array field. Define
+`SampledDepthAttribute` as a Slang variable attribute with no arguments.
+The loader uses the attribute in the JSON reflection to distinguish depth
+arrays from color arrays. Metal routes textures by their actual format and
+keeps their handle IDs as array indices. [Reflection parser](../src/engine/starlight/asset/loaders/ShaderReflection.cpp) ·
+[Metal binding](../src/engine/starlight/platform/metal/MetalRenderPass.cpp)
 
 [`ShaderUniform` and `ShaderResourceTable`](../src/engine/starlight/renderer/core/ShaderDataLayout.hh)
 retain reflected sizes/locations, including resource array counts, offsets,

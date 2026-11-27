@@ -13,11 +13,14 @@ void expectStoredDepth(
     MTL::CommandBuffer* commands,
     const ShaderResourceDependencies& dependencies, float expectedCenter
 ) {
-    // Read the center and corner through the production indexed texture table.
+    // The depth handle is outside the smaller color array's index range.
     const char* source = R"(
         #include <metal_stdlib>
         using namespace metal;
-        struct Textures { array<depth2d<float>, 2> depth; };
+        struct Textures {
+            array<texture2d<float>, 1> color;
+            array<depth2d<float>, 2> depth;
+        };
         struct VertexInput { float2 position [[attribute(0)]]; };
         vertex float4 vertexMain(VertexInput input [[stage_in]]) {
             return float4(input.position, 0, 1);
@@ -25,7 +28,8 @@ void expectStoredDepth(
         fragment float4 fragmentMain(constant Textures& textures [[buffer(0)]]) {
             constexpr sampler nearest(coord::normalized, filter::nearest);
             return float4(textures.depth[1].sample(nearest,float2(0.5)),
-                          textures.depth[1].sample(nearest,float2(0.0625)),0,1);
+                          textures.depth[1].sample(nearest,float2(0.0625)),
+                          textures.color[0].read(uint2(0,0)).r, 1);
         }
     )";
     NS::Error* error = nullptr;
@@ -42,7 +46,13 @@ void expectStoredDepth(
              {ShaderStage::fragment, "fragmentMain"}},
         .vertexInputs = ShaderVertexInputs{{0, ValueType::f32_2x1}},
         .resourceTables = {
-            {"textures", 0, 16, {{ShaderResourceKind::texture, 2, 0, 8, 0}}}
+            {"textures",
+             0,
+             24,
+             {
+                 {ShaderResourceKind::colorTexture, 1, 0, 8, 0},
+                 {ShaderResourceKind::depthTexture, 2, 8, 8, 0},
+             }}
         },
     };
     const auto readPipeline =
@@ -87,6 +97,7 @@ void expectStoredDepth(
     const auto* samples = static_cast<const u8*>(readback->contents());
     EXPECT_NEAR(samples[2], expectedCenter * 255.0f, 1.0f);
     EXPECT_NEAR(samples[1], 0.75f * 255.0f, 1.0f);
+    EXPECT_EQ(samples[0], 255);
 }
 
 class StoredDepth : public ::testing::TestWithParam<bool> {};
@@ -190,9 +201,10 @@ TEST_P(StoredDepth, SamplesDepthInALaterPass) {
     MetalContext context;
     MetalResourcePool resources{{}, context};
     const auto image = resources.createTexture(
-        {.width = 1, .height = 1, .pixels = {0, 0, 0, 0}}
+        {.width = 1, .height = 1, .pixels = {255, 0, 0, 255}}
     );
     ASSERT_TRUE(image);
+    ASSERT_EQ(image->id, 0u);
     EXPECT_FALSE(resources.createDepthTexture({.width = 0, .height = 8}));
     EXPECT_FALSE(resources.createDepthTexture(
         {.width = 8, .height = maxTextureDimension2D + 1}
@@ -200,7 +212,7 @@ TEST_P(StoredDepth, SamplesDepthInALaterPass) {
     const auto depth = resources.createDepthTexture({.width = 8, .height = 8});
     ASSERT_TRUE(depth);
     ASSERT_EQ(depth->id, 1u);
-    const ShaderResourceDependencies dependencies{.textures = {*depth}};
+    const ShaderResourceDependencies dependencies{.textures = {*image, *depth}};
 
     const bool drawTriangle = GetParam();
     GraphicsPipelineHandle depthPipeline, colorPipeline;
