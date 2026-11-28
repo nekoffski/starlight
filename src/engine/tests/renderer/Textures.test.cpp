@@ -181,6 +181,14 @@ class CapturedFrame : public sl::RenderPassRecorder,
     bool pipelineBound{false};
     size_t indexedDraws{0};
 
+    sl::Result<sl::TextureHandle> acquireSampledDepthTexture(
+        const sl::DepthTextureDescription&
+    ) override {
+        return sl::Error::unexpected(
+            sl::ErrorCode::notImplemented, "No depth allocator"
+        );
+    }
+
     sl::Result<void> renderPass(
         const sl::RenderPassDescription& description,
         const sl::RenderPassCallback& record

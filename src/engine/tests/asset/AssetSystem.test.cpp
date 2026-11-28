@@ -81,6 +81,14 @@ class TestRecorder : public RenderPassRecorder {
     Opt<TextureFormat> resolvedColorFormat{TextureFormat::bgra8unorm};
     std::vector<Opt<DepthAttachment>> depthAttachments;
 
+    Result<TextureHandle> acquireSampledDepthTexture(
+        const DepthTextureDescription&
+    ) override {
+        return Error::unexpected(
+            ErrorCode::notImplemented, "No depth allocator"
+        );
+    }
+
     Result<void> renderPass(
         const RenderPassDescription& description,
         const RenderPassCallback& record

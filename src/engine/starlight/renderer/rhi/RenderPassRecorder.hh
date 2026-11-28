@@ -14,6 +14,12 @@ class RenderPassRecorder : public kc::NonCopyable, public kc::NonMovable {
    public:
     virtual ~RenderPassRecorder() = default;
 
+    // The returned handle is for this frame's recording. The backend retains
+    // the allocation through GPU completion.
+    virtual Result<TextureHandle> acquireSampledDepthTexture(
+        const DepthTextureDescription& description
+    ) = 0;
+
     // Record synchronously. The encoder and pass inputs are call-scoped.
     virtual Result<void> renderPass(
         const RenderPassDescription& description,

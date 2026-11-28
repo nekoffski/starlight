@@ -5,9 +5,18 @@
 namespace sl {
 
 MetalRenderPassRecorder::MetalRenderPassRecorder(
-    MetalResourcePool& resourcePool, MTL::CommandBuffer* commandBuffer
+    MetalResourcePool& resourcePool, MTL::CommandBuffer* commandBuffer,
+    MetalFrameDepthTextures& depthTextures
 )
-    : m_resourcePool(resourcePool), m_commandBuffer(commandBuffer) {}
+    : m_resourcePool(resourcePool),
+      m_commandBuffer(commandBuffer),
+      m_depthTextures(depthTextures) {}
+
+Result<TextureHandle> MetalRenderPassRecorder::acquireSampledDepthTexture(
+    const DepthTextureDescription& description
+) {
+    return m_depthTextures.acquire(description);
+}
 
 Result<CA::MetalDrawable*> MetalRenderPassRecorder::acquireSurface(
     SurfaceHandle handle

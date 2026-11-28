@@ -75,6 +75,7 @@ if (APPLE)
         PRIVATE
             "starlight/platform/metal/Metal.cpp"
             "starlight/platform/metal/MetalDevice.cpp"
+            "starlight/platform/metal/MetalFrameDepthTextures.cpp"
             "starlight/platform/metal/MetalResourcePool.cpp"
             "starlight/platform/metal/MetalRenderFrameLatch.cpp"
             "starlight/platform/metal/MetalRenderPassRecorder.cpp"

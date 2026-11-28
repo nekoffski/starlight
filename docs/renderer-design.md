@@ -238,6 +238,22 @@ dependencies and uses an indexed depth texture array. Color and depth arrays
 can share one parameter block. The encoder rejects a
 draw that declares its active depth target as a sampling dependency.
 
+During frame recording, the caller can use
+[`RenderPassRecorder::acquireSampledDepthTexture()`](../src/engine/starlight/renderer/rhi/RenderPassRecorder.hh)
+for a sampled depth target owned by the GPU frame slot. Each acquisition in
+that frame returns a distinct handle. After GPU completion, Metal can reuse
+an allocation from the same slot if its format and dimensions match. The graph
+must write and store the depth before a later pass samples it in that frame.
+[Metal frame depth allocations](../src/engine/starlight/platform/metal/MetalFrameDepthTextures.cpp)
+
+Cached depth allocations use entries in the same texture table as caller-owned
+textures. A resized allocation can replace an unused entry from the completed
+slot. Successful recording retains the allocations used by the frame and
+reclaims the rest. Failed recording releases that slot's cached allocations
+and permits a new attempt. Device destruction waits for all slots before
+releasing their caches.
+[Metal device submission](../src/engine/starlight/platform/metal/MetalDevice.cpp)
+
 [`DepthState`](../src/engine/starlight/renderer/core/Depth.hh) describes comparison
 and writes. The frontend chooses that policy when it builds the pass.
 `always` with writes disabled

@@ -217,6 +217,13 @@ class PipelineDevice : public RenderDevice,
         }
         return r;
     }
+    Result<TextureHandle> acquireSampledDepthTexture(
+        const DepthTextureDescription&
+    ) override {
+        return Error::unexpected(
+            ErrorCode::notImplemented, "No depth allocator"
+        );
+    }
     Result<void> renderPass(
         const RenderPassDescription&, const RenderPassCallback& record
     ) override {

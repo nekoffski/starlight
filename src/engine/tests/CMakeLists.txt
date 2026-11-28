@@ -57,6 +57,7 @@ if (APPLE)
     add_starlight_test(starlight-metal-geometry-tests
         "renderer/MetalGeometry.test.cpp"
         "renderer/MetalDepth.test.cpp"
+        "renderer/MetalFrameDepth.test.cpp"
         "renderer/MetalStoredDepth.test.cpp"
     )
 

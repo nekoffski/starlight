@@ -9,6 +9,8 @@ struct DepthTextureDescription {
     u32 width{0};
     u32 height{0};
     DepthFormat format{DepthFormat::depth32float};
+
+    bool operator==(const DepthTextureDescription&) const = default;
 };
 
 enum class DepthCompare {

@@ -118,6 +118,12 @@ head of the queue. FIFO command processing alone does
 not guarantee that a frame is recorded before a later destroy command.
 [Frame recorder contract](../src/engine/starlight/renderer/rhi/RenderDevice.hh)
 
+Depth handles acquired from the pass recorder belong to that frame's recording
+callback. The caller can use them for attachments and sampled dependencies within
+the callback. The Metal device owns their lifetime through GPU completion and
+reuses matching allocations when it next acquires the same frame slot.
+[Frame depth texture ownership](../src/engine/starlight/platform/metal/MetalDevice.cpp)
+
 Shader/texture/sampler/primitive destruction therefore calls `flush()`, then `waitIdle()`, then
 releases the resource. Earlier accepted requests are recorded while their
 resources and slots are still valid. Slot reuse happens only after those GPU

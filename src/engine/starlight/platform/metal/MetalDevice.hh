@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "Metal.hh"
+#include "MetalFrameDepthTextures.hh"
 #include "MetalRenderFrameLatch.hh"
 #include "MetalRenderPassRecorder.hh"
 #include "MetalResourcePool.hh"
@@ -15,6 +16,16 @@ namespace sl {
 
 class MetalDevice : public RenderDevice {
     using Guard = FactoryGuard<MetalDevice>;
+
+    struct FrameSlot {
+        explicit FrameSlot(MetalResourcePool& resources)
+            : depthTextures(resources) {}
+
+        std::shared_ptr<MetalRenderFrameLatch> latch{
+            std::make_shared<MetalRenderFrameLatch>()
+        };
+        MetalFrameDepthTextures depthTextures;
+    };
 
    public:
     explicit MetalDevice(const Config& config, Guard guard);
@@ -107,7 +118,7 @@ class MetalDevice : public RenderDevice {
     MetalContext m_ctx;
     MetalResourcePool m_resourcePool;
 
-    std::vector<std::unique_ptr<MetalRenderFrameLatch>> m_frames;
+    std::vector<std::unique_ptr<FrameSlot>> m_frames;
     u64 m_nextFrameSlot{0u};
 };
 

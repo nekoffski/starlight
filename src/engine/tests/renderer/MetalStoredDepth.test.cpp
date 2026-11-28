@@ -20,6 +20,12 @@ class ReadbackPassRecorder : public RenderPassRecorder {
           m_commands(commands),
           m_outputPass(outputPass) {}
 
+    Result<TextureHandle> acquireSampledDepthTexture(
+        const DepthTextureDescription& description
+    ) override {
+        return m_recorder.acquireSampledDepthTexture(description);
+    }
+
     Result<void> renderPass(
         const RenderPassDescription& pass, const RenderPassCallback& record
     ) override {
@@ -304,7 +310,8 @@ TEST_P(StoredDepth, SamplesDepthInALaterPass) {
     }
 
     auto* commands = context.commandQueue().commandBuffer();
-    MetalRenderPassRecorder recorder{resources, commands};
+    MetalFrameDepthTextures depthTextures{resources};
+    MetalRenderPassRecorder recorder{resources, commands, depthTextures};
     RenderPassDescription pass{
         .depthAttachment = DepthAttachment{
             .texture = *depth, .clearDepth = 0.75f, .storeOp = StoreOp::store
@@ -353,7 +360,7 @@ TEST_P(StoredDepth, SamplesDepthInALaterPass) {
     ASSERT_TRUE(replacement);
     EXPECT_EQ(replacement->id, depth->id);
     auto* nextCommands = context.commandQueue().commandBuffer();
-    MetalRenderPassRecorder next{resources, nextCommands};
+    MetalRenderPassRecorder next{resources, nextCommands, depthTextures};
     EXPECT_FALSE(next.renderPass(pass, record));
 }
 
