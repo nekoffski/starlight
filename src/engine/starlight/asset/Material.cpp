@@ -52,7 +52,8 @@ Material::Material(
     : m_shader(std::move(description.shader)),
       m_textureBindings(std::move(description.textureBindings)),
       m_shaderVersion(m_shader.version()),
-      m_parameters(std::move(parameters)) {}
+      m_parameters(std::move(parameters)),
+      m_castsShadows(description.castsShadows) {}
 
 Result<MaterialRef> Material::create(MaterialDescription description) {
     const auto resolve = [&](ShaderHandle) {

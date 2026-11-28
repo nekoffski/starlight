@@ -713,7 +713,7 @@ TEST_F(Assets, MeshDrawsRetainSharedGeometryAndMaterials) {
         ASSERT_TRUE(shader);
         ASSERT_TRUE(geometry);
         publish();
-        auto left = MaterialBuilder{*shader}.build();
+        auto left = MaterialBuilder{*shader}.withShadowCasting().build();
         auto right = MaterialBuilder{*shader}.build();
         ASSERT_TRUE(left);
         ASSERT_TRUE(right);
@@ -747,11 +747,14 @@ TEST_F(Assets, MeshDrawsRetainSharedGeometryAndMaterials) {
         ASSERT_TRUE(request);
         ASSERT_EQ(request->scene.items.size(), 5);
         EXPECT_TRUE(request->scene.items[2].primitives.empty());
+        EXPECT_TRUE(request->scene.items[2].castsShadows);
         for (const auto i : {0, 1, 3, 4}) {
-            const auto& draws = request->scene.items[i].primitives;
+            const auto& item = request->scene.items[i];
+            const auto& draws = item.primitives;
             ASSERT_EQ(draws.size(), 1);
             EXPECT_EQ(draws.front().primitive, *primitive);
             const bool firstPart = i == 0 || i == 3;
+            EXPECT_EQ(item.castsShadows, firstPart);
             EXPECT_EQ(
                 draws.front().indexRange,
                 (IndexRange{firstPart ? u32{0} : u32{3}, 3})
@@ -869,7 +872,7 @@ TEST_F(Assets, ModelDrawsComposeHierarchyRetainAssetsAndKeepInstanceSnapshots) {
         ASSERT_TRUE(shader);
         ASSERT_TRUE(geometry);
         publish();
-        auto material = MaterialBuilder{*shader}.build();
+        auto material = MaterialBuilder{*shader}.withShadowCasting().build();
         ASSERT_TRUE(material);
         auto mesh =
             Mesh::create({{.geometry = *geometry, .material = *material}});
@@ -930,6 +933,7 @@ TEST_F(Assets, ModelDrawsComposeHierarchyRetainAssetsAndKeepInstanceSnapshots) {
         };
         for (size_t i = 0; i < expected.size(); ++i) {
             const auto& item = request->scene.items[i];
+            EXPECT_TRUE(item.castsShadows);
             ASSERT_EQ(item.parameters.size(), 1);
             EXPECT_EQ(
                 item.parameters.front().bytes,

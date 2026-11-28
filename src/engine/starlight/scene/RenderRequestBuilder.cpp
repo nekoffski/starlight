@@ -99,6 +99,7 @@ Result<RenderItem> prepareDraw(const PrimitiveBatchDraw& draw) {
             material.parameters().blocks, draw.parameters.blocks
         ),
         .sampledResources = std::move(resources),
+        .castsShadows = material.castsShadows(),
     };
 }
 

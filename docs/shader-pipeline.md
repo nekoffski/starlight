@@ -156,8 +156,14 @@ Explicit parameter blocks remain available for custom shader data.
 replace its pending color. The stock textured shader requires both the texture
 binding and the color block. Use `Vec4f{1.0f}` for the texture's original color.
 
-Materials expose read-only access to their shader reference and parameters;
-they do not accept or compose draw inputs.
+`withShadowCasting()` opts a material into casting shadows. The setting
+defaults to off. The request builder copies the setting from the material into
+each render item alongside the shader handle and parameter blocks. This
+captures casting intent for the draw. The current forward path records opaque
+draws without a shadow pass.
+
+Materials expose read-only access to their shader reference, parameters, and
+casting setting. The request builder composes them with draw inputs.
 
 [`RenderRequestBuilder`](../src/engine/starlight/scene/RenderRequestBuilder.hh)
 starts empty and collects views, a clear color, and `PrimitiveBatchDraw`

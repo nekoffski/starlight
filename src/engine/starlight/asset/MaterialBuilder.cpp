@@ -28,6 +28,11 @@ MaterialBuilder& MaterialBuilder::withBaseColor(Vec4f color) {
     return *this;
 }
 
+MaterialBuilder& MaterialBuilder::withShadowCasting(bool enabled) {
+    m_description.castsShadows = enabled;
+    return *this;
+}
+
 Result<MaterialRef> MaterialBuilder::build() const {
     return Material::create(m_description);
 }

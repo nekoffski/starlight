@@ -15,6 +15,7 @@ struct RenderItem {
     ShaderHandle shader;
     std::vector<ShaderParameterBlock> parameters;
     ShaderResourceDependencies sampledResources;
+    bool castsShadows{false};
 };
 
 struct RenderScene {

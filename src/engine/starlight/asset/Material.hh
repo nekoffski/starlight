@@ -23,6 +23,7 @@ struct MaterialDescription {
     ShaderRef shader;
     std::vector<ShaderParameterBlock> parameters;
     std::vector<MaterialTextureBinding> textureBindings;
+    bool castsShadows{false};
 };
 
 class Material;
@@ -40,6 +41,7 @@ class Material {
 
     const ShaderRef& shader() const { return m_shader; }
     const ShaderParameters& parameters() const { return m_parameters; }
+    bool castsShadows() const { return m_castsShadows; }
 
     // Published replacements invalidate captured handles and packed indices.
     Result<void> validateResources() const;
@@ -49,6 +51,7 @@ class Material {
     std::vector<MaterialTextureBinding> m_textureBindings;
     u64 m_shaderVersion;
     ShaderParameters m_parameters;
+    bool m_castsShadows;
 };
 
 }  // namespace sl

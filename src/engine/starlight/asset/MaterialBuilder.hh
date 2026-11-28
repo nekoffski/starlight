@@ -32,6 +32,7 @@ class MaterialBuilder {
     );
 
     MaterialBuilder& withBaseColor(Vec4f color);
+    MaterialBuilder& withShadowCasting(bool enabled = true);
 
     Result<MaterialRef> build() const;
 
