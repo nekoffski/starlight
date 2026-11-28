@@ -160,8 +160,9 @@ Materials expose read-only access to their shader reference and parameters;
 they do not accept or compose draw inputs.
 
 [`RenderRequestBuilder`](../src/engine/starlight/scene/RenderRequestBuilder.hh)
-collects views, a clear color, and `PrimitiveBatchDraw` descriptions through fluent
-`addView()`, `setClearColor()`, and `addDraw()` calls. The builder owns the
+starts empty and collects views, a clear color, and `PrimitiveBatchDraw`
+descriptions through `addView()`, `setClearColor()`, and `addDraw()`.
+The builder owns the
 primitive handles, draw/view parameter bytes, and dependency declarations it collects;
 changing or destroying the original draw description does not change them.
 Primitive batch draw descriptions retain a `MaterialRef`; the original caller can release
@@ -185,8 +186,8 @@ read current material values without changing previously built requests.
 [`RenderRequestBuilder::build()`](../src/engine/starlight/scene/RenderRequestBuilder.cpp)
 merges material and draw dependencies into the item's `sampledResources`.
 It also adds those handles to the frame list, deduplicating complete handles
-including their generations. An optional existing request can seed the builder;
-its raw items are preserved and use the same acceptance validation.
+including their generations. Callers with raw draw items can construct a
+`RenderRequest` directly for renderer validation.
 [`ShaderResourceDependencies::mergeWith()`](../src/engine/starlight/renderer/core/Texture.cpp)
 merges into the destination in place, removes duplicates using temporary hash
 sets, and preserves first-seen order. Source lists remain unchanged.

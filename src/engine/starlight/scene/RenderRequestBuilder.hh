@@ -31,9 +31,6 @@ struct ModelDraw {
 
 class RenderRequestBuilder {
    public:
-    explicit RenderRequestBuilder(RenderRequest request = {})
-        : m_request(std::move(request)) {}
-
     RenderRequestBuilder& addView(RenderView view) {
         m_request.views.push_back(std::move(view));
         return *this;

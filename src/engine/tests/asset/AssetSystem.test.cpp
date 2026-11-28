@@ -33,6 +33,7 @@ static_assert(
 static_assert(not std::is_constructible_v<TextureAsset, RendererProxy>);
 static_assert(not std::is_default_constructible_v<SamplerAsset>);
 static_assert(not std::is_constructible_v<GeometryAsset, RendererProxy>);
+static_assert(not std::is_constructible_v<RenderRequestBuilder, RenderRequest>);
 
 template <typename Asset>
 concept PublicSamplerFactory =
@@ -968,6 +969,10 @@ TEST_F(Assets, SceneCollectionOwnsSnapshotsThroughEditsAndEntityRemoval) {
         ASSERT_TRUE(second);
         RenderRequestBuilder builder;
         builder.addView({.target = SurfaceHandle{0}}).addScene(scene);
+        const auto captured = builder.build();
+        ASSERT_TRUE(captured);
+        ASSERT_EQ(captured->scene.items.size(), 2);
+
         ASSERT_TRUE(scene.setTransform(*first, Mat4f{1.0f}));
         const auto updated = RenderRequestBuilder{}.addScene(scene).build();
         ASSERT_TRUE(updated);
@@ -990,6 +995,12 @@ TEST_F(Assets, SceneCollectionOwnsSnapshotsThroughEditsAndEntityRemoval) {
         const auto request = builder.build();
         ASSERT_TRUE(request);
         ASSERT_EQ(request->scene.items.size(), 2);
+        for (size_t i = 0; i < request->scene.items.size(); ++i) {
+            EXPECT_EQ(
+                request->scene.items[i].parameters.front().bytes,
+                captured->scene.items[i].parameters.front().bytes
+            );
+        }
         EXPECT_EQ(
             request->scene.items[0].parameters.front().bytes,
             ShaderParameterBlock::fromValue("transform", firstTransform).bytes
