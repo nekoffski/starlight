@@ -16,7 +16,7 @@ flowchart LR
     Proxy --> Queue[RenderExecutor command queue]
     Queue --> Renderer[Renderer on render thread]
     Renderer --> Graph[RenderGraph]
-    Graph --> RHI[RenderDevice and RenderFrameRecorder]
+    Graph --> RHI[RenderDevice and RenderPassRecorder]
     RHI --> Metal[Metal device, encoders, and surfaces]
 ```
 
@@ -35,7 +35,7 @@ The request also declares the textures and samplers that its
 shaders may access, including indirect accesses. Each view names an attached
 surface through a `SurfaceHandle` and owns its own shader parameter blocks.
 The sandbox puts copied view/projection matrices there. See [Cameras](camera.md).
-The renderer copies accepted requests into its pending queue.
+The renderer queues an owned frame plan after preparation and validation.
 `RendererProxy::submit()` waits for acceptance.
 
 The optional CPU
@@ -118,7 +118,15 @@ limits, and the sandbox's vertex texture coordinates.
 
 ## Recording a request
 
-For each view, `Renderer::recordFrame()` adds one color pass named `Main Pass`.
+The renderer owns a [`RenderPath`](../src/engine/starlight/renderer/frontend/RenderPath.hh)
+chosen at construction. The default is
+[`ForwardRenderPath`](../src/engine/starlight/renderer/frontend/ForwardRenderPath.cpp).
+A path prepares a `PreparedFrame` with owned attachments, pass parameters,
+draw items and sampled dependencies. Each pass selects a range from the frame's
+draw items. The renderer validates the plan before queueing it.
+
+For each view, `ForwardRenderPath`
+adds one opaque pass and supplies its depth-test and write policy.
 Its attachment uses the request's clear color, `LoadOp::clear`, and
 `StoreOp::store`. Every pass draws all scene items; a view does not filter the
 scene. For each item, recording selects view blocks the same way as acceptance.
@@ -130,51 +138,52 @@ Selections without a range draw the whole primitive. Acceptance validates range
 bounds and complete triangle alignment. Metal draws triangles with 32-bit
 indices and converts first-index offsets to bytes inside the backend.
 
-The recording helpers follow that sequence: `recordFrame()` builds the graph,
-`recordView()` visits scene items, `recordItem()` selects pipelines and binds
-parameters, and `recordPrimitive()` binds buffers and draws a range. A failed
-binding or draw stops recording the pass.
+[`DrawListEncoder`](../src/engine/starlight/renderer/frontend/DrawListEncoder.cpp)
+turns the prepared passes into a graph and records each selected draw range.
+It owns the pipeline cache, selects pipelines, binds parameters and buffers,
+and issues draws. A failed binding or draw stops recording the pass.
 The [Metal encoder](../src/engine/starlight/platform/metal/MetalRenderPass.cpp)
 gets the binding layout from the active pipeline's shader record. Switching
 shaders or failing a parameter bind requires a successful bind before drawing.
-Graph callbacks own copied view parameters and borrow the accepted request while
-the graph is recorded within `recordFrame()`. Errors propagate back through the
-helpers; `RenderGraph` continues past unavailable surfaces and stops on other
-recording errors. [Renderer tests](../src/engine/tests/renderer/Textures.test.cpp)
+Graph callbacks borrow the draw list encoder, view parameters, and scene items
+for synchronous recording. `RenderGraph` continues past unavailable surfaces
+and stops on other recording errors.
+[Renderer tests](../src/engine/tests/renderer/Textures.test.cpp)
 cover view snapshots, unavailable surfaces, and failed-frame recovery.
 
 ```mermaid
 flowchart TD
-    Request[RenderRequest] --> Views[For each view]
+    Request[Owned request snapshot] --> Views[Forward path visits each view]
     Views --> Pass[Add one clear-and-draw color pass]
     Pass --> Items[For each scene item]
     Items --> Primitives[For each primitive]
-    Primitives --> Pipeline[Find or create pipeline for shader, BGRA8, and vertex layout]
+    Primitives --> Pipeline[Find or create pipeline for shader, formats, layout and depth state]
     Pipeline --> Draw[Bind pipeline and buffers; draw indexed]
 ```
 
 `RenderGraph` is currently a frame-local list of passes. It copies each pass's
-label and attachment descriptions, then calls `RenderFrameRecorder::renderPass()` in
-insertion order. It does not inspect resource reads or writes, reorder passes,
+label and attachment descriptions, then calls `RenderPassRecorder::renderPass()`
+in insertion order. It does not inspect resource reads or writes, reorder passes,
 or insert synchronization. Its role today is to group and record the passes
 created for a request.
 
 The RHI boundary uses handles and small descriptions rather than exposing
 Metal objects to `Renderer`. `RenderDevice` owns resource creation, frame
-submission, and GPU idle waiting. `RenderFrameRecorder` starts a render pass;
-its `RenderPassEncoder` binds a pipeline and buffers and records draws. Only
-graphics render passes are implemented.
+submission, and GPU idle waiting. `RenderPassRecorder` opens a pass, runs its
+callback with a `RenderPassEncoder`, and closes the pass. The encoder binds
+pipelines and buffers and records draws. Only graphics render passes are
+implemented.
 
 ## Submitting and presenting
 
-`Renderer::submit()` queues at most `maxFramesInFlight` pending requests
-(default: 3). `tick()` tries the oldest request. The Metal device has the same
+`Renderer::submit()` queues at most `maxFramesInFlight` prepared frames
+(default: 3). `tick()` tries the oldest. The Metal device has the same
 number of frame slots, each guarded by a latch released when its command buffer
 completes. If the next slot is busy, the device returns
-`tooManyFramesInFlight`; the renderer keeps the request and retries it on a
-later tick. On successful submission, it removes the request; Metal advances its
-own frame slot. Other recording or submission errors are logged and the request
-is dropped.
+`tooManyFramesInFlight` before recording. The renderer keeps the queued work
+and retries it on a later tick. On successful submission the renderer removes
+the recording and Metal advances its frame slot. Other recording or submission
+errors are logged and the queued work is dropped.
 
 For a surface pass, the Metal recorder gets a drawable from the surface layer
 when it needs the attachment. It reuses that drawable if another pass in the
@@ -228,7 +237,7 @@ resolved formats from `RenderPassEncoder::attachmentFormats()` before looking up
 or creating a pipeline. Attachment handles, dimensions, and clear/load/store
 settings belong to the pass. [Draw recording](../src/engine/starlight/renderer/frontend/Renderer.cpp)
 
-The [Metal recorder](../src/engine/starlight/platform/metal/MetalRenderFrameRecorder.cpp)
+The [Metal recorder](../src/engine/starlight/platform/metal/MetalRenderPassRecorder.cpp)
 validates the depth texture handle and requires matching dimensions when a pass also attaches color.
 The [resource pool](../src/engine/starlight/platform/metal/MetalResourcePool.cpp)
 caches one private, tracked `Depth32Float` texture per surface and replaces it on
@@ -288,4 +297,4 @@ immediate. See [Renderer messaging](renderer-messaging.md).
   [RenderGraph](../src/engine/starlight/renderer/frontend/RenderGraph.cpp)
 - [MetalGraphicsPipeline](../src/engine/starlight/platform/metal/MetalGraphicsPipeline.cpp),
   [MetalDevice](../src/engine/starlight/platform/metal/MetalDevice.cpp), and
-  [MetalRenderFrameRecorder](../src/engine/starlight/platform/metal/MetalRenderFrameRecorder.cpp)
+  [MetalRenderPassRecorder](../src/engine/starlight/platform/metal/MetalRenderPassRecorder.cpp)

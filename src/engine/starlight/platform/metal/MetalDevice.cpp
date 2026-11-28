@@ -52,7 +52,7 @@ Result<void> MetalDevice::trySubmitFrame(RecordFrame record) {
         );
     }
 
-    MetalRenderFrameRecorder recorder{m_resourcePool, commandBuffer};
+    MetalRenderPassRecorder recorder{m_resourcePool, commandBuffer};
 
     if (auto res = record(recorder); not res) {
         return Error::unexpected(res.error());

@@ -75,7 +75,7 @@ class TestEncoder : public RenderPassEncoder {
     }
 };
 
-class TestRecorder : public RenderFrameRecorder {
+class TestRecorder : public RenderPassRecorder {
    public:
     TestEncoder encoder;
     Opt<TextureFormat> resolvedColorFormat{TextureFormat::bgra8unorm};
@@ -1104,6 +1104,7 @@ TEST(RenderExecutor, StopDrainsCommandsAndPreservesFrameRetirementOrder) {
     auto geometry = proxy.createPrimitiveAsync(triangleGeometry());
     RendererSubmit frame{
         .request = {
+            .views = {{.target = SurfaceHandle{0}}},
             .resources = {.textures = {*texture}, .samplers = {*sampler}}
         }
     };
@@ -1156,6 +1157,7 @@ TEST(RenderExecutor, StopDrainsCommandsAndPreservesFrameRetirementOrder) {
     EXPECT_TRUE(device.textures.empty());
     EXPECT_TRUE(device.samplers.empty());
     EXPECT_EQ(device.buffers.size(), 2);
+    EXPECT_EQ(device.recorder.depthAttachments.size(), 1);
     const std::vector<Str> expectedEvents{
         "busy", "submit", "idle", "destroy texture", "idle", "destroy sampler"
     };

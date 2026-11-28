@@ -5,7 +5,7 @@
 
 #include "DeviceBuffer.hh"
 #include "GraphicsPipeline.hh"
-#include "RenderFrameRecorder.hh"
+#include "RenderPassRecorder.hh"
 #include "RenderSurfaceProvider.hh"
 #include "starlight/core/Core.hh"
 #include "starlight/renderer/core/RenderResource.hh"
@@ -15,8 +15,7 @@ namespace sl {
 
 class RenderDevice : public kc::NonCopyable, public kc::NonMovable {
    public:
-    using RecordFrame =
-        kc::MoveOnlyFunction<Result<void>(RenderFrameRecorder&)>;
+    using RecordFrame = kc::MoveOnlyFunction<Result<void>(RenderPassRecorder&)>;
 
     virtual ~RenderDevice() = default;
 
@@ -44,6 +43,8 @@ class RenderDevice : public kc::NonCopyable, public kc::NonMovable {
     ) = 0;
     virtual void destroyBuffer(DeviceBufferHandle handle) = 0;
 
+    // Invoke callback synchronously at most once. A busy slot returns
+    // tooManyFramesInFlight before invoking it. Discard failed recordings.
     virtual Result<void> trySubmitFrame(RecordFrame callback) = 0;
 
     virtual Result<TextureHandle> createTexture(

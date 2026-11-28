@@ -5,7 +5,7 @@
 
 #include "Metal.hh"
 #include "MetalRenderFrameLatch.hh"
-#include "MetalRenderFrameRecorder.hh"
+#include "MetalRenderPassRecorder.hh"
 #include "MetalResourcePool.hh"
 #include "starlight/core/Config.hh"
 #include "starlight/core/Core.hh"

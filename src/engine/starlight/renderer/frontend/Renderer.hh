@@ -1,17 +1,17 @@
 #pragma once
 
 #include <kcore/Concepts.hh>
-#include <kcore/containers/FlatMap.hh>
+#include <memory>
 #include <queue>
 #include <span>
 
-#include "RenderRequest.hh"
+#include "DrawListEncoder.hh"
+#include "RenderPath.hh"
 #include "RendererResourcePool.hh"
 #include "starlight/core/Config.hh"
 #include "starlight/core/Core.hh"
 #include "starlight/renderer/core/Primitive.hh"
 #include "starlight/renderer/core/Shader.hh"
-#include "starlight/renderer/rhi/GraphicsPipeline.hh"
 #include "starlight/renderer/rhi/RenderDevice.hh"
 #include "starlight/renderer/rhi/RenderSurfaceProvider.hh"
 
@@ -20,6 +20,10 @@ namespace sl {
 class Renderer : public kc::NonCopyable, public kc::NonMovable {
    public:
     explicit Renderer(const Config& config, RenderDevice& device);
+    explicit Renderer(
+        const Config& config, RenderDevice& device,
+        std::unique_ptr<const RenderPath> renderPath
+    );
 
     bool tick();
     void flush();
@@ -51,44 +55,27 @@ class Renderer : public kc::NonCopyable, public kc::NonMovable {
     void destroyPrimitive(PrimitiveHandle handle);
 
    private:
-    using GraphicsPipelineCache =
-        kc::FlatMap<GraphicsPipelineDescription, GraphicsPipelineHandle>;
-
-    Result<void> validateRequest(const RenderRequest& request);
+    Result<void> validateFrame(const PreparedFrame& frame);
+    Result<void> validatePass(const PreparedPass& pass, u64 itemCount) const;
+    Result<void> validateItem(const PreparedFrame& frame, u64 itemIndex);
+    Result<void> validateItemParameters(
+        const ShaderDescription& shader, const RenderItem& item,
+        std::span<const PreparedPass> passes, u64 itemIndex
+    ) const;
+    Result<void> validatePrimitive(
+        const ShaderDescription& shader, const PrimitiveDraw& draw
+    );
 
     void tryToSubmitFrame();
 
-    Result<GraphicsPipelineHandle> resolveGraphicsPipeline(
-        const GraphicsPipelineDescription& description
-    );
-
-    Result<void> recordFrame(
-        RenderFrameRecorder& context, const RenderRequest& request
-    );
-
-    Result<void> recordView(
-        RenderPassEncoder& encoder, const RenderRequest& request,
-        std::span<const ShaderParameterBlock> viewParameters, DepthState depth
-    );
-
-    Result<void> recordItem(
-        RenderPassEncoder& encoder, const RenderItem& item,
-        std::span<const ShaderParameterBlock> viewParameters, DepthState depth
-    );
-
-    static Result<void> recordPrimitive(
-        RenderPassEncoder& encoder, const Primitive& primitive,
-        const Opt<IndexRange>& indexRange
-    );
-
     Config m_config;
     RenderDevice& m_device;
-
-    std::queue<RenderRequest> m_pendingRequests;
-
-    GraphicsPipelineCache m_graphicsPipelines;
+    std::unique_ptr<const RenderPath> m_renderPath;
 
     RendererResourcePool m_resourcePool;
+    DrawListEncoder m_drawListEncoder;
+
+    std::queue<PreparedFrame> m_pendingFrames;
 };
 
 }  // namespace sl

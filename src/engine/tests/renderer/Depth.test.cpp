@@ -61,7 +61,7 @@ TEST(
     EXPECT_NE(readOnly, changed);
 }
 
-class DepthRecorder : public RenderFrameRecorder {
+class DepthRecorder : public RenderPassRecorder {
    public:
     std::vector<Opt<DepthAttachment>> attachments;
 

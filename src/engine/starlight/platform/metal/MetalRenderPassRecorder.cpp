@@ -1,15 +1,15 @@
-#include "MetalRenderFrameRecorder.hh"
+#include "MetalRenderPassRecorder.hh"
 
 #include "MetalRenderPass.hh"
 
 namespace sl {
 
-MetalRenderFrameRecorder::MetalRenderFrameRecorder(
+MetalRenderPassRecorder::MetalRenderPassRecorder(
     MetalResourcePool& resourcePool, MTL::CommandBuffer* commandBuffer
 )
     : m_resourcePool(resourcePool), m_commandBuffer(commandBuffer) {}
 
-Result<CA::MetalDrawable*> MetalRenderFrameRecorder::acquireSurface(
+Result<CA::MetalDrawable*> MetalRenderPassRecorder::acquireSurface(
     SurfaceHandle handle
 ) {
     for (const auto& acquired : m_acquiredSurfaces) {
@@ -39,7 +39,7 @@ Result<CA::MetalDrawable*> MetalRenderFrameRecorder::acquireSurface(
     return drawable;
 }
 
-Result<MTL::Texture*> MetalRenderFrameRecorder::resolveTarget(
+Result<MTL::Texture*> MetalRenderPassRecorder::resolveTarget(
     const RenderTarget& target
 ) {
     if (const auto* surface = std::get_if<SurfaceHandle>(&target)) {
@@ -58,7 +58,7 @@ Result<MTL::Texture*> MetalRenderFrameRecorder::resolveTarget(
     );
 }
 
-Result<MTL::Texture*> MetalRenderFrameRecorder::resolveDepthTarget(
+Result<MTL::Texture*> MetalRenderPassRecorder::resolveDepthTarget(
     const RenderPassDescription& pass
 ) {
     const auto& depth = *pass.depthAttachment;
@@ -102,7 +102,7 @@ Result<MTL::Texture*> MetalRenderFrameRecorder::resolveDepthTarget(
     );
 }
 
-Result<void> MetalRenderFrameRecorder::renderPass(
+Result<void> MetalRenderPassRecorder::renderPass(
     const RenderPassDescription& description, const RenderPassCallback& record
 ) {
     if (description.colorAttachments.size() > metalMaxColorAttachments ||
@@ -176,7 +176,7 @@ Result<void> MetalRenderFrameRecorder::renderPass(
     return record(encoder);
 }
 
-void MetalRenderFrameRecorder::schedulePresentations() {
+void MetalRenderPassRecorder::schedulePresentations() {
     for (const auto& surface : m_acquiredSurfaces) {
         m_commandBuffer->presentDrawable(surface.drawable);
     }

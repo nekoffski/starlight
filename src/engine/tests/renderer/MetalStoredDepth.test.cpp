@@ -2,8 +2,8 @@
 
 #include "MetalTestPipeline.hh"
 #include "starlight/asset/loaders/ShaderLoader.hh"
-#include "starlight/platform/metal/MetalRenderFrameRecorder.hh"
 #include "starlight/platform/metal/MetalRenderPass.hh"
+#include "starlight/platform/metal/MetalRenderPassRecorder.hh"
 
 namespace {
 using namespace sl;
@@ -250,7 +250,7 @@ TEST_P(StoredDepth, SamplesDepthInALaterPass) {
     }
 
     auto* commands = context.commandQueue().commandBuffer();
-    MetalRenderFrameRecorder recorder{resources, commands};
+    MetalRenderPassRecorder recorder{resources, commands};
     RenderPassDescription pass{
         .depthAttachment = DepthAttachment{
             .texture = *depth, .clearDepth = 0.75f, .storeOp = StoreOp::store
@@ -299,7 +299,7 @@ TEST_P(StoredDepth, SamplesDepthInALaterPass) {
     ASSERT_TRUE(replacement);
     EXPECT_EQ(replacement->id, depth->id);
     auto* nextCommands = context.commandQueue().commandBuffer();
-    MetalRenderFrameRecorder next{resources, nextCommands};
+    MetalRenderPassRecorder next{resources, nextCommands};
     EXPECT_FALSE(next.renderPass(pass, record));
 }
 

@@ -10,10 +10,11 @@
 
 namespace sl {
 
-class RenderFrameRecorder : public kc::NonCopyable, public kc::NonMovable {
+class RenderPassRecorder : public kc::NonCopyable, public kc::NonMovable {
    public:
-    virtual ~RenderFrameRecorder() = default;
+    virtual ~RenderPassRecorder() = default;
 
+    // Record synchronously. The encoder and pass inputs are call-scoped.
     virtual Result<void> renderPass(
         const RenderPassDescription& description,
         const RenderPassCallback& record

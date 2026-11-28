@@ -4,7 +4,7 @@
 #include <limits>
 
 #include "starlight/platform/metal/MetalGraphicsPipeline.hh"
-#include "starlight/platform/metal/MetalRenderFrameRecorder.hh"
+#include "starlight/platform/metal/MetalRenderPassRecorder.hh"
 #include "starlight/platform/metal/MetalResourcePool.hh"
 
 namespace {
@@ -71,7 +71,7 @@ TEST(MetalDepth, RecordsDepthPassThroughSurfaceRecorder) {
         .clearColor = sl::Vec4f{0.0f},
     };
     auto* commands = context.commandQueue().commandBuffer();
-    sl::MetalRenderFrameRecorder recorder{resources, commands};
+    sl::MetalRenderPassRecorder recorder{resources, commands};
     const sl::RenderPassDescription pass{
         .colorAttachments = std::span(&color, 1),
         .depthAttachment = sl::DepthAttachment{}

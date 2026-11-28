@@ -3,11 +3,11 @@
 #include "Metal.hh"
 #include "MetalRenderFrameLatch.hh"
 #include "MetalResourcePool.hh"
-#include "starlight/renderer/rhi/RenderFrameRecorder.hh"
+#include "starlight/renderer/rhi/RenderPassRecorder.hh"
 
 namespace sl {
 
-class MetalRenderFrameRecorder : public RenderFrameRecorder {
+class MetalRenderPassRecorder : public RenderPassRecorder {
    private:
     struct AcquiredSurface {
         SurfaceHandle handle;
@@ -15,7 +15,7 @@ class MetalRenderFrameRecorder : public RenderFrameRecorder {
     };
 
    public:
-    explicit MetalRenderFrameRecorder(
+    explicit MetalRenderPassRecorder(
         MetalResourcePool& resourcePool, MTL::CommandBuffer* commandBuffer
     );
 

@@ -12,8 +12,9 @@
 #include "starlight/geometry/ProceduralGeometry.hh"
 #include "starlight/math/Math.hh"
 #include "starlight/renderer/executor/RendererCommandDispatcher.hh"
+#include "starlight/renderer/frontend/ForwardRenderPath.hh"
 #include "starlight/renderer/frontend/Renderer.hh"
-#include "starlight/renderer/rhi/RenderFrameRecorder.hh"
+#include "starlight/renderer/rhi/RenderPassRecorder.hh"
 
 namespace {
 
@@ -168,7 +169,7 @@ class BusyDevice : public sl::RenderDevice {
     }
 };
 
-class CapturedFrame : public sl::RenderFrameRecorder,
+class CapturedFrame : public sl::RenderPassRecorder,
                       public sl::RenderPassEncoder {
    public:
     std::vector<std::vector<sl::ShaderParameterBlock>> bindings;
@@ -235,11 +236,23 @@ class RecordingDevice : public BusyDevice {
 
     CapturedFrame frame;
     sl::Error recordingError;
+    size_t busyAttempts{0};
 
     sl::Result<void> trySubmitFrame(RecordFrame record) override {
+        EXPECT_TRUE(alive);
+        if (busyAttempts > 0) {
+            --busyAttempts;
+            events.push_back("busy");
+            return sl::Error::unexpected(
+                sl::ErrorCode::tooManyFramesInFlight, "busy"
+            );
+        }
+
         recordingError.reset();
         const auto r = record(frame);
-        if (not r) {
+        if (r) {
+            events.push_back("submit");
+        } else {
             recordingError = r.error();
         }
         return r;
@@ -508,6 +521,152 @@ TEST(RenderViews, RejectsInvalidAndUnknownSurfacesBeforeQueueing) {
         EXPECT_FALSE(renderer.tick());
         EXPECT_TRUE(device.frame.targets.empty());
     }
+}
+
+TEST(RenderViews, RetriesOwnedFramesInOrderBeforeRetiringAResource) {
+    class ObservedPath final : public sl::RenderPath {
+       public:
+        explicit ObservedPath(size_t& preparations)
+            : m_preparations(preparations) {}
+
+        sl::Result<sl::PreparedFrame> prepare(
+            sl::RenderRequest request
+        ) const override {
+            ++m_preparations;
+            return m_forward.prepare(std::move(request));
+        }
+
+       private:
+        size_t& m_preparations;
+        sl::ForwardRenderPath m_forward;
+    };
+
+    RecordingDevice device;
+    device.busyAttempts = 2;
+    device.shaderDescription.uniforms = {{0, sizeof(sl::u32), "view"}};
+    size_t preparations{0};
+    sl::Renderer renderer{
+        {}, device, std::make_unique<ObservedPath>(preparations)
+    };
+    const auto primitive =
+        renderer.createPrimitive(sl::ProceduralGeometry::cube());
+    ASSERT_TRUE(primitive);
+
+    const sl::ShaderResourceDependencies resources{
+        .textures = {sl::TextureHandle{0}}
+    };
+    const auto first = sl::ShaderParameterBlock::fromValue("view", sl::u32{1});
+    const auto second = sl::ShaderParameterBlock::fromValue("view", sl::u32{2});
+    sl::RenderRequest request{
+        .scene =
+            {.items =
+                 {
+                     {.primitives = {{.primitive = *primitive}},
+                      .shader = device.shader,
+                      .sampledResources = resources},
+                 }},
+        .views = {{.target = sl::SurfaceHandle{0}, .parameters = {first}}},
+        .resources = resources,
+    };
+    ASSERT_TRUE(renderer.submit(request));
+    request.views.front() = {
+        .target = sl::SurfaceHandle{1}, .parameters = {second}
+    };
+    ASSERT_TRUE(renderer.submit(request));
+    request = {};
+    EXPECT_EQ(preparations, 2);
+
+    ASSERT_TRUE(renderer.tick());
+    ASSERT_TRUE(renderer.tick());
+    EXPECT_TRUE(device.frame.targets.empty());
+    ASSERT_TRUE(renderer.tick());
+    ASSERT_EQ(device.frame.targets.size(), 1);
+    EXPECT_EQ(
+        device.frame.targets.front(), sl::RenderTarget{sl::SurfaceHandle{0}}
+    );
+    EXPECT_EQ(device.frame.indexedDraws, 1);
+
+    renderer.destroyTexture(resources.textures.front());
+    ASSERT_EQ(device.frame.targets.size(), 2);
+    EXPECT_EQ(
+        device.frame.targets.back(), sl::RenderTarget{sl::SurfaceHandle{1}}
+    );
+    ASSERT_EQ(device.frame.bindings.size(), 2);
+    ASSERT_EQ(device.frame.bindings[0].size(), 1);
+    ASSERT_EQ(device.frame.bindings[1].size(), 1);
+    EXPECT_EQ(device.frame.bindings[0].front().bytes, first.bytes);
+    EXPECT_EQ(device.frame.bindings[1].front().bytes, second.bytes);
+    ASSERT_EQ(device.frame.sampledResources.size(), 2);
+    EXPECT_EQ(device.frame.sampledResources[0].textures, resources.textures);
+    EXPECT_EQ(device.frame.sampledResources[1].textures, resources.textures);
+    EXPECT_EQ(device.frame.indexedDraws, 2);
+    EXPECT_EQ(preparations, 2);
+    EXPECT_EQ(
+        device.events, (std::vector<std::string>{
+                           "busy", "busy", "submit", "submit", "idle", "destroy"
+                       })
+    );
+    EXPECT_FALSE(renderer.tick());
+}
+
+TEST(RenderViews, ReportsPreparationErrorsAndAcceptsFramesWithoutPasses) {
+    class TestPath final : public sl::RenderPath {
+       public:
+        explicit TestPath(bool returnEmpty) : m_returnEmpty(returnEmpty) {}
+
+        sl::Result<sl::PreparedFrame> prepare(
+            sl::RenderRequest
+        ) const override {
+            if (m_returnEmpty) {
+                return sl::PreparedFrame{};
+            }
+            return sl::Error::unexpected(
+                kc::ErrorCode::invalidArgument, "Unsupported by fixture path"
+            );
+        }
+
+       private:
+        bool m_returnEmpty;
+    };
+
+    for (const bool returnEmpty : {false, true}) {
+        RecordingDevice device;
+        sl::Renderer renderer{
+            {}, device, std::make_unique<TestPath>(returnEmpty)
+        };
+        const auto r =
+            renderer.submit({.views = {{.target = sl::SurfaceHandle{0}}}});
+        if (returnEmpty) {
+            ASSERT_TRUE(r);
+            EXPECT_TRUE(renderer.tick());
+            EXPECT_TRUE(device.frame.targets.empty());
+        } else {
+            ASSERT_FALSE(r);
+            EXPECT_EQ(r.error().code(), kc::ErrorCode::invalidArgument);
+            EXPECT_EQ(r.error().message(), "Unsupported by fixture path");
+        }
+        EXPECT_FALSE(renderer.tick());
+    }
+}
+
+TEST(RenderViews, RejectsInvalidPreparedDrawRangesBeforeQueueing) {
+    class InvalidPath final : public sl::RenderPath {
+       public:
+        sl::Result<sl::PreparedFrame> prepare(
+            sl::RenderRequest
+        ) const override {
+            return sl::PreparedFrame{
+                .passes = {{.itemCount = 1}},
+            };
+        }
+    };
+
+    RecordingDevice device;
+    sl::Renderer renderer{{}, device, std::make_unique<InvalidPath>()};
+    const auto r = renderer.submit({});
+    ASSERT_FALSE(r);
+    EXPECT_EQ(r.error().message(), "Invalid pass draw range");
+    EXPECT_FALSE(renderer.tick());
 }
 
 TEST(RenderViews, RetiringATargetDrainsAcceptedFramesAndRejectsLaterRequests) {

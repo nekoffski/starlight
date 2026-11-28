@@ -90,11 +90,14 @@ Materials retain asset references; request handles are non-owning. Preparation d
 not prove GPU resource liveness; render-thread validation remains authoritative.
 
 [`Renderer::submit()`](../src/engine/starlight/renderer/frontend/Renderer.cpp)
-calls `validateRequest()` to check queue capacity, declared texture/sampler
-handle IDs/generations, inclusion of all item dependencies in the frame list,
-and scene shader/primitive handles before copying a
-request into the pending queue. For each item/view pair, it combines the item's
-blocks with the view blocks named in the shader's reflected uniforms.
+checks queue capacity and asks its configured
+[`RenderPath`](../src/engine/starlight/renderer/frontend/RenderPath.hh) to
+prepare the request. Before queueing the result it validates pass draw ranges,
+attachment handles, declared texture/sampler handles, inclusion of item
+dependencies in the frame list, and shader and primitive handles.
+Preparation errors reach the synchronous submission reply. For each item
+selected by a pass, validation combines the item's blocks with the pass
+blocks named in the shader's reflected uniforms.
 Every required name must appear exactly once with the expected byte size.
 Unknown item blocks and duplicate view names are rejected. With no views, item blocks must be
 complete on their own. This applies to raw requests and builder-produced
@@ -104,8 +107,10 @@ It also checks that each primitive supplies
 every required shader vertex input by location/type; extra attributes are allowed.
 Primitive index ranges must be nonempty, aligned to complete triangles, and
 within the uploaded index count. An absent range selects the whole primitive.
-A busy frame slot leaves the oldest request pending, so FIFO command processing alone
-does not guarantee that a frame is recorded before a later destroy command.
+A busy frame slot returns before recording and leaves the same plan at the
+head of the queue. FIFO command processing alone does
+not guarantee that a frame is recorded before a later destroy command.
+[Frame recorder contract](../src/engine/starlight/renderer/rhi/RenderDevice.hh)
 
 Shader/texture/sampler/primitive destruction therefore calls `flush()`, then `waitIdle()`, then
 releases the resource. Earlier accepted requests are recorded while their

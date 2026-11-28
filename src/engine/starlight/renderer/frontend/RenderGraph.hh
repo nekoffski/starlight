@@ -4,8 +4,8 @@
 #include <vector>
 
 #include "starlight/core/Core.hh"
-#include "starlight/renderer/rhi/RenderFrameRecorder.hh"
 #include "starlight/renderer/rhi/RenderPass.hh"
+#include "starlight/renderer/rhi/RenderPassRecorder.hh"
 
 namespace sl {
 
@@ -22,7 +22,7 @@ class RenderGraph : public kc::NonCopyable, public kc::NonMovable {
         RenderPassDescription description, RenderPassCallback record
     );
 
-    Result<void> record(RenderFrameRecorder& recorder);
+    Result<void> record(RenderPassRecorder& recorder);
 
    private:
     std::vector<PassWrapper> m_passes;

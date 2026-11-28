@@ -167,7 +167,7 @@ struct Record : AssetRecord<TextureHandle> {
 
 // Track pipeline ownership without allocating after either injection hook.
 class PipelineDevice : public RenderDevice,
-                       public RenderFrameRecorder,
+                       public RenderPassRecorder,
                        public RenderPassEncoder {
    public:
     kc::MoveOnlyFunction<void()> afterPipelineCreation;

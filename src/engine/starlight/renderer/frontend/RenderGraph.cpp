@@ -15,7 +15,7 @@ void RenderGraph::addRenderPass(
     );
 }
 
-Result<void> RenderGraph::record(RenderFrameRecorder& recorder) {
+Result<void> RenderGraph::record(RenderPassRecorder& recorder) {
     for (const auto& pass : m_passes) {
         RenderPassDescription description{
             .label = pass.label,

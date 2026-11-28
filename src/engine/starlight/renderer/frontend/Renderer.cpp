@@ -1,12 +1,10 @@
 #include "Renderer.hh"
 
-#include <algorithm>
 #include <kcore/Functional.hh>
-#include <kcore/Pipeline.hh>
 #include <string_view>
 #include <unordered_set>
 
-#include "RenderGraph.hh"
+#include "ForwardRenderPath.hh"
 #include "starlight/renderer/core/RenderResource.hh"
 
 namespace sl {
@@ -28,52 +26,25 @@ Result<void> validateViewParameterNames(
     return {};
 }
 
-std::vector<ShaderParameterBlock> resolveItemParameters(
-    const ShaderDescription& shader, const RenderItem& item,
-    std::span<const ShaderParameterBlock> viewParameters
-) {
-    std::vector<ShaderParameterBlock> blocks;
-    blocks.reserve(item.parameters.size() + viewParameters.size());
-    blocks.insert(blocks.end(), item.parameters.begin(), item.parameters.end());
-    for (const auto& block : viewParameters) {
-        const bool usesBlock = std::ranges::contains(
-            shader.uniforms, block.name, &ShaderUniform::name
-        );
-        if (usesBlock) {
-            blocks.push_back(block);
-        }
-    }
-    return blocks;
-}
-
-Result<void> validateItemParameters(
-    const ShaderDescription& shader, const RenderItem& item,
-    std::span<const RenderView> views
-) {
-    if (views.empty()) {
-        return ShaderParameterValidator::validateAll(
-            shader.uniforms, item.parameters
-        );
-    }
-    for (const auto& view : views) {
-        const auto blocks =
-            resolveItemParameters(shader, item, view.parameters);
-        const auto r =
-            ShaderParameterValidator::validateAll(shader.uniforms, blocks);
-        if (not r) {
-            return r;
-        }
-    }
-    return {};
-}
-
 }  // namespace
 
 Renderer::Renderer(const Config& config, RenderDevice& device)
-    : m_config(config), m_device(device), m_resourcePool(config, device) {}
+    : Renderer(config, device, std::make_unique<ForwardRenderPath>()) {}
+
+Renderer::Renderer(
+    const Config& config, RenderDevice& device,
+    std::unique_ptr<const RenderPath> renderPath
+)
+    : m_config(config),
+      m_device(device),
+      m_renderPath(std::move(renderPath)),
+      m_resourcePool(config, device),
+      m_drawListEncoder(device, m_resourcePool) {
+    log::expect(bool(m_renderPath), "Renderer requires a render path");
+}
 
 bool Renderer::tick() {
-    if (m_pendingRequests.empty()) {
+    if (m_pendingFrames.empty()) {
         return false;
     }
     tryToSubmitFrame();
@@ -89,79 +60,161 @@ void Renderer::flush() {
 }
 
 Result<void> Renderer::submit(const RenderRequest& request) {
-    const auto r = validateRequest(request);
-    if (not r) {
-        return r;
-    }
-    m_pendingRequests.push(request);
-    return {};
-}
-
-Result<void> Renderer::validateRequest(const RenderRequest& request) {
-    if (m_pendingRequests.size() >= m_config.renderer.maxFramesInFlight) {
+    if (m_pendingFrames.size() >= m_config.renderer.maxFramesInFlight) {
         return Error::unexpected(
             ErrorCode::tooManyFrameRequests, "Too many frame requests"
         );
     }
-    for (const auto& view : request.views) {
-        if (not m_device.hasSurface(view.target)) {
+
+    auto frame = m_renderPath->prepare(request);
+    if (not frame) {
+        return Error::unexpected(frame.error());
+    }
+    if (const auto r = validateFrame(*frame); not r) {
+        return r;
+    }
+
+    m_pendingFrames.push(std::move(*frame));
+    return {};
+}
+
+Result<void> Renderer::validateFrame(const PreparedFrame& frame) {
+    for (const auto& pass : frame.passes) {
+        if (const auto r = validatePass(pass, frame.items.size()); not r) {
+            return r;
+        }
+    }
+
+    if (const auto r = m_device.validateResources(frame.resources); not r) {
+        return r;
+    }
+
+    for (u64 i = 0; i < frame.items.size(); ++i) {
+        if (const auto r = validateItem(frame, i); not r) {
+            return r;
+        }
+    }
+    return {};
+}
+
+Result<void> Renderer::validatePass(
+    const PreparedPass& pass, u64 itemCount
+) const {
+    const bool validRange = pass.firstItem <= itemCount &&
+                            pass.itemCount <= itemCount - pass.firstItem;
+    if (not validRange) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Invalid pass draw range"
+        );
+    }
+
+    if (pass.colorAttachments.empty() && not pass.depthAttachment) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Render pass requires an attachment"
+        );
+    }
+    for (const auto& attachment : pass.colorAttachments) {
+        const auto* surface = std::get_if<SurfaceHandle>(&attachment.target);
+        if (not surface || not m_device.hasSurface(*surface)) {
             return Error::unexpected(
                 kc::ErrorCode::invalidArgument, "Invalid view surface"
             );
         }
-        const auto r = validateViewParameterNames(view.parameters);
+    }
+
+    const bool usesDepthTexture =
+        pass.depthAttachment && pass.depthAttachment->texture;
+    if (usesDepthTexture) {
+        const auto r = m_device.validateResources(
+            {.textures = {*pass.depthAttachment->texture}}
+        );
         if (not r) {
             return r;
         }
     }
-    const auto r = m_device.validateResources(request.resources);
+
+    return validateViewParameterNames(pass.parameters);
+}
+
+Result<void> Renderer::validateItem(const PreparedFrame& frame, u64 itemIndex) {
+    const auto& item = frame.items[itemIndex];
+    if (not frame.resources.containsAll(item.sampledResources)) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Draw samples resources missing from the frame dependencies"
+        );
+    }
+
+    const auto* shader = m_device.getShaderDescription(item.shader);
+    if (not shader) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Invalid shader dependency"
+        );
+    }
+    const auto r =
+        validateItemParameters(*shader, item, frame.passes, itemIndex);
     if (not r) {
         return r;
     }
-    for (const auto& item : request.scene.items) {
-        if (not request.resources.containsAll(item.sampledResources)) {
-            return Error::unexpected(
-                kc::ErrorCode::invalidArgument,
-                "Draw samples resources missing from the frame dependencies"
-            );
-        }
-        const auto* shader = m_device.getShaderDescription(item.shader);
-        if (not shader) {
-            return Error::unexpected(
-                kc::ErrorCode::invalidArgument, "Invalid shader dependency"
-            );
-        }
-        const auto r = validateItemParameters(*shader, item, request.views);
-        if (not r) {
+
+    for (const auto& draw : item.primitives) {
+        if (const auto r = validatePrimitive(*shader, draw); not r) {
             return r;
-        }
-        for (const auto& draw : item.primitives) {
-            const auto* geometry = m_resourcePool.getPrimitive(draw.primitive);
-            if (not geometry) {
-                return Error::unexpected(
-                    kc::ErrorCode::invalidArgument,
-                    "Invalid primitive dependency"
-                );
-            }
-            const auto indices = geometry->resolveIndexRange(draw.indexRange);
-            if (not indices) {
-                return Error::unexpected(indices.error());
-            }
-            if (not shader->vertexInputs) {
-                return Error::unexpected(
-                    kc::ErrorCode::invalidArgument,
-                    "Shader does not declare vertex inputs"
-                );
-            }
-            const auto r = validateVertexCompatibility(
-                geometry->vertexLayout, *shader->vertexInputs
-            );
-            if (not r) {
-                return r;
-            }
         }
     }
     return {};
+}
+
+Result<void> Renderer::validateItemParameters(
+    const ShaderDescription& shader, const RenderItem& item,
+    std::span<const PreparedPass> passes, u64 itemIndex
+) const {
+    if (passes.empty()) {
+        return ShaderParameterValidator::validateAll(
+            shader.uniforms, item.parameters
+        );
+    }
+    for (const auto& pass : passes) {
+        const bool selected = itemIndex >= pass.firstItem &&
+                              itemIndex - pass.firstItem < pass.itemCount;
+        if (not selected) {
+            continue;
+        }
+        const auto blocks =
+            m_drawListEncoder.resolveParameters(shader, item, pass.parameters);
+        const auto r =
+            ShaderParameterValidator::validateAll(shader.uniforms, blocks);
+        if (not r) {
+            return r;
+        }
+    }
+    return {};
+}
+
+Result<void> Renderer::validatePrimitive(
+    const ShaderDescription& shader, const PrimitiveDraw& draw
+) {
+    const auto* geometry = m_resourcePool.getPrimitive(draw.primitive);
+    if (not geometry) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Invalid primitive dependency"
+        );
+    }
+
+    const auto indices = geometry->resolveIndexRange(draw.indexRange);
+    if (not indices) {
+        return Error::unexpected(indices.error());
+    }
+    if (not shader.vertexInputs) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Shader does not declare vertex inputs"
+        );
+    }
+
+    return validateVertexCompatibility(
+        geometry->vertexLayout, *shader.vertexInputs
+    );
 }
 
 Result<ShaderHandle> Renderer::createShader(
@@ -222,198 +275,26 @@ void Renderer::destroyPrimitive(PrimitiveHandle handle) {
 void Renderer::destroyShader(ShaderHandle handle) {
     flush();
     m_device.waitIdle();
-    // Finish fallible bookkeeping before destroying any cached pipeline.
-    std::vector<GraphicsPipelineDescription> expired;
-    m_graphicsPipelines.forEach([&](const auto& description, auto) {
-        if (description.shader == handle) {
-            expired.push_back(description);
-        }
-    });
-    for (const auto& description : expired) {
-        const auto* pipeline = m_graphicsPipelines.find(description);
-        m_device.destroyGraphicsPipeline(*pipeline);
-    }
-    m_graphicsPipelines.remove(expired);
+    m_drawListEncoder.destroyPipelinesForShader(handle);
     m_device.destroyShader(handle);
 }
 
 void Renderer::tryToSubmitFrame() {
-    const auto& request = m_pendingRequests.front();
-    KCORE_NAMED_DEFER(requestDropper) { m_pendingRequests.pop(); };
+    const auto& frame = m_pendingFrames.front();
+    KCORE_NAMED_DEFER(frameDropper) { m_pendingFrames.pop(); };
 
-    const auto r = m_device.trySubmitFrame([&](RenderFrameRecorder& context) {
-        return recordFrame(context, request);
+    const auto r = m_device.trySubmitFrame([this, &frame](auto& recorder) {
+        return m_drawListEncoder.encode(recorder, frame);
     });
 
     if (not r) [[unlikely]] {
         if (r.error().code() != ErrorCode::tooManyFramesInFlight) [[likely]] {
             log::error("Failed to record frame: {}", r.error());
         } else {
-            requestDropper.dismiss();
+            frameDropper.dismiss();
         }
         return;
     }
-}
-
-Result<GraphicsPipelineHandle> Renderer::resolveGraphicsPipeline(
-    const GraphicsPipelineDescription& description
-) {
-    if (auto pipeline = m_graphicsPipelines.find(description); pipeline) {
-        return *pipeline;
-    }
-
-    auto pipeline = m_device.createGraphicsPipeline(description);
-    if (not pipeline) {
-        return Error::unexpected(pipeline.error());
-    }
-    try {
-        return m_graphicsPipelines.emplace(description, *pipeline);
-    } catch (...) {
-        m_device.destroyGraphicsPipeline(*pipeline);
-        throw;
-    }
-}
-
-Result<void> Renderer::recordFrame(
-    RenderFrameRecorder& recorder, const RenderRequest& request
-) {
-    RenderGraph graph;
-    constexpr DepthState opaqueDepth{
-        .compare = DepthCompare::less, .writeEnabled = true
-    };
-
-    for (const auto& view : request.views) {
-        ColorAttachment attachment{
-            .target = view.target,
-            .loadOp = LoadOp::clear,
-            .storeOp = StoreOp::store,
-            .clearColor = request.clearColor
-        };
-
-        RenderPassDescription pass{
-            .label = "Opaque Pass",
-            .colorAttachments = std::span(&attachment, 1),
-            .depthAttachment = DepthAttachment{}
-        };
-
-        auto recordPass = [this, &request, parameters = view.parameters,
-                           opaqueDepth](RenderPassEncoder& encoder) {
-            return recordView(encoder, request, parameters, opaqueDepth);
-        };
-        graph.addRenderPass(pass, std::move(recordPass));
-    }
-
-    return graph.record(recorder);
-}
-
-Result<void> Renderer::recordView(
-    RenderPassEncoder& encoder, const RenderRequest& request,
-    std::span<const ShaderParameterBlock> viewParameters, DepthState depth
-) {
-    for (const auto& item : request.scene.items) {
-        const auto r = recordItem(encoder, item, viewParameters, depth);
-        if (not r) {
-            return r;
-        }
-    }
-    return {};
-}
-
-Result<void> Renderer::recordItem(
-    RenderPassEncoder& encoder, const RenderItem& item,
-    std::span<const ShaderParameterBlock> viewParameters, DepthState depth
-) {
-    if (item.primitives.empty()) {
-        return {};
-    }
-
-    const auto* shader = m_device.getShaderDescription(item.shader);
-    if (not shader) {
-        return Error::unexpected(
-            kc::ErrorCode::invalidArgument, "Invalid shader handle"
-        );
-    }
-
-    const auto formats = encoder.attachmentFormats();
-    if (not formats) {
-        return Error::unexpected(formats.error());
-    }
-
-    const auto parameters =
-        resolveItemParameters(*shader, item, viewParameters);
-    bool parametersBound = false;
-
-    for (const auto& draw : item.primitives) {
-        const auto* primitive = m_resourcePool.getPrimitive(draw.primitive);
-        if (not primitive) {
-            return Error::unexpected(
-                kc::ErrorCode::invalidArgument, "Invalid primitive handle"
-            );
-        }
-
-        const auto pipeline = resolveGraphicsPipeline({
-            .attachmentFormats = *formats,
-            .shader = item.shader,
-            .vertexLayout = primitive->vertexLayout,
-            .depth = depth,
-        });
-        if (not pipeline) {
-            return Error::unexpected(pipeline.error());
-        }
-        auto r = encoder.setPipeline(*pipeline);
-        if (not r) {
-            return r;
-        }
-
-        if (not parametersBound) {
-            r = encoder.setShaderParameters(parameters, item.sampledResources);
-            if (not r) {
-                return r;
-            }
-            parametersBound = true;
-        }
-
-        r = recordPrimitive(encoder, *primitive, draw.indexRange);
-        if (not r) {
-            return r;
-        }
-    }
-
-    return {};
-}
-
-Result<void> Renderer::recordPrimitive(
-    RenderPassEncoder& encoder, const Primitive& primitive,
-    const Opt<IndexRange>& indexRange
-) {
-    const auto bindVertexBuffer = [&] {
-        return encoder.setVertexBuffer({
-            .handle = primitive.vertexBuffer,
-            .offset = primitive.vertexBufferOffset,
-        });
-    };
-    const auto bindIndexBuffer = [&] {
-        return encoder.setIndexBuffer({
-            .handle = primitive.indexBuffer,
-            .offset = primitive.indexBufferOffset,
-        });
-    };
-
-    const auto resolveIndices = [&] {
-        return primitive.resolveIndexRange(indexRange);
-    };
-    const auto drawIndices = [&](const IndexRange& indices) {
-        return encoder.drawIndexed({
-            .indexCount = indices.indexCount,
-            .firstIndex = indices.firstIndex,
-        });
-    };
-
-    return kc::startPipeline(bindVertexBuffer)
-        .then(bindIndexBuffer)
-        .then(resolveIndices)
-        .then(drawIndices)
-        .result();
 }
 
 }  // namespace sl
