@@ -3,3 +3,9 @@ struct ForwardLightingParameters {
 };
 
 ConstantBuffer<ForwardLightingParameters> forwardLighting;
+
+float forwardLightFactor(float3 worldNormal, float visibility) {
+    float4 light = forwardLighting.directionToAndIntensity;
+    float diffuse = saturate(dot(normalize(worldNormal), light.xyz));
+    return 0.25 + light.w * diffuse * visibility;
+}

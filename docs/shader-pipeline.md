@@ -260,10 +260,12 @@ and reflection parsing do not constitute a working Vulkan backend.
 
 [`MetalShader`](../src/engine/starlight/platform/metal/MetalShader.cpp) loads a
 Metal library and resolves functions by reflected entry-point name. Its copied
-description supplies required vertex inputs. Graphics pipelines require
-vertex/fragment stages and currently support only BGRA8 color outputs. Pipeline
-identity includes the shader, color format, and physical `VertexLayout`. Each
-primitive selects a pipeline for its own layout. Frame acceptance requires each
+description supplies required vertex inputs. Color pipelines require vertex and
+fragment stages and currently support only BGRA8 color outputs. Depth-only
+pipelines can use a vertex-only shader.
+Pipeline identity includes the shader, attachment formats, and physical
+`VertexLayout`. Each primitive selects a pipeline for its own layout.
+Frame acceptance requires each
 shader input's location/type to be present; unused geometry attributes are
 allowed. Buffer-binding errors propagate before drawing.
 [`MetalGraphicsPipeline`](../src/engine/starlight/platform/metal/MetalGraphicsPipeline.cpp)
@@ -292,6 +294,18 @@ cube's tinted texture. Both draw in the opaque depth-tested pass.
 [Forward path](../src/engine/starlight/renderer/frontend/ForwardRenderPath.cpp) ·
 [Lighting block](../assets/shaders/forward_lighting.slangh) ·
 [Lit shader](../assets/shaders/simple.slang) · [Unlit shader](../assets/shaders/unlit.slang)
+
+The stock caster and shadowed lit shaders share the column-major
+`shadowView.worldToShadowClip` matrix. The position-only caster writes depth
+from this view. The receiver projects its interpolated world position with the
+same matrix and reads one texel using the table index in the first word of
+`shadowDepth`, the graph's 16-byte depth binding. The comparison uses
+0..1 depth with a fixed bias of 0.001. Positions outside the light's clip volume
+are fully lit, and occlusion suppresses only directional diffuse light.
+The Metal readback test records both shaders through the render graph.
+[Caster shader](../assets/shaders/shadow_caster.slang) ·
+[Receiver shader](../assets/shaders/shadowed.slang) ·
+[Readback test](../src/engine/tests/renderer/MetalStoredDepth.test.cpp)
 
 ## Engine-thread asset ownership
 

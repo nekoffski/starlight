@@ -63,6 +63,8 @@ if (APPLE)
 
     target_compile_definitions(starlight-metal-geometry-tests PRIVATE
         STARLIGHT_TRIANGLE_SHADER="${PROJECT_SOURCE_DIR}/assets/shaders/triangle.metallib"
+        STARLIGHT_SHADOW_CASTER_SHADER="${PROJECT_SOURCE_DIR}/assets/shaders/shadow_caster.metallib"
+        STARLIGHT_SHADOWED_SHADER="${PROJECT_SOURCE_DIR}/assets/shaders/shadowed.metallib"
     )
 
     add_starlight_test(starlight-metal-texture-tests

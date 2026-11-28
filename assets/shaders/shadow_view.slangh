@@ -1,0 +1,4 @@
+struct ShadowViewParameters {
+    float4x4 worldToShadowClip;
+};
+ConstantBuffer<ShadowViewParameters> shadowView;
