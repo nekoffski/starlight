@@ -106,6 +106,9 @@ Unknown item blocks and duplicate view names are rejected. With no views, item b
 complete on their own. This applies to raw requests and builder-produced
 requests; parameter-contract errors reach the synchronous submission reply.
 Native binding restrictions and later device failures still belong to recording.
+The [render graph](../src/engine/starlight/renderer/frontend/RenderGraph.cpp)
+checks required stored-depth dependencies during recording, before encoding
+each consumer. Metal discards the command buffer when recording fails.
 It also checks that each primitive supplies
 every required shader vertex input by location/type; extra attributes are allowed.
 Primitive index ranges must be nonempty, aligned to complete triangles, and

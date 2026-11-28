@@ -58,7 +58,7 @@ Result<PreparedPass> makeOpaquePass(
     }
     view.parameters.push_back(lighting);
 
-    return PreparedPass{
+    RenderGraphPassDescription description{
         .label = "Opaque Pass",
         .colorAttachments = {{
             .target = view.target,
@@ -67,6 +67,10 @@ Result<PreparedPass> makeOpaquePass(
             .clearColor = clearColor,
         }},
         .depthAttachment = DepthAttachment{},
+        .unavailableSurface = UnavailableSurfacePolicy::skipPass,
+    };
+    return PreparedPass{
+        .description = std::move(description),
         .depth = {.compare = DepthCompare::less, .writeEnabled = true},
         .parameters = std::move(view.parameters),
         .itemCount = itemCount,

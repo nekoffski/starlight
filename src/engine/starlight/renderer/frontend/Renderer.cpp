@@ -108,12 +108,14 @@ Result<void> Renderer::validatePass(
         );
     }
 
-    if (pass.colorAttachments.empty() && not pass.depthAttachment) {
+    const auto& description = pass.description;
+    if (description.colorAttachments.empty() &&
+        not description.depthAttachment) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument, "Render pass requires an attachment"
         );
     }
-    for (const auto& attachment : pass.colorAttachments) {
+    for (const auto& attachment : description.colorAttachments) {
         const auto* surface = std::get_if<SurfaceHandle>(&attachment.target);
         if (not surface || not m_device.hasSurface(*surface)) {
             return Error::unexpected(
@@ -123,10 +125,10 @@ Result<void> Renderer::validatePass(
     }
 
     const bool usesDepthTexture =
-        pass.depthAttachment && pass.depthAttachment->texture;
+        description.depthAttachment && description.depthAttachment->texture;
     if (usesDepthTexture) {
         const auto r = m_device.validateResources(
-            {.textures = {*pass.depthAttachment->texture}}
+            {.textures = {*description.depthAttachment->texture}}
         );
         if (not r) {
             return r;

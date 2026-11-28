@@ -4,14 +4,52 @@
 #include "starlight/asset/loaders/ShaderLoader.hh"
 #include "starlight/platform/metal/MetalRenderPass.hh"
 #include "starlight/platform/metal/MetalRenderPassRecorder.hh"
+#include "starlight/renderer/frontend/RenderGraph.hh"
 
 namespace {
 using namespace sl;
 
+class ReadbackPassRecorder : public RenderPassRecorder {
+   public:
+    explicit ReadbackPassRecorder(
+        MetalRenderPassRecorder& recorder, MetalResourcePool& resources,
+        MTL::CommandBuffer& commands, MTL::RenderPassDescriptor& outputPass
+    )
+        : m_recorder(recorder),
+          m_resources(resources),
+          m_commands(commands),
+          m_outputPass(outputPass) {}
+
+    Result<void> renderPass(
+        const RenderPassDescription& pass, const RenderPassCallback& record
+    ) override {
+        if (pass.colorAttachments.empty()) {
+            return m_recorder.renderPass(pass, record);
+        }
+
+        auto* native = m_commands.renderCommandEncoder(&m_outputPass);
+        if (not native) {
+            return Error::unexpected(
+                ErrorCode::renderEncodingFailed,
+                "Failed to open the readback pass"
+            );
+        }
+        MetalRenderPassEncoder encoder{m_resources, native, m_outputPass};
+        return record(encoder);
+    }
+
+   private:
+    MetalRenderPassRecorder& m_recorder;
+    MetalResourcePool& m_resources;
+    MTL::CommandBuffer& m_commands;
+    MTL::RenderPassDescriptor& m_outputPass;
+};
+
 void expectStoredDepth(
     MetalContext& context, MetalResourcePool& resources,
-    MTL::CommandBuffer* commands,
-    const ShaderResourceDependencies& dependencies, float expectedCenter
+    MTL::CommandBuffer* commands, MetalRenderPassRecorder& recorder,
+    RenderGraph& graph, const ShaderResourceDependencies& dependencies,
+    float expectedCenter
 ) {
     // The depth handle is outside the smaller color array's index range.
     const char* source = R"(
@@ -71,16 +109,32 @@ void expectStoredDepth(
     auto* color = reader->colorAttachments()->object(0);
     color->setTexture(output.get());
     color->setStoreAction(MTL::StoreActionStore);
-    auto* native = commands->renderCommandEncoder(reader);
-    ASSERT_NE(native, nullptr);
-    {
-        MetalRenderPassEncoder encoder{resources, native, *reader};
-        ASSERT_TRUE(encoder.setPipeline(*readPipeline));
-        ASSERT_TRUE(encoder.setVertexBuffer({.handle = *triangle}));
-        const auto r = encoder.setShaderParameters({}, dependencies);
-        ASSERT_TRUE(r) << r.error().message();
-        ASSERT_TRUE(encoder.draw(3));
-    }
+    const auto depth = dependencies.textures.back();
+    graph.addRenderPass(
+        {.colorAttachments = {{.target = SurfaceHandle{0}}},
+         .sampledDepthOutputs = {depth}},
+        [pipeline = *readPipeline, vertices = *triangle,
+         &dependencies](RenderPassEncoder& encoder) -> Result<void> {
+            if (const auto r = encoder.setPipeline(pipeline); not r) {
+                return r;
+            }
+            if (const auto r = encoder.setVertexBuffer({.handle = vertices});
+                not r) {
+                return r;
+            }
+            if (const auto r = encoder.setShaderParameters({}, dependencies);
+                not r) {
+                return r;
+            }
+            return encoder.draw(3);
+        }
+    );
+    ReadbackPassRecorder readbackRecorder{
+        recorder, resources, *commands, *reader
+    };
+    const auto r = graph.record(readbackRecorder);
+    ASSERT_TRUE(r) << r.error().message();
+
     auto readback = NS::TransferPtr(
         context.device().newBuffer(256, MTL::ResourceStorageModeShared)
     );
@@ -286,11 +340,11 @@ TEST_P(StoredDepth, SamplesDepthInALaterPass) {
     auto invalid = pass;
     invalid.depthAttachment->texture = *image;
     EXPECT_FALSE(recorder.renderPass(invalid, record));
-    auto r = recorder.renderPass(pass, record);
-    ASSERT_TRUE(r) << r.error().message();
-
+    RenderGraph graph;
+    graph.addRenderPass({.depthAttachment = pass.depthAttachment}, record);
     expectStoredDepth(
-        context, resources, commands, dependencies, drawTriangle ? 0.0f : 0.75f
+        context, resources, commands, recorder, graph, dependencies,
+        drawTriangle ? 0.0f : 0.75f
     );
 
     resources.destroyTexture(*depth);

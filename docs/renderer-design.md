@@ -157,8 +157,7 @@ The [Metal encoder](../src/engine/starlight/platform/metal/MetalRenderPass.cpp)
 gets the binding layout from the active pipeline's shader record. Switching
 shaders or failing a parameter bind requires a successful bind before drawing.
 Graph callbacks borrow the draw list encoder, view parameters, and scene items
-for synchronous recording. `RenderGraph` continues past unavailable surfaces
-and stops on other recording errors.
+for synchronous recording.
 [Renderer tests](../src/engine/tests/renderer/Textures.test.cpp)
 cover view snapshots, unavailable surfaces, and failed-frame recovery.
 
@@ -172,11 +171,15 @@ flowchart TD
     Pipeline --> Draw[Bind pipeline and buffers; draw indexed]
 ```
 
-`RenderGraph` is currently a frame-local list of passes. It copies each pass's
-label and attachment descriptions, then calls `RenderPassRecorder::renderPass()`
-in insertion order. It does not inspect resource reads or writes, reorder passes,
-or insert synchronization. Its role today is to group and record the passes
-created for a request.
+[`RenderGraph`](../src/engine/starlight/renderer/frontend/RenderGraph.cpp) owns
+the pass descriptions and records them in insertion order. A pass can declare
+`sampledDepthOutputs` to require stored depth produced earlier in that graph.
+The latest pass targeting each explicit depth texture must record successfully
+with `StoreOp::store`. A skipped or discarded rewrite invalidates an older
+write. The graph rejects a read from the active depth attachment or a read
+without an available producer. These declarations cover ordering. Draws still
+declare sampled texture handles in their shader resource dependencies for
+binding and residency.
 
 The RHI boundary uses handles and small descriptions rather than exposing
 Metal objects to `Renderer`. `RenderDevice` owns resource creation, frame
@@ -204,15 +207,16 @@ encoder. After all passes are recorded, it schedules presentation of acquired
 drawables and commits the command buffer. Submission returns after commit;
 GPU completion happens later.
 
-If a surface has no drawable, the recorder returns
-`renderSurfaceNotDrawable`. `RenderGraph` skips that pass and continues with
-other passes. Other pass errors stop frame recording. On shutdown,
+If a surface has no drawable, the recorder returns `renderSurfaceNotDrawable`.
+The forward path marks its opaque surface passes to skip on this error. Required
+passes propagate the error, and other recording failures stop the frame.
+Metal commits the command buffer only after successful recording. On shutdown,
 `RenderingSystem` stops the executor and waits for the device's frame slots to
 finish.
 
 ## Depth attachments and draw state
 
-The renderer's [opaque pass configuration](../src/engine/starlight/renderer/frontend/Renderer.cpp)
+The [forward path's opaque pass configuration](../src/engine/starlight/renderer/frontend/ForwardRenderPath.cpp)
 selects a depth attachment, `less` comparison and depth writes. Requests contain
 scene/view data and no depth switch. The current renderer records one opaque
 pass per view; every view starts with a cleared attachment. Projection remains
@@ -265,21 +269,20 @@ passes with multiple color attachments. Pipeline draws support a single color
 attachment at slot zero.
 
 [`Depth.test.cpp`](../src/engine/tests/renderer/Depth.test.cpp) checks compatibility,
-invalid state, cache identity and graph snapshots. Native readback tests in
+invalid state, cache identity, and graph depth dependencies. Native readback tests in
 [`MetalDepth.test.cpp`](../src/engine/tests/renderer/MetalDepth.test.cpp) check
 near/far drawing in both orders, read-only testing, disabled testing with/without
 an attachment, resize/reuse and attachment replacement while commands retain it.
 [`MetalStoredDepth.test.cpp`](../src/engine/tests/renderer/MetalStoredDepth.test.cpp)
-samples cleared depth in a second pass. With the compiled triangle shader it
-also draws depth and checks covered and uncovered pixels.
+samples stored depth in a later graph pass. It verifies both a clear-only
+producer and a producer that draws a triangle.
 
 ## Current boundaries
 
 The implemented backend is Metal. `Platform::createRenderDevice()` selects it
 for Metal builds; the Vulkan branch has no device implementation. The renderer
-has no compute or copy passes, render graph dependency tracking, or offscreen
-color outputs. The stock forward path supports a single world-space directional
-light. One sandbox cube uses the lit shader and the other uses the unlit shader.
+has no compute or copy passes or offscreen color outputs. The stock forward path
+supports a single world-space directional light. One sandbox cube uses the lit shader and the other uses the unlit shader.
 Depth testing handles occlusion between them.
 Materials are CPU parameter values,
 not a surface shading model, GPU material table, or pass-specific shader system.

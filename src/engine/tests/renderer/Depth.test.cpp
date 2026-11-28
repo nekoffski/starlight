@@ -64,33 +64,176 @@ TEST(
 class DepthRecorder : public RenderPassRecorder {
    public:
     std::vector<Opt<DepthAttachment>> attachments;
+    std::vector<Str> passes;
+    Str failedPass;
+    Opt<ErrorCode> failure;
 
     Result<void> renderPass(
         const RenderPassDescription& pass, const RenderPassCallback&
     ) override {
         attachments.push_back(pass.depthAttachment);
+        passes.push_back(pass.label);
+        if (failure && pass.label == failedPass) {
+            return Error::unexpected(*failure, "Pass recording failed");
+        }
         return {};
     }
 };
 
+Result<void> recordEmptyPass(RenderPassEncoder&) { return {}; }
+
 TEST(RenderGraph, OwnsDepthAttachmentSnapshotsWithoutRequiringOneForEveryPass) {
     RenderGraph graph;
-    RenderPassDescription pass{
+    RenderGraphPassDescription pass{
         .depthAttachment = DepthAttachment{.clearDepth = 0.25f}
     };
-    graph.addRenderPass(pass, [](RenderPassEncoder&) -> Result<void> {
-        return {};
-    });
+    graph.addRenderPass(pass, recordEmptyPass);
     pass.depthAttachment.reset();
-    graph.addRenderPass(pass, [](RenderPassEncoder&) -> Result<void> {
-        return {};
-    });
+    graph.addRenderPass(pass, recordEmptyPass);
     DepthRecorder recorder;
     ASSERT_TRUE(graph.record(recorder));
     ASSERT_EQ(recorder.attachments.size(), 2);
     ASSERT_TRUE(recorder.attachments[0]);
     EXPECT_FLOAT_EQ(recorder.attachments[0]->clearDepth, 0.25f);
     EXPECT_FALSE(recorder.attachments[1]);
+}
+
+TEST(RenderGraph, PreservesStoredDepthAcrossAnUnavailableIndependentSurface) {
+    const TextureHandle depth{0, 1};
+    RenderGraph graph;
+    graph.addRenderPass(
+        {.label = "producer",
+         .depthAttachment =
+             DepthAttachment{.texture = depth, .storeOp = StoreOp::store}},
+        recordEmptyPass
+    );
+    graph.addRenderPass(
+        {.label = "unavailable",
+         .colorAttachments = {{.target = SurfaceHandle{0}}},
+         .unavailableSurface = UnavailableSurfacePolicy::skipPass},
+        recordEmptyPass
+    );
+    RenderGraphPassDescription consumer{
+        .label = "consumer", .sampledDepthOutputs = {depth}
+    };
+    graph.addRenderPass(consumer, recordEmptyPass);
+    consumer.sampledDepthOutputs.front() = TextureHandle{1, 1};
+
+    DepthRecorder recorder;
+    recorder.failedPass = "unavailable";
+    recorder.failure = ErrorCode::renderSurfaceNotDrawable;
+    ASSERT_TRUE(graph.record(recorder));
+    EXPECT_EQ(
+        recorder.passes,
+        (std::vector<Str>{"producer", "unavailable", "consumer"})
+    );
+}
+
+TEST(RenderGraph, RejectsMissingLateAndDiscardedDepthOutputs) {
+    const TextureHandle depth{0, 1};
+    const RenderGraphPassDescription consumer{
+        .label = "consumer", .sampledDepthOutputs = {depth}
+    };
+    for (const auto store : {StoreOp::store, StoreOp::discard}) {
+        RenderGraph graph;
+        const RenderGraphPassDescription producer{
+            .label = "producer",
+            .depthAttachment =
+                DepthAttachment{.texture = depth, .storeOp = store}
+        };
+        if (store == StoreOp::store) {
+            graph.addRenderPass(consumer, recordEmptyPass);
+        }
+        graph.addRenderPass(producer, recordEmptyPass);
+        if (store == StoreOp::discard) {
+            graph.addRenderPass(consumer, recordEmptyPass);
+        }
+
+        DepthRecorder recorder;
+        const auto r = graph.record(recorder);
+        ASSERT_FALSE(r);
+        EXPECT_EQ(r.error().code(), kc::ErrorCode::invalidArgument);
+        EXPECT_EQ(recorder.passes.size(), store == StoreOp::store ? 0u : 1u);
+    }
+
+    RenderGraph graph;
+    graph.addRenderPass(consumer, recordEmptyPass);
+    DepthRecorder recorder;
+    EXPECT_FALSE(graph.record(recorder));
+    EXPECT_TRUE(recorder.passes.empty());
+}
+
+TEST(RenderGraph, RejectsSamplingAnActiveDepthAttachment) {
+    const TextureHandle depth{0, 1};
+    RenderGraph graph;
+    const DepthAttachment attachment{
+        .texture = depth, .storeOp = StoreOp::store
+    };
+    graph.addRenderPass({.depthAttachment = attachment}, recordEmptyPass);
+    graph.addRenderPass(
+        {.depthAttachment = attachment, .sampledDepthOutputs = {depth}},
+        recordEmptyPass
+    );
+
+    DepthRecorder recorder;
+    const auto r = graph.record(recorder);
+    ASSERT_FALSE(r);
+    EXPECT_EQ(
+        r.error().message(), "Render pass samples its own depth attachment"
+    );
+    EXPECT_EQ(recorder.passes.size(), 1);
+}
+
+TEST(RenderGraph, StopsOnFailureOfARequiredDepthProducer) {
+    const TextureHandle depth{0, 1};
+    RenderGraph graph;
+    graph.addRenderPass(
+        {.label = "producer",
+         .depthAttachment =
+             DepthAttachment{.texture = depth, .storeOp = StoreOp::store}},
+        recordEmptyPass
+    );
+    graph.addRenderPass(
+        {.label = "consumer", .sampledDepthOutputs = {depth}}, recordEmptyPass
+    );
+    for (auto error :
+         {ErrorCode::renderEncodingFailed,
+          ErrorCode::renderSurfaceNotDrawable}) {
+        DepthRecorder recorder;
+        recorder.failedPass = "producer";
+        recorder.failure = error;
+        const auto r = graph.record(recorder);
+        ASSERT_FALSE(r);
+        EXPECT_EQ(r.error().code(), error);
+        EXPECT_EQ(recorder.passes, (std::vector<Str>{"producer"}));
+    }
+}
+
+TEST(RenderGraph, SkippedReplacementCannotPublishOlderStoredDepth) {
+    const TextureHandle depth{0, 1};
+    RenderGraph graph;
+    const DepthAttachment attachment{
+        .texture = depth, .storeOp = StoreOp::store
+    };
+    graph.addRenderPass(
+        {.label = "first", .depthAttachment = attachment}, recordEmptyPass
+    );
+    graph.addRenderPass(
+        {.label = "replacement",
+         .colorAttachments = {{.target = SurfaceHandle{0}}},
+         .depthAttachment = attachment,
+         .unavailableSurface = UnavailableSurfacePolicy::skipPass},
+        recordEmptyPass
+    );
+    graph.addRenderPass({.sampledDepthOutputs = {depth}}, recordEmptyPass);
+
+    DepthRecorder recorder;
+    recorder.failedPass = "replacement";
+    recorder.failure = ErrorCode::renderSurfaceNotDrawable;
+    const auto r = graph.record(recorder);
+    ASSERT_FALSE(r);
+    EXPECT_EQ(r.error().code(), kc::ErrorCode::invalidArgument);
+    EXPECT_EQ(recorder.passes, (std::vector<Str>{"first", "replacement"}));
 }
 
 }  // namespace

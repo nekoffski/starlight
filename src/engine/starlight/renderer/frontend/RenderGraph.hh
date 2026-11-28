@@ -9,23 +9,31 @@
 
 namespace sl {
 
+enum class UnavailableSurfacePolicy { fail, skipPass };
+
+struct RenderGraphPassDescription {
+    Str label;
+    std::vector<ColorAttachment> colorAttachments;
+    Opt<DepthAttachment> depthAttachment;
+    std::vector<TextureHandle> sampledDepthOutputs;
+    UnavailableSurfacePolicy unavailableSurface{UnavailableSurfacePolicy::fail};
+};
+
 class RenderGraph : public kc::NonCopyable, public kc::NonMovable {
-    struct PassWrapper {
+    struct Pass {
+        RenderGraphPassDescription description;
         RenderPassCallback record;
-        std::vector<ColorAttachment> colorAttachments;
-        Str label;
-        Opt<DepthAttachment> depthAttachment;
     };
 
    public:
     void addRenderPass(
-        RenderPassDescription description, RenderPassCallback record
+        RenderGraphPassDescription description, RenderPassCallback record
     );
 
     Result<void> record(RenderPassRecorder& recorder);
 
    private:
-    std::vector<PassWrapper> m_passes;
+    std::vector<Pass> m_passes;
 };
 
 }  // namespace sl

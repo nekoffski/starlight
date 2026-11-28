@@ -17,11 +17,6 @@ Result<void> DrawListEncoder::encode(
 ) {
     RenderGraph graph;
     for (const auto& pass : frame.passes) {
-        const RenderPassDescription description{
-            .label = pass.label,
-            .colorAttachments = pass.colorAttachments,
-            .depthAttachment = pass.depthAttachment,
-        };
         const auto items =
             std::span(frame.items).subspan(pass.firstItem, pass.itemCount);
         const auto parameters = std::span(pass.parameters);
@@ -29,7 +24,7 @@ Result<void> DrawListEncoder::encode(
                            depth = pass.depth](RenderPassEncoder& encoder) {
             return encodeItems(encoder, items, parameters, depth);
         };
-        graph.addRenderPass(description, std::move(recordPass));
+        graph.addRenderPass(pass.description, std::move(recordPass));
     }
 
     return graph.record(recorder);

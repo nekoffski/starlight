@@ -1,14 +1,12 @@
 #pragma once
 
+#include "RenderGraph.hh"
 #include "RenderRequest.hh"
-#include "starlight/renderer/rhi/RenderPass.hh"
 
 namespace sl {
 
 struct PreparedPass {
-    Str label;
-    std::vector<ColorAttachment> colorAttachments;
-    Opt<DepthAttachment> depthAttachment;
+    RenderGraphPassDescription description;
     DepthState depth;
     std::vector<ShaderParameterBlock> parameters;
     u64 firstItem{0};

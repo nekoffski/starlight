@@ -806,6 +806,33 @@ TEST(RenderViews, RejectsInvalidPreparedDrawRangesBeforeQueueing) {
     EXPECT_FALSE(renderer.tick());
 }
 
+TEST(RenderViews, ChecksPreparedDepthReadsBeforeRecordingTheConsumer) {
+    using namespace sl;
+    class ReadingPath final : public RenderPath {
+       public:
+        Result<PreparedFrame> prepare(RenderRequest request) const override {
+            auto frame = ForwardRenderPath{}.prepare(std::move(request));
+            if (frame && not frame->passes.empty()) {
+                frame->passes.front().description.sampledDepthOutputs = {
+                    TextureHandle{0}
+                };
+            }
+            return frame;
+        }
+    };
+
+    RecordingDevice device;
+    Renderer renderer{{}, device, std::make_unique<ReadingPath>()};
+    ASSERT_TRUE(renderer.submit({.views = {{.target = SurfaceHandle{0}}}}));
+    EXPECT_TRUE(renderer.tick());
+    EXPECT_TRUE(device.frame.targets.empty());
+    EXPECT_EQ(device.recordingError.code(), kc::ErrorCode::invalidArgument);
+    EXPECT_EQ(
+        device.recordingError.message(),
+        "Sampled depth requires an earlier pass that stored it"
+    );
+}
+
 TEST(RenderViews, RetiringATargetDrainsAcceptedFramesAndRejectsLaterRequests) {
     BusyDevice device;
     sl::Renderer renderer{{}, device};
