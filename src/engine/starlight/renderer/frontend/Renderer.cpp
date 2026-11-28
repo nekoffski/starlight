@@ -10,17 +10,34 @@
 namespace sl {
 namespace {
 
-Result<void> validateViewParameterNames(
-    std::span<const ShaderParameterBlock> parameters
-) {
+Result<void> validateViewParameterNames(const PreparedPass& pass) {
     std::unordered_set<std::string_view> names;
-    names.reserve(parameters.size());
-    for (const auto& block : parameters) {
-        if (not names.insert(block.name).second) {
+    names.reserve(
+        pass.parameters.size() + pass.description.frameDepthReads.size()
+    );
+    const auto validateName = [&](const Str& name) -> Result<void> {
+        if (not names.insert(name).second) {
             return Error::unexpected(
                 kc::ErrorCode::invalidArgument,
-                "Duplicate view parameter block: {}", block.name
+                "Duplicate view parameter block: {}", name
             );
+        }
+        return {};
+    };
+    for (const auto& block : pass.parameters) {
+        if (const auto r = validateName(block.name); not r) {
+            return r;
+        }
+    }
+    for (const auto& read : pass.description.frameDepthReads) {
+        if (read.parameterName.empty()) {
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument,
+                "Frame depth read requires a parameter name"
+            );
+        }
+        if (const auto r = validateName(read.parameterName); not r) {
+            return r;
         }
     }
     return {};
@@ -109,11 +126,23 @@ Result<void> Renderer::validatePass(
     }
 
     const auto& description = pass.description;
-    if (description.colorAttachments.empty() &&
-        not description.depthAttachment) {
+    const bool hasDepth =
+        description.depthAttachment || description.frameDepthOutput;
+    if (description.colorAttachments.empty() && not hasDepth) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument, "Render pass requires an attachment"
         );
+    }
+    if (description.frameDepthOutput) {
+        if (description.depthAttachment) {
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument,
+                "Render pass requires a single depth attachment"
+            );
+        }
+        if (const auto r = description.frameDepthOutput->validate(); not r) {
+            return r;
+        }
     }
     for (const auto& attachment : description.colorAttachments) {
         const auto* surface = std::get_if<SurfaceHandle>(&attachment.target);
@@ -135,7 +164,7 @@ Result<void> Renderer::validatePass(
         }
     }
 
-    return validateViewParameterNames(pass.parameters);
+    return validateViewParameterNames(pass);
 }
 
 Result<void> Renderer::validateItem(const PreparedFrame& frame, u64 itemIndex) {
@@ -182,8 +211,15 @@ Result<void> Renderer::validateItemParameters(
         if (not selected) {
             continue;
         }
-        const auto blocks =
+        auto blocks =
             m_drawListEncoder.resolveParameters(shader, item, pass.parameters);
+        for (const auto& read : pass.description.frameDepthReads) {
+            if (m_drawListEncoder.usesParameter(shader, read.parameterName)) {
+                // The index is resolved during recording. Validation needs the
+                // block's name and size.
+                blocks.push_back(read.parameterBlock(0));
+            }
+        }
         const auto r =
             ShaderParameterValidator::validateAll(shader.uniforms, blocks);
         if (not r) {

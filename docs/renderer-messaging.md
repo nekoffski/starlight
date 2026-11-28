@@ -124,6 +124,13 @@ the callback. The Metal device owns their lifetime through GPU completion and
 reuses matching allocations when it next acquires the same frame slot.
 [Frame depth texture ownership](../src/engine/starlight/platform/metal/MetalDevice.cpp)
 
+Queued passes can carry frame-local depth IDs. Acceptance checks their output
+descriptions and the expected shader block names and sizes. The graph resolves
+the IDs during recording after a frame slot is available. Resolved handles are
+added to the consuming draws' bindings during recording.
+[Prepared frame](../src/engine/starlight/renderer/frontend/RenderPath.hh) ·
+[Graph resolution](../src/engine/starlight/renderer/frontend/RenderGraph.cpp)
+
 Shader/texture/sampler/primitive destruction therefore calls `flush()`, then `waitIdle()`, then
 releases the resource. Earlier accepted requests are recorded while their
 resources and slots are still valid. Slot reuse happens only after those GPU

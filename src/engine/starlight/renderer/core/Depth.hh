@@ -10,6 +10,7 @@ struct DepthTextureDescription {
     u32 height{0};
     DepthFormat format{DepthFormat::depth32float};
 
+    Result<void> validate() const;
     bool operator==(const DepthTextureDescription&) const = default;
 };
 

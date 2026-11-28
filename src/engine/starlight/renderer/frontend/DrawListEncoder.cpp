@@ -20,9 +20,16 @@ Result<void> DrawListEncoder::encode(
         const auto items =
             std::span(frame.items).subspan(pass.firstItem, pass.itemCount);
         const auto parameters = std::span(pass.parameters);
-        auto recordPass = [this, items, parameters,
-                           depth = pass.depth](RenderPassEncoder& encoder) {
-            return encodeItems(encoder, items, parameters, depth);
+        auto recordPass = [this, items, parameters, depth = pass.depth](
+                              RenderPassEncoder& encoder,
+                              std::span<const FrameDepthBinding> depthBindings
+                          ) {
+            return encodeItems(
+                encoder, items,
+                {.viewParameters = parameters,
+                 .depthBindings = depthBindings,
+                 .depth = depth}
+            );
         };
         graph.addRenderPass(pass.description, std::move(recordPass));
     }
@@ -45,6 +52,12 @@ void DrawListEncoder::destroyPipelinesForShader(ShaderHandle handle) {
     m_graphicsPipelines.remove(expired);
 }
 
+bool DrawListEncoder::usesParameter(
+    const ShaderDescription& shader, const Str& name
+) {
+    return std::ranges::contains(shader.uniforms, name, &ShaderUniform::name);
+}
+
 std::vector<ShaderParameterBlock> DrawListEncoder::resolveParameters(
     const ShaderDescription& shader, const RenderItem& item,
     std::span<const ShaderParameterBlock> viewParameters
@@ -53,10 +66,7 @@ std::vector<ShaderParameterBlock> DrawListEncoder::resolveParameters(
     blocks.reserve(item.parameters.size() + viewParameters.size());
     blocks.insert(blocks.end(), item.parameters.begin(), item.parameters.end());
     for (const auto& block : viewParameters) {
-        const bool usesBlock = std::ranges::contains(
-            shader.uniforms, block.name, &ShaderUniform::name
-        );
-        if (usesBlock) {
+        if (usesParameter(shader, block.name)) {
             blocks.push_back(block);
         }
     }
@@ -84,10 +94,10 @@ Result<GraphicsPipelineHandle> DrawListEncoder::resolveGraphicsPipeline(
 
 Result<void> DrawListEncoder::encodeItems(
     RenderPassEncoder& encoder, std::span<const RenderItem> items,
-    std::span<const ShaderParameterBlock> viewParameters, DepthState depth
+    const PassInputs& pass
 ) {
     for (const auto& item : items) {
-        const auto r = encodeItem(encoder, item, viewParameters, depth);
+        const auto r = encodeItem(encoder, item, pass);
         if (not r) {
             return r;
         }
@@ -96,8 +106,7 @@ Result<void> DrawListEncoder::encodeItems(
 }
 
 Result<void> DrawListEncoder::encodeItem(
-    RenderPassEncoder& encoder, const RenderItem& item,
-    std::span<const ShaderParameterBlock> viewParameters, DepthState depth
+    RenderPassEncoder& encoder, const RenderItem& item, const PassInputs& pass
 ) {
     if (item.primitives.empty()) {
         return {};
@@ -115,7 +124,24 @@ Result<void> DrawListEncoder::encodeItem(
         return Error::unexpected(formats.error());
     }
 
-    const auto parameters = resolveParameters(*shader, item, viewParameters);
+    auto parameters = resolveParameters(*shader, item, pass.viewParameters);
+    Opt<ShaderResourceDependencies> sampledDepthResources;
+    for (const auto& binding : pass.depthBindings) {
+        if (not usesParameter(*shader, binding.parameter.name)) {
+            continue;
+        }
+        parameters.push_back(binding.parameter);
+        if (not sampledDepthResources) {
+            sampledDepthResources = item.sampledResources;
+        }
+        if (not std::ranges::contains(
+                sampledDepthResources->textures, binding.texture
+            )) {
+            sampledDepthResources->textures.push_back(binding.texture);
+        }
+    }
+    const auto& dependencies =
+        sampledDepthResources ? *sampledDepthResources : item.sampledResources;
     bool parametersBound = false;
 
     for (const auto& draw : item.primitives) {
@@ -130,7 +156,7 @@ Result<void> DrawListEncoder::encodeItem(
             .attachmentFormats = *formats,
             .shader = item.shader,
             .vertexLayout = primitive->vertexLayout,
-            .depth = depth,
+            .depth = pass.depth,
         });
         if (not pipeline) {
             return Error::unexpected(pipeline.error());
@@ -141,7 +167,7 @@ Result<void> DrawListEncoder::encodeItem(
         }
 
         if (not parametersBound) {
-            r = encoder.setShaderParameters(parameters, item.sampledResources);
+            r = encoder.setShaderParameters(parameters, dependencies);
             if (not r) {
                 return r;
             }

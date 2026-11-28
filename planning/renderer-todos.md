@@ -2,7 +2,7 @@
 
 ## Frame-local shadow depth
 
-- [ ] **Connect the shadow producer and receiver through a graph-local depth ID.**
+- [x] **Support graph-local depth IDs for shadow producers and receivers.**
   Carry the ID and its texture description in the prepared frame. Resolve it
   after acquiring a GPU frame slot, then use the same handle for the depth
   attachment, the receiver's sampled dependency, and its shader binding.

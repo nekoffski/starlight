@@ -21,24 +21,32 @@ class DrawListEncoder : public kc::NonCopyable, public kc::NonMovable {
 
     void destroyPipelinesForShader(ShaderHandle handle);
 
+    static bool usesParameter(const ShaderDescription& shader, const Str& name);
+
     static std::vector<ShaderParameterBlock> resolveParameters(
         const ShaderDescription& shader, const RenderItem& item,
         std::span<const ShaderParameterBlock> viewParameters
     );
 
    private:
+    struct PassInputs {
+        std::span<const ShaderParameterBlock> viewParameters;
+        std::span<const FrameDepthBinding> depthBindings;
+        DepthState depth;
+    };
+
     Result<GraphicsPipelineHandle> resolveGraphicsPipeline(
         const GraphicsPipelineDescription& description
     );
 
     Result<void> encodeItems(
         RenderPassEncoder& encoder, std::span<const RenderItem> items,
-        std::span<const ShaderParameterBlock> viewParameters, DepthState depth
+        const PassInputs& pass
     );
 
     Result<void> encodeItem(
         RenderPassEncoder& encoder, const RenderItem& item,
-        std::span<const ShaderParameterBlock> viewParameters, DepthState depth
+        const PassInputs& pass
     );
 
     static Result<void> encodePrimitive(

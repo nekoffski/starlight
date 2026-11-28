@@ -176,17 +176,19 @@ class CapturedFrame : public sl::RenderPassRecorder,
     std::vector<std::vector<sl::ShaderParameterBlock>> bindings;
     std::vector<sl::ShaderResourceDependencies> sampledResources;
     std::vector<sl::RenderTarget> targets;
+    std::vector<sl::DepthTextureDescription> depthAcquisitions;
+    std::vector<sl::DepthAttachment> depthAttachments;
+    sl::TextureHandle frameDepthTexture{19, 3};
     sl::Opt<sl::RenderTarget> unavailableTarget;
     sl::Error parameterError;
     bool pipelineBound{false};
     size_t indexedDraws{0};
 
     sl::Result<sl::TextureHandle> acquireSampledDepthTexture(
-        const sl::DepthTextureDescription&
+        const sl::DepthTextureDescription& description
     ) override {
-        return sl::Error::unexpected(
-            sl::ErrorCode::notImplemented, "No depth allocator"
-        );
+        depthAcquisitions.push_back(description);
+        return frameDepthTexture;
     }
 
     sl::Result<void> renderPass(
@@ -194,11 +196,17 @@ class CapturedFrame : public sl::RenderPassRecorder,
         const sl::RenderPassCallback& record
     ) override {
         pipelineBound = false;
-        targets.push_back(description.colorAttachments.front().target);
-        if (unavailableTarget && targets.back() == *unavailableTarget) {
-            return sl::Error::unexpected(
-                sl::ErrorCode::renderSurfaceNotDrawable, "Target is unavailable"
-            );
+        if (not description.colorAttachments.empty()) {
+            targets.push_back(description.colorAttachments.front().target);
+            if (unavailableTarget && targets.back() == *unavailableTarget) {
+                return sl::Error::unexpected(
+                    sl::ErrorCode::renderSurfaceNotDrawable,
+                    "Target is unavailable"
+                );
+            }
+        }
+        if (description.depthAttachment) {
+            depthAttachments.push_back(*description.depthAttachment);
         }
         return record(*this);
     }
@@ -834,11 +842,84 @@ TEST(RenderViews, ChecksPreparedDepthReadsBeforeRecordingTheConsumer) {
     ASSERT_TRUE(renderer.submit({.views = {{.target = SurfaceHandle{0}}}}));
     EXPECT_TRUE(renderer.tick());
     EXPECT_TRUE(device.frame.targets.empty());
+    EXPECT_TRUE(device.frame.depthAcquisitions.empty());
     EXPECT_EQ(device.recordingError.code(), kc::ErrorCode::invalidArgument);
     EXPECT_EQ(
         device.recordingError.message(),
         "Sampled depth requires an earlier pass that stored it"
     );
+}
+
+TEST(RenderViews, ResolvesFrameDepthAfterABusySlotAndBindsItToTheConsumer) {
+    using namespace sl;
+    class DepthPath final : public RenderPath {
+       public:
+        Result<PreparedFrame> prepare(RenderRequest request) const override {
+            const FrameDepthOutput output{
+                .id = {5},
+                .texture = {.width = 8, .height = 16},
+                .clearDepth = 0.5f
+            };
+            return PreparedFrame{
+                .items = std::move(request.scene.items),
+                .passes = {
+                    {.description = {.frameDepthOutput = output}},
+                    {.description =
+                         {
+                             .colorAttachments = {{.target = SurfaceHandle{0}}},
+                             .frameDepthReads = {{output.id, "depthIndex"}},
+                         },
+                     .itemCount = 1},
+                },
+            };
+        }
+    };
+
+    RecordingDevice device;
+    device.busyAttempts = 1;
+    device.shaderDescription.uniforms = {{0, sizeof(u32), "depthIndex"}};
+    Renderer renderer{{}, device, std::make_unique<DepthPath>()};
+    const auto primitive = renderer.createPrimitive(ProceduralGeometry::cube());
+    ASSERT_TRUE(primitive);
+    const RenderItem item{
+        .primitives = {{.primitive = *primitive}}, .shader = device.shader
+    };
+    const RenderRequest request{.scene = {.items = {item}}};
+
+    const auto invalid = renderer.submit(request);
+    ASSERT_FALSE(invalid);
+    EXPECT_EQ(invalid.error().code(), kc::ErrorCode::invalidArgument);
+    EXPECT_FALSE(renderer.tick());
+
+    device.shaderDescription.uniforms.front().size = sizeof(Vec4u);
+    ASSERT_TRUE(renderer.submit(request));
+    EXPECT_TRUE(device.frame.depthAcquisitions.empty());
+    EXPECT_TRUE(renderer.tick());
+    EXPECT_TRUE(device.frame.depthAcquisitions.empty());
+    EXPECT_TRUE(device.frame.depthAttachments.empty());
+    EXPECT_TRUE(renderer.tick());
+    EXPECT_FALSE(renderer.tick());
+
+    ASSERT_EQ(device.frame.depthAcquisitions.size(), 1);
+    EXPECT_EQ(
+        device.frame.depthAcquisitions.front(),
+        (DepthTextureDescription{.width = 8, .height = 16})
+    );
+    ASSERT_EQ(device.frame.depthAttachments.size(), 1);
+    const auto& attachment = device.frame.depthAttachments.front();
+    EXPECT_EQ(attachment.texture, device.frame.frameDepthTexture);
+    EXPECT_EQ(attachment.storeOp, StoreOp::store);
+    EXPECT_FLOAT_EQ(attachment.clearDepth, 0.5f);
+    ASSERT_EQ(device.frame.sampledResources.size(), 1);
+    EXPECT_EQ(
+        device.frame.sampledResources.front().textures,
+        (std::vector{device.frame.frameDepthTexture})
+    );
+    ASSERT_EQ(device.frame.bindings.size(), 1);
+    ASSERT_EQ(device.frame.bindings.front().size(), 1);
+    const auto expected =
+        ShaderParameterBlock::fromValue("depthIndex", Vec4u{19, 0, 0, 0});
+    EXPECT_EQ(device.frame.bindings.front().front().bytes, expected.bytes);
 }
 
 TEST(RenderViews, RetiringATargetDrainsAcceptedFramesAndRejectsLaterRequests) {

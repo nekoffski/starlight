@@ -181,6 +181,16 @@ without an available producer. These declarations cover ordering. Draws still
 declare sampled texture handles in their shader resource dependencies for
 binding and residency.
 
+A prepared graph pass can also declare a frame-local depth output with an ID,
+extent, format, and clear value. During recording, the graph acquires one
+sampled texture for that ID and uses it as a stored depth attachment. A later
+pass can name the same ID and a reflected parameter block. The graph resolves
+it to a 16-byte block containing the texture table index and three zero words.
+The draw encoder adds the resolved texture to the sampled dependencies of
+draws whose shader declares that block.
+[Graph declarations](../src/engine/starlight/renderer/frontend/RenderGraph.hh) ·
+[Draw bindings](../src/engine/starlight/renderer/frontend/DrawListEncoder.cpp)
+
 The RHI boundary uses handles and small descriptions rather than exposing
 Metal objects to `Renderer`. `RenderDevice` owns resource creation, frame
 submission, and GPU idle waiting. `RenderPassRecorder` opens a pass, runs its

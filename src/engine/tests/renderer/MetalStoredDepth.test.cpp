@@ -51,11 +51,12 @@ class ReadbackPassRecorder : public RenderPassRecorder {
     MTL::RenderPassDescriptor& m_outputPass;
 };
 
+constexpr FrameDepthId readbackDepth{5};
+
 void expectStoredDepth(
     MetalContext& context, MetalResourcePool& resources,
     MTL::CommandBuffer* commands, MetalRenderPassRecorder& recorder,
-    RenderGraph& graph, const ShaderResourceDependencies& dependencies,
-    float expectedCenter
+    RenderGraph& graph, TextureHandle image, float expectedCenter
 ) {
     // The depth handle is outside the smaller color array's index range.
     const char* source = R"(
@@ -63,16 +64,17 @@ void expectStoredDepth(
         using namespace metal;
         struct Textures {
             array<texture2d<float>, 1> color;
-            array<depth2d<float>, 2> depth;
+            array<depth2d<float>, 3> depth;
         };
         struct VertexInput { float2 position [[attribute(0)]]; };
         vertex float4 vertexMain(VertexInput input [[stage_in]]) {
             return float4(input.position, 0, 1);
         }
-        fragment float4 fragmentMain(constant Textures& textures [[buffer(0)]]) {
+        fragment float4 fragmentMain(constant Textures& textures [[buffer(0)]],
+                                     constant uint4& depthIndex [[buffer(1)]]) {
             constexpr sampler nearest(coord::normalized, filter::nearest);
-            return float4(textures.depth[1].sample(nearest,float2(0.5)),
-                          textures.depth[1].sample(nearest,float2(0.0625)),
+            return float4(textures.depth[depthIndex.x].sample(nearest,float2(0.5)),
+                          textures.depth[depthIndex.x].sample(nearest,float2(0.0625)),
                           textures.color[0].read(uint2(0,0)).r, 1);
         }
     )";
@@ -89,13 +91,14 @@ void expectStoredDepth(
             {{ShaderStage::vertex, "vertexMain"},
              {ShaderStage::fragment, "fragmentMain"}},
         .vertexInputs = ShaderVertexInputs{{0, ValueType::f32_2x1}},
+        .uniforms = {{1, sizeof(Vec4u), "depthIndex"}},
         .resourceTables = {
             {"textures",
              0,
-             24,
+             32,
              {
                  {ShaderResourceKind::colorTexture, 1, 0, 8, 0},
-                 {ShaderResourceKind::depthTexture, 2, 8, 8, 0},
+                 {ShaderResourceKind::depthTexture, 3, 8, 8, 0},
              }}
         },
     };
@@ -115,12 +118,13 @@ void expectStoredDepth(
     auto* color = reader->colorAttachments()->object(0);
     color->setTexture(output.get());
     color->setStoreAction(MTL::StoreActionStore);
-    const auto depth = dependencies.textures.back();
     graph.addRenderPass(
         {.colorAttachments = {{.target = SurfaceHandle{0}}},
-         .sampledDepthOutputs = {depth}},
-        [pipeline = *readPipeline, vertices = *triangle,
-         &dependencies](RenderPassEncoder& encoder) -> Result<void> {
+         .frameDepthReads = {{readbackDepth, "depthIndex"}}},
+        [pipeline = *readPipeline, vertices = *triangle, image](
+            RenderPassEncoder& encoder,
+            std::span<const FrameDepthBinding> depthBindings
+        ) -> Result<void> {
             if (const auto r = encoder.setPipeline(pipeline); not r) {
                 return r;
             }
@@ -128,8 +132,18 @@ void expectStoredDepth(
                 not r) {
                 return r;
             }
-            if (const auto r = encoder.setShaderParameters({}, dependencies);
-                not r) {
+            if (depthBindings.size() != 1) {
+                return Error::unexpected(
+                    ErrorCode::renderEncodingFailed,
+                    "Expected one depth binding"
+                );
+            }
+            const auto& depth = depthBindings.front();
+            const auto r = encoder.setShaderParameters(
+                std::span(&depth.parameter, 1),
+                {.textures = {image, depth.texture}}
+            );
+            if (not r) {
                 return r;
             }
             return encoder.draw(3);
@@ -317,7 +331,8 @@ TEST_P(StoredDepth, SamplesDepthInALaterPass) {
             .texture = *depth, .clearDepth = 0.75f, .storeOp = StoreOp::store
         }
     };
-    const auto record = [&](RenderPassEncoder& encoder) -> Result<void> {
+    const auto record = [&](RenderPassEncoder& encoder,
+                            bool checkFeedback) -> Result<void> {
         const auto formats = encoder.attachmentFormats();
         if (not formats) {
             return Error::unexpected(formats.error());
@@ -330,8 +345,9 @@ TEST_P(StoredDepth, SamplesDepthInALaterPass) {
             if (not r) {
                 return r;
             }
-            const auto feedback = encoder.setShaderParameters({}, dependencies);
-            EXPECT_FALSE(feedback);
+            if (checkFeedback) {
+                EXPECT_FALSE(encoder.setShaderParameters({}, dependencies));
+            }
             r = encoder.setShaderParameters({}, {});
             if (not r) {
                 return r;
@@ -344,13 +360,27 @@ TEST_P(StoredDepth, SamplesDepthInALaterPass) {
         }
         return {};
     };
+    const auto recordImported = [&](RenderPassEncoder& encoder) {
+        return record(encoder, true);
+    };
     auto invalid = pass;
     invalid.depthAttachment->texture = *image;
-    EXPECT_FALSE(recorder.renderPass(invalid, record));
+    EXPECT_FALSE(recorder.renderPass(invalid, recordImported));
+    ASSERT_TRUE(recorder.renderPass(pass, recordImported));
     RenderGraph graph;
-    graph.addRenderPass({.depthAttachment = pass.depthAttachment}, record);
+    graph.addRenderPass(
+        {.frameDepthOutput =
+             FrameDepthOutput{
+                 .id = readbackDepth,
+                 .texture = {.width = 8, .height = 8},
+                 .clearDepth = 0.75f,
+             }},
+        [&](RenderPassEncoder& encoder, std::span<const FrameDepthBinding>) {
+            return record(encoder, false);
+        }
+    );
     expectStoredDepth(
-        context, resources, commands, recorder, graph, dependencies,
+        context, resources, commands, recorder, graph, *image,
         drawTriangle ? 0.0f : 0.75f
     );
 
@@ -361,7 +391,7 @@ TEST_P(StoredDepth, SamplesDepthInALaterPass) {
     EXPECT_EQ(replacement->id, depth->id);
     auto* nextCommands = context.commandQueue().commandBuffer();
     MetalRenderPassRecorder next{resources, nextCommands, depthTextures};
-    EXPECT_FALSE(next.renderPass(pass, record));
+    EXPECT_FALSE(next.renderPass(pass, recordImported));
 }
 
 INSTANTIATE_TEST_SUITE_P(

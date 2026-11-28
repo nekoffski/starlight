@@ -250,11 +250,8 @@ Result<TextureHandle> MetalResourcePool::availableTextureHandle() const {
 Result<TextureHandle> MetalResourcePool::createDepthTexture(
     const DepthTextureDescription& description
 ) {
-    if (description.format != DepthFormat::depth32float ||
-        not validTextureSize(description.width, description.height)) {
-        return Error::unexpected(
-            kc::ErrorCode::invalidArgument, "Invalid depth texture description"
-        );
+    if (const auto r = description.validate(); not r) {
+        return Error::unexpected(r.error());
     }
     const auto handle = availableTextureHandle();
     if (not handle) {

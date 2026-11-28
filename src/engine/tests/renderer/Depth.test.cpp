@@ -67,13 +67,12 @@ class DepthRecorder : public RenderPassRecorder {
     std::vector<Str> passes;
     Str failedPass;
     Opt<ErrorCode> failure;
+    u32 depthAcquisitions{0};
 
     Result<TextureHandle> acquireSampledDepthTexture(
         const DepthTextureDescription&
     ) override {
-        return Error::unexpected(
-            ErrorCode::notImplemented, "No depth allocator"
-        );
+        return TextureHandle{depthAcquisitions++, 1};
     }
 
     Result<void> renderPass(
@@ -88,7 +87,55 @@ class DepthRecorder : public RenderPassRecorder {
     }
 };
 
-Result<void> recordEmptyPass(RenderPassEncoder&) { return {}; }
+Result<void> recordEmptyPass(
+    RenderPassEncoder&, std::span<const FrameDepthBinding>
+) {
+    return {};
+}
+
+TEST(RenderGraph, RejectsMultipleWritersForTheSameFrameDepthOutput) {
+    const FrameDepthOutput depth{
+        .id = {1}, .texture = {.width = 8, .height = 8}
+    };
+    RenderGraph graph;
+    graph.addRenderPass({.frameDepthOutput = depth}, recordEmptyPass);
+    graph.addRenderPass({.frameDepthOutput = depth}, recordEmptyPass);
+
+    DepthRecorder recorder;
+    const auto r = graph.record(recorder);
+    ASSERT_FALSE(r);
+    EXPECT_EQ(r.error().message(), "Conflicting frame depth output: 1");
+    EXPECT_EQ(recorder.depthAcquisitions, 1);
+    EXPECT_EQ(recorder.passes.size(), 1);
+}
+
+TEST(RenderGraph, RejectsReadingFrameDepthFromASkippedProducer) {
+    const FrameDepthOutput depth{
+        .id = {1}, .texture = {.width = 8, .height = 8}
+    };
+    RenderGraph graph;
+    graph.addRenderPass(
+        {.label = "producer",
+         .colorAttachments = {{.target = SurfaceHandle{0}}},
+         .unavailableSurface = UnavailableSurfacePolicy::skipPass,
+         .frameDepthOutput = depth},
+        recordEmptyPass
+    );
+    graph.addRenderPass(
+        {.frameDepthReads = {{depth.id, "depthIndex"}}}, recordEmptyPass
+    );
+
+    DepthRecorder recorder;
+    recorder.failedPass = "producer";
+    recorder.failure = ErrorCode::renderSurfaceNotDrawable;
+    const auto r = graph.record(recorder);
+    ASSERT_FALSE(r);
+    EXPECT_EQ(
+        r.error().message(),
+        "Sampled depth requires an earlier pass that stored it"
+    );
+    EXPECT_EQ(recorder.passes, (std::vector<Str>{"producer"}));
+}
 
 TEST(RenderGraph, OwnsDepthAttachmentSnapshotsWithoutRequiringOneForEveryPass) {
     RenderGraph graph;
