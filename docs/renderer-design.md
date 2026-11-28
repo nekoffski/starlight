@@ -303,6 +303,17 @@ an attachment, resize/reuse and attachment replacement while commands retain it.
 samples stored depth in a later graph pass. It verifies both a clear-only
 producer and a producer that draws a triangle.
 
+The renderer's `lighting/` directory contains
+[`DirectionalShadowProjection::fit`](../src/engine/starlight/renderer/lighting/DirectionalShadowProjection.hh).
+It computes a world-to-shadow clip matrix from a camera and a direction toward
+the light without using the frame graph or device. It fits the camera's
+finite 0..1 frustum in light space after capping
+its depth along view -Z at the shadow distance. A separate caster reach
+extends the light's near plane in world units, allowing off-camera geometry
+toward the light to cast onto visible receivers. The CPU tests cover coverage
+limits, independent camera transforms, and nearly vertical lights.
+[Projection tests](../src/engine/tests/renderer/DirectionalShadowProjection.test.cpp)
+
 ## Current boundaries
 
 The implemented backend is Metal. `Platform::createRenderDevice()` selects it
