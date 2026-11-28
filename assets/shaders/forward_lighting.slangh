@@ -1,0 +1,5 @@
+struct ForwardLightingParameters {
+    float4 directionToAndIntensity;
+};
+
+ConstantBuffer<ForwardLightingParameters> forwardLighting;

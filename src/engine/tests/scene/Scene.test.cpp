@@ -4,9 +4,56 @@
 
 #include <limits>
 
+#include "starlight/scene/RenderRequestBuilder.hh"
+
 namespace {
 
 using namespace sl;
+
+TEST(Scene, RenderRequestRetainsTheSameImmutableDirectionalLight) {
+    Scene scene;
+    scene.addDirectionalLight({.intensity = 0.5f});
+
+    const auto request = RenderRequestBuilder{}.addScene(scene).build();
+    ASSERT_TRUE(request);
+    ASSERT_EQ(request->scene.directionalLights.size(), 1);
+    EXPECT_EQ(
+        request->scene.directionalLights.front(),
+        scene.directionalLights().front()
+    );
+
+    scene.addDirectionalLight({.intensity = 1.0f});
+    const auto updated = RenderRequestBuilder{}.addScene(scene).build();
+    ASSERT_TRUE(updated);
+    ASSERT_EQ(updated->scene.directionalLights.size(), 2);
+    EXPECT_EQ(
+        updated->scene.directionalLights.front(),
+        request->scene.directionalLights.front()
+    );
+    EXPECT_EQ(
+        updated->scene.directionalLights.back(),
+        scene.directionalLights().back()
+    );
+    EXPECT_EQ(request->scene.directionalLights.size(), 1);
+    EXPECT_EQ(request->scene.directionalLights.front()->intensity, 0.5f);
+}
+
+TEST(Scene, RequestAssemblyRetainsLightsFromEachScene) {
+    Scene first;
+    first.addDirectionalLight({.intensity = 0.5f});
+    Scene second;
+    second.addDirectionalLight({.intensity = 0.75f});
+
+    const auto request =
+        RenderRequestBuilder{}.addScene(first).addScene(second).build();
+    ASSERT_TRUE(request);
+    EXPECT_EQ(
+        request->scene.directionalLights, (std::vector{
+                                              first.directionalLights().front(),
+                                              second.directionalLights().front()
+                                          })
+    );
+}
 
 TEST(Scene, KeepsStableIdsAcrossRemovalAndNeverReusesThem) {
     const auto model = Model::create({{}});

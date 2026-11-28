@@ -3,6 +3,7 @@
 #include <vector>
 
 #include "starlight/core/Core.hh"
+#include "starlight/renderer/core/DirectionalLight.hh"
 #include "starlight/renderer/core/Primitive.hh"
 #include "starlight/renderer/core/Shader.hh"
 #include "starlight/renderer/core/Texture.hh"
@@ -18,6 +19,7 @@ struct RenderItem {
 
 struct RenderScene {
     std::vector<RenderItem> items;
+    std::vector<DirectionalLightRef> directionalLights;
 };
 
 }  // namespace sl

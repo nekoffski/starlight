@@ -14,9 +14,12 @@ bytecode, reflection, vertex/index bytes, or pixels; callers can change or free
 original arrays after the proxy call. Sampler descriptions are also values.
 Surface creation instead carries a shared surface provider.
 
-Frame submission copies views, scene items, parameter-block bytes, and declared
-resource dependencies. Primitive selections include a handle and optional index
-range; these values are copied too. Handles in that copy do not themselves own GPU objects.
+Frame submission copies views, including their camera matrices when provided,
+scene items, parameter blocks, and declared resource dependencies. It retains
+references to the same immutable lights held by their scenes. Each call to
+`addScene()` collects the scene's current light list. Adding a light afterward
+affects later calls to `addScene()`. Submission also copies primitive selections,
+which include a handle and optional index range. Handles identify GPU objects.
 
 [`RendererCommand`](../src/engine/starlight/renderer/executor/RendererCommand.hh)
 is a variant of payloads and promises.

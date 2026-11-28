@@ -5,6 +5,12 @@
 
 namespace sl {
 
+void Scene::addDirectionalLight(DirectionalLight light) {
+    m_directionalLights.push_back(
+        std::make_shared<const DirectionalLight>(light)
+    );
+}
+
 Result<EntityId> Scene::addModel(ModelRef model, Mat4f modelToWorld) {
     if (not model || not isFinite(modelToWorld)) {
         return Error::unexpected(

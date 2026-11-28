@@ -110,10 +110,10 @@ from the engine-side [camera](camera.md). The vertex shader computes
 GLM stores matrix columns contiguously, matching the explicit shader compilation
 layout. No CPU transpose or backend-specific transform command is involved.
 The sandbox replaces the cube's object matrix with a tilted-axis rotation and
-uniform scale, and view matrices from the orbit-controlled camera each frame. Each RenderView owns its camera blocks,
-and all scene items retain their draw blocks. Frame submission owns a copy, so
-subsequent updates do not mutate already accepted requests. UV coordinates come
-from the vertex texture-coordinate attribute.
+uniform scale, and copies matrices from the orbit-controlled camera into its
+`RenderView` each frame. The forward path packs the matrices into a view block
+owned by the queued frame. UV coordinates come from the vertex texture-coordinate
+attribute.
 
 This path establishes 4x4 matrix transfer. Other aggregate layouts still need
 caller-supplied padding compatible with target reflection; there is no automatic
@@ -197,8 +197,8 @@ Request assembly belongs to the CPU scene module; the material module has no
 dependency on render requests. A successful build does not prove GPU resource
 liveness or renderer acceptance. [Acceptance and recording](../src/engine/starlight/renderer/frontend/Renderer.cpp)
 combine each item's material/draw blocks with the view blocks declared by that
-item's shader. One view can supply lighting to a shader that declares it and
-camera data to multiple shaders. `ShaderParameterValidator::validateAll()` checks
+item's shader. A view can supply camera data to multiple shaders.
+`ShaderParameterValidator::validateAll()` checks
 the selected list directly against reflection. Unknown item blocks, missing or
 wrong-sized required blocks, and overlapping names reject acceptance. View block
 names must be unique even if no item reads them. Requests without views require
@@ -281,13 +281,17 @@ colors. Both meshes use the same upload from
 Each cube supplies its own `transform` matrix.
 
 The shared vertex shader transforms normals into world space using the model
-matrix for rotation and uniform scale. The sandbox supplies one `light` block
-per view. Its `Vec4f` contains a unit world-space vector pointing toward the
-light in XYZ and diffuse intensity in W. The lit shader applies a fixed ambient
-term plus directional diffuse lighting to the warm cube's tinted texture.
-The unlit shader displays the cool cube's tinted texture. Both draw in the
-opaque depth-tested pass. [Lit shader](../assets/shaders/simple.slang) ·
-[Unlit shader](../assets/shaders/unlit.slang)
+matrix for rotation and uniform scale. The sandbox sets an immutable
+`DirectionalLight` on its CPU scene. The forward path supplies it to each opaque
+pass through the reserved `forwardLighting` block. The packed `Vec4f`
+contains a unit world-space vector pointing toward the light in XYZ and diffuse
+intensity in W. With zero scene lights all four components are zero. The stock
+lit shader declares the block and applies fixed ambient and directional diffuse
+lighting to the warm cube's tinted texture. The unlit shader displays the cool
+cube's tinted texture. Both draw in the opaque depth-tested pass.
+[Forward path](../src/engine/starlight/renderer/frontend/ForwardRenderPath.cpp) ·
+[Lighting block](../assets/shaders/forward_lighting.slangh) ·
+[Lit shader](../assets/shaders/simple.slang) · [Unlit shader](../assets/shaders/unlit.slang)
 
 ## Engine-thread asset ownership
 

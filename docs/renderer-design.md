@@ -34,7 +34,10 @@ parameter blocks, including the sandbox's model-to-world transform matrix.
 The request also declares the textures and samplers that its
 shaders may access, including indirect accesses. Each view names an attached
 surface through a `SurfaceHandle` and owns its own shader parameter blocks.
-The sandbox puts copied view/projection matrices there. See [Cameras](camera.md).
+The sandbox supplies each view's camera matrices as a typed snapshot. The
+render scene retains references to the directional lights supplied by its CPU
+scenes.
+See [Cameras](camera.md) and [Scene](../src/engine/starlight/scene/Scene.hh).
 The renderer queues an owned frame plan after preparation and validation.
 `RendererProxy::submit()` waits for acceptance.
 
@@ -125,8 +128,16 @@ A path prepares a `PreparedFrame` with owned attachments, pass parameters,
 draw items and sampled dependencies. Each pass selects a range from the frame's
 draw items. The renderer validates the plan before queueing it.
 
-For each view, `ForwardRenderPath`
-adds one opaque pass and supplies its depth-test and write policy.
+`ForwardRenderPath` packs finite typed camera matrices into each view's `view`
+block. It packs a normalized direction and intensity into the reserved
+`forwardLighting` block shared by the draws in each opaque pass.
+A scene with zero lights supplies zero direct illumination. The path rejects
+multiple light references, missing references, nonfinite inputs, zero
+directions, and negative intensities before queueing. A custom draw can still
+supply its own data in a block named `light`.
+
+For each view, the path adds one opaque pass and supplies its depth-test and
+write policy.
 Its attachment uses the request's clear color, `LoadOp::clear`, and
 `StoreOp::store`. Every pass draws all scene items; a view does not filter the
 scene. For each item, recording selects view blocks the same way as acceptance.
@@ -266,10 +277,10 @@ also draws depth and checks covered and uncovered pixels.
 
 The implemented backend is Metal. `Platform::createRenderDevice()` selects it
 for Metal builds; the Vulkan branch has no device implementation. The renderer
-has no compute or copy passes, render graph dependency tracking, offscreen color
-outputs or a renderer lighting system. The sandbox supplies a single world-space
-directional light through a view block. One cube uses the lit shader and the other
-uses the unlit shader. Depth testing handles occlusion between them.
+has no compute or copy passes, render graph dependency tracking, or offscreen
+color outputs. The stock forward path supports a single world-space directional
+light. One sandbox cube uses the lit shader and the other uses the unlit shader.
+Depth testing handles occlusion between them.
 Materials are CPU parameter values,
 not a surface shading model, GPU material table, or pass-specific shader system.
 Uploaded color textures have one mip

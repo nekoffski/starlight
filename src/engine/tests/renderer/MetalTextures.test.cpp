@@ -9,6 +9,8 @@
 #include "starlight/geometry/ProceduralGeometry.hh"
 #include "starlight/math/Math.hh"
 #include "starlight/platform/metal/MetalRenderPass.hh"
+#include "starlight/renderer/frontend/DrawListEncoder.hh"
+#include "starlight/renderer/frontend/ForwardRenderPath.hh"
 #include "starlight/renderer/frontend/RenderRequest.hh"
 
 namespace {
@@ -466,17 +468,47 @@ TEST(MetalTextures, DirectionalLightStaysInWorldSpaceWithUnlitCube) {
                        glm::translate(identity, Vec3f{0, 0, -0.5f});
     struct LightingCase {
         Mat4f worldToView;
-        Vec4f light;
+        std::vector<DirectionalLightRef> lights;
         u8 expectedRed;
     };
-    const Vec4f frontLight{0.0f, 0.0f, -1.0f, 0.75f};
+    const auto frontLight = std::make_shared<const DirectionalLight>(
+        DirectionalLight{.directionTo = {0, 0, -2}, .intensity = 0.75f}
+    );
+    const auto backLight = std::make_shared<const DirectionalLight>(
+        DirectionalLight{.directionTo = {0, 0, 1}, .intensity = 0.75f}
+    );
     const std::array lightingCases{
-        LightingCase{identity, frontLight, 255},
-        LightingCase{orbit, frontLight, 255},
-        LightingCase{orbit, {0.0f, 0.0f, -1.0f, 0.0f}, 64},
-        LightingCase{orbit, {0.0f, 0.0f, 1.0f, 0.75f}, 64},
+        LightingCase{identity, {frontLight}, 255},
+        LightingCase{orbit, {frontLight}, 255},
+        LightingCase{orbit, {}, 64},
+        LightingCase{orbit, {backLight}, 64},
     };
+    const auto makeItem = [&](f32 x, Vec4f baseColor) {
+        const auto modelToWorld = glm::scale(
+            glm::translate(identity, Vec3f{x, 0.0f, 0.5f}), Vec3f{0.4f}
+        );
+        return RenderItem{
+            .parameters = {
+                ShaderParameterBlock::fromValue("draw", slots),
+                ShaderParameterBlock::fromValue("baseColor", baseColor),
+                ShaderParameterBlock::fromValue("transform", modelToWorld),
+            },
+        };
+    };
+    const auto litItem = makeItem(-0.5f, {1, 0, 0, 1});
+    const auto unlitItem = makeItem(0.5f, {0, 0, 1, 1});
     for (const auto& test : lightingCases) {
+        const auto frame = ForwardRenderPath{}.prepare({
+            .scene =
+                {.items = {litItem, unlitItem},
+                 .directionalLights = test.lights},
+            .views = {
+                {.camera = CameraMatrices{.worldToView = test.worldToView}}
+            },
+        });
+        ASSERT_TRUE(frame) << frame.error().message();
+        ASSERT_EQ(frame->passes.size(), 1);
+
         auto* commands = context.commandQueue().commandBuffer();
         auto* native = commands->renderCommandEncoder(pass);
         ASSERT_NE(native, nullptr);
@@ -484,24 +516,13 @@ TEST(MetalTextures, DirectionalLightStaysInWorldSpaceWithUnlitCube) {
             MetalRenderPassEncoder encoder{resources, native, *pass, *depth};
             ASSERT_TRUE(encoder.setVertexBuffer({.handle = *vertices}));
             ASSERT_TRUE(encoder.setIndexBuffer({.handle = *indices}));
-            const auto draw = [&](GraphicsPipelineHandle pipeline, f32 x,
-                                  Vec4f baseColor) {
+            const auto draw = [&](GraphicsPipelineHandle pipeline,
+                                  const ShaderDescription& shader,
+                                  const RenderItem& item) {
                 ASSERT_TRUE(encoder.setPipeline(pipeline));
-                const auto modelToWorld = glm::scale(
-                    glm::translate(identity, Vec3f{x, 0.0f, 0.5f}), Vec3f{0.4f}
+                const auto parameters = DrawListEncoder::resolveParameters(
+                    shader, item, frame->passes.front().parameters
                 );
-                const CameraMatrices view{.worldToView = test.worldToView};
-                std::vector parameters{
-                    ShaderParameterBlock::fromValue("draw", slots),
-                    ShaderParameterBlock::fromValue("baseColor", baseColor),
-                    ShaderParameterBlock::fromValue("transform", modelToWorld),
-                    ShaderParameterBlock::fromValue("view", view),
-                };
-                if (pipeline == *litPipeline) {
-                    parameters.push_back(
-                        ShaderParameterBlock::fromValue("light", test.light)
-                    );
-                }
                 const auto r =
                     encoder.setShaderParameters(parameters, sampledResources);
                 ASSERT_TRUE(r) << r.error().message();
@@ -509,8 +530,8 @@ TEST(MetalTextures, DirectionalLightStaysInWorldSpaceWithUnlitCube) {
                     encoder.drawIndexed({.indexCount = cube.indexCount})
                 );
             };
-            draw(*litPipeline, -0.5f, Vec4f{1.0f, 0.0f, 0.0f, 1.0f});
-            draw(*unlitPipeline, 0.5f, Vec4f{0.0f, 0.0f, 1.0f, 1.0f});
+            draw(*litPipeline, *lit, frame->items[0]);
+            draw(*unlitPipeline, *unlit, frame->items[1]);
         }
         commands->commit();
         commands->waitUntilCompleted();

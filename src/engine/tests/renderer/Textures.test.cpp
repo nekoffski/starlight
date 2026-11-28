@@ -4,6 +4,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <string_view>
 #include <unordered_set>
 
@@ -428,6 +429,142 @@ TEST(RenderViews, RecordsIndependentViewSnapshotsForTheSameScene) {
                                   sl::SurfaceHandle{0}, sl::SurfaceHandle{1}
                               })
     );
+}
+
+constexpr auto forwardLightingBlock = "forwardLighting";
+
+TEST(ForwardRenderPath, BindsSharedLightingAndPreservesCustomLightBlocks) {
+    using namespace sl;
+    class MixedShadersDevice : public RecordingDevice {
+       public:
+        const ShaderHandle customShader{8, 2};
+        const ShaderDescription customDescription{
+            .vertexInputs = ShaderVertexInputs{},
+            .uniforms = {
+                {0, sizeof(CameraMatrices), "view"}, {1, sizeof(Vec4f), "light"}
+            },
+        };
+
+        const ShaderDescription* getShaderDescription(
+            ShaderHandle handle
+        ) const override {
+            return handle == customShader
+                       ? &customDescription
+                       : RecordingDevice::getShaderDescription(handle);
+        }
+    } device;
+    device.shaderDescription.uniforms = {
+        {0, sizeof(CameraMatrices), "view"},
+        {1, sizeof(Vec4f), forwardLightingBlock}
+    };
+    Renderer renderer{{}, device};
+    const auto primitive = renderer.createPrimitive(ProceduralGeometry::cube());
+    ASSERT_TRUE(primitive);
+    const CameraMatrices first;
+    const CameraMatrices second{
+        .worldToView = glm::translate(Mat4f{1.0f}, Vec3f{2, 0, 0})
+    };
+    const auto customLight =
+        ShaderParameterBlock::fromValue("light", Vec4f{1, 2, 3, 4});
+    const auto stockLight = ShaderParameterBlock::fromValue(
+        forwardLightingBlock, Vec4f{0, 1, 0, 0.75f}
+    );
+    const auto light = std::make_shared<const DirectionalLight>(
+        DirectionalLight{.directionTo = {0, 2, 0}, .intensity = 0.75f}
+    );
+    RenderRequest request{
+        .scene =
+            {.items =
+                 {
+                     {.primitives = {{.primitive = *primitive}},
+                      .shader = device.shader},
+                     {.primitives = {{.primitive = *primitive}},
+                      .shader = device.customShader,
+                      .parameters = {customLight}},
+                 },
+             .directionalLights = {light}},
+        .views = {
+            {.target = SurfaceHandle{0}, .camera = first},
+            {.target = SurfaceHandle{1}, .camera = second}
+        },
+    };
+    ASSERT_TRUE(renderer.submit(request));
+    request.views.clear();
+    request.scene.directionalLights.clear();
+    ASSERT_TRUE(renderer.tick());
+
+    const auto& bindings = device.frame.bindings;
+    ASSERT_EQ(bindings.size(), 4);
+    EXPECT_EQ(device.frame.indexedDraws, 4);
+    const auto firstView = ShaderParameterBlock::fromValue("view", first);
+    const auto secondView = ShaderParameterBlock::fromValue("view", second);
+    for (u64 viewIndex = 0; viewIndex < 2; ++viewIndex) {
+        const auto& view = viewIndex == 0 ? firstView : secondView;
+        const auto& stockBlocks = bindings[2 * viewIndex];
+        const auto& customBlocks = bindings[2 * viewIndex + 1];
+        ASSERT_EQ(stockBlocks.size(), 2);
+        ASSERT_EQ(customBlocks.size(), 2);
+        EXPECT_EQ(stockBlocks[0].bytes, view.bytes);
+        EXPECT_EQ(stockBlocks[1].name, stockLight.name);
+        EXPECT_EQ(stockBlocks[1].bytes, stockLight.bytes);
+        EXPECT_EQ(customBlocks[0].name, customLight.name);
+        EXPECT_EQ(customBlocks[0].bytes, customLight.bytes);
+        EXPECT_EQ(customBlocks[1].bytes, view.bytes);
+    }
+}
+
+TEST(ForwardRenderPath, RejectsInvalidTypedInputsBeforeQueueing) {
+    using namespace sl;
+    RecordingDevice device;
+    device.shaderDescription.uniforms = {
+        {0, sizeof(CameraMatrices), "view"},
+        {1, sizeof(Vec4f), forwardLightingBlock}
+    };
+    Renderer renderer{{}, device};
+    RenderRequest request{
+        .scene = {.items = {{.shader = device.shader}}},
+        .views = {{.target = SurfaceHandle{0}, .camera = CameraMatrices{}}},
+    };
+    const auto expectRejected = [&](std::string_view message) {
+        const auto r = renderer.submit(request);
+        ASSERT_FALSE(r);
+        EXPECT_EQ(r.error().code(), kc::ErrorCode::invalidArgument);
+        EXPECT_EQ(r.error().message(), message);
+        EXPECT_FALSE(renderer.tick());
+    };
+    request.scene.directionalLights = {nullptr};
+    expectRejected("Missing directional light reference");
+
+    const auto infinity = std::numeric_limits<f32>::infinity();
+    for (const auto& light : std::array{
+             DirectionalLight{.directionTo = {0, 0, 0}},
+             DirectionalLight{.directionTo = {infinity, 0, 0}},
+             DirectionalLight{.intensity = -1.0f},
+             DirectionalLight{.intensity = infinity},
+         }) {
+        request.scene.directionalLights = {
+            std::make_shared<const DirectionalLight>(light)
+        };
+        expectRejected("Invalid directional light");
+    }
+
+    const auto light = std::make_shared<const DirectionalLight>();
+    request.scene.directionalLights = {light, light};
+    expectRejected("The forward path supports one directional light");
+
+    request.scene.directionalLights = {light};
+    request.views.front().camera->worldToView[0][0] = infinity;
+    expectRejected("Invalid camera matrices");
+    request.views.front().camera = CameraMatrices{};
+
+    auto& parameters = request.scene.items.front().parameters;
+    parameters.push_back(
+        ShaderParameterBlock::fromValue(forwardLightingBlock, Vec4f{1.0f})
+    );
+    expectRejected("Duplicate shader parameter block: forwardLighting");
+
+    parameters.clear();
+    EXPECT_TRUE(renderer.submit(request));
 }
 
 TEST(RenderViews, SkipsUnavailableTargetAndRecordsTheNextView) {

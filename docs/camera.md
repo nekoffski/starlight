@@ -1,10 +1,10 @@
 # Cameras and view parameters
 
 [`Camera`](../src/engine/starlight/camera/Camera.hh) exposes
-`matrices(aspectRatio)`, returning an owned `CameraMatrices` value containing
+`matrices(aspectRatio)`, returning an owned
+[`CameraMatrices`](../src/engine/starlight/math/CameraMatrices.hh) value containing
 `worldToView` and `viewToClip`. Its `worldToClip()` helper multiplies projection
-by view. Camera objects stay on the engine side; renderer messages contain
-copied shader blocks rather than camera references or handles.
+by view. Renderer messages carry matrix snapshots by value.
 Camera implementations inherit the interface's noncopyable/nonmovable contract;
 matrix snapshots remain copyable values.
 
@@ -79,15 +79,20 @@ sandbox controls.
 ## Submission and shader layout
 
 Each [`RenderView`](../src/engine/starlight/renderer/frontend/RenderRequest.hh)
-owns a target and named parameter blocks. The sandbox copies `CameraMatrices`
-into a `view` block for that view and supplies a model-to-world `transform` block
-per draw. Its shader computes `projection * view * model * position` using
-column-major matrices and `mul(matrix, vector)`.
+owns a target, named parameter blocks, and optional `CameraMatrices`. The
+sandbox supplies the typed matrices. The
+[`ForwardRenderPath`](../src/engine/starlight/renderer/frontend/ForwardRenderPath.cpp)
+checks both matrices for finite values and packs them into the stock `view`
+block. Callers can also supply raw view blocks. The scene builder supplies the
+model-to-world `transform` block per model draw. The shader computes
+`projection * view * model * position` using column-major matrices and
+`mul(matrix, vector)`.
 
 The [shared vertex shader](../assets/shaders/textured.slangh) declares a 128-byte view block
-(two float4x4 matrices) and a 64-byte transform block. Shader reflection determines
-their bindings. Neither the renderer nor the backend reserves a camera block
-name or depends on an Euler camera type.
+(two float4x4 matrices) and a 64-byte transform block. Shader reflection
+determines their bindings. Custom draws can supply a block named `view` through
+a raw view. When typed matrices are present, the generated `view` block must
+have a unique name within that pass's parameters.
 
 [`RenderRequestBuilder`](../src/engine/starlight/scene/RenderRequestBuilder.cpp)
 assembles the request. For each item and view, acceptance combines the item's
@@ -96,12 +101,12 @@ Unknown item blocks, missing required blocks, size mismatches and duplicate
 names are errors. With no views, acceptance requires complete material/draw
 blocks. This validation applies to raw and builder-produced requests.
 
-The builder copies view blocks when added and retains shared materials.
-Later camera edits do not change collected view bytes. Requests retain view and
-draw blocks separately; [`Renderer::recordFrame()`](../src/engine/starlight/renderer/frontend/Renderer.cpp)
-uses the same view block selection when binding parameters. Submission owns a
-copy of the camera and request data. Declare resources that view bytes can select
-in the affected items' sampled lists and in the frame resource list.
+The builder stores views by value and retains shared materials. The queued frame
+owns the prepared view blocks even if the camera moves again.
+[`DrawListEncoder`](../src/engine/starlight/renderer/frontend/DrawListEncoder.cpp)
+uses the same view block selection as acceptance when binding parameters.
+Declare resources that view bytes can select in the affected items' sampled
+lists and in the frame resource list.
 
 Every view renders the same scene items. The renderer's opaque pass selects depth behavior independently
 of the camera matrices; views contain no depth switch. See

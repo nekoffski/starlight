@@ -1,6 +1,10 @@
 #pragma once
 
+#include <span>
+#include <vector>
+
 #include "starlight/asset/Model.hh"
+#include "starlight/renderer/core/DirectionalLight.hh"
 
 namespace sl {
 
@@ -20,8 +24,14 @@ class Scene {
 
     std::vector<ModelInstance> modelInstances() const { return m_instances; }
 
+    void addDirectionalLight(DirectionalLight light);
+    std::span<const DirectionalLightRef> directionalLights() const {
+        return m_directionalLights;
+    }
+
    private:
     std::vector<ModelInstance> m_instances;
+    std::vector<DirectionalLightRef> m_directionalLights;
     // Zero is invalid. IDs are scene-local and never reused after removal.
     u64 m_lastEntity{0};
 };

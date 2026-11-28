@@ -91,6 +91,8 @@ its compiler profile; bootstrap again afterward.
 - Keep functions focused. Prefer standalone implementation helpers for separable
   work; keep method groups and adjacent type/command declarations separated by
   blank lines. Use named types for repeated or long container declarations.
+- Use comments to explain non-obvious logic, invariants, or interface contracts.
+  Let clear names and code structure describe the routine steps.
 - Group statements by purpose within functions. Use one blank line between
   distinct steps such as validation, preparation, and drawing. Keep closely
   related statements together, such as a lookup and its immediate error check.

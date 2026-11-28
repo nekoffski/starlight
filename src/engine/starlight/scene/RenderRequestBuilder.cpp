@@ -105,6 +105,12 @@ Result<RenderItem> prepareDraw(const PrimitiveBatchDraw& draw) {
 }  // namespace
 
 RenderRequestBuilder& RenderRequestBuilder::addScene(const Scene& scene) {
+    const auto lights = scene.directionalLights();
+    auto& directionalLights = m_request.scene.directionalLights;
+    directionalLights.insert(
+        directionalLights.end(), lights.begin(), lights.end()
+    );
+
     for (auto& instance : scene.modelInstances()) {
         addModel({
             .model = std::move(instance.model),

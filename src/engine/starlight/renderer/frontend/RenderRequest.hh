@@ -3,7 +3,7 @@
 #include <vector>
 
 #include "starlight/core/Core.hh"
-#include "starlight/math/Math.hh"
+#include "starlight/math/CameraMatrices.hh"
 #include "starlight/renderer/core/RenderResource.hh"
 #include "starlight/renderer/core/Texture.hh"
 #include "starlight/renderer/frontend/RenderScene.hh"
@@ -14,6 +14,7 @@ struct RenderView {
     SurfaceHandle target;
     // Shared blocks selected by name from each item's shader reflection.
     std::vector<ShaderParameterBlock> parameters;
+    Opt<CameraMatrices> camera;
 };
 
 struct RenderRequest {
