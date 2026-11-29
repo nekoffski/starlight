@@ -40,11 +40,12 @@ remain. Full SDL cleanup runs when no initialized subsystems remain.
 All window queries, polling, creation, and destruction use the main thread,
 checked with `log::expect` in Debug and Release.
 
-The [sandbox](../src/sandbox/main.cpp) polls before dispatching notifications:
+[`Application::pump(window)`](../src/engine/starlight/app/Application.cpp)
+publishes asset updates, polls native events, and dispatches notifications
+in that order. The [sandbox](../src/sandbox/main.cpp) then reads held input:
 
 ```cpp
-window->pollEvents();
-events.dispatch();
+kc::unwrap(app.pump(*window));
 
 if (window->isPressed(Key::w)) {
     // Continuous movement uses SDL's current held state.

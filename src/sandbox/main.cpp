@@ -2,7 +2,7 @@
 #include <kcore/Unwrap.hh>
 #include <kcore/io/FileSystem.hh>
 
-#include "starlight/asset/AssetSystem.hh"
+#include "starlight/app/Application.hh"
 #include "starlight/asset/MaterialBuilder.hh"
 #include "starlight/asset/Model.hh"
 #include "starlight/asset/Texture.hh"
@@ -10,13 +10,11 @@
 #include "starlight/core/Config.hh"
 #include "starlight/core/Core.hh"
 #include "starlight/core/Time.hh"
-#include "starlight/event/EventSystem.hh"
 #include "starlight/event/Events.hh"
 #include "starlight/geometry/ProceduralGeometry.hh"
 #include "starlight/math/Math.hh"
 #include "starlight/platform/Platform.hh"
 #include "starlight/platform/sdl/SDLWindow.hh"
-#include "starlight/renderer/RenderingSystem.hh"
 #include "starlight/renderer/frontend/ForwardRenderPath.hh"
 #include "starlight/scene/RenderRequestBuilder.hh"
 #include "starlight/scene/Scene.hh"
@@ -34,14 +32,12 @@ int main() {
     log::info("Hello world! {}", kc::Path::cwd().str());
 
     Platform::logInfo();
-    EventSystem es;
+    Application app{cfg};
+    auto window = std::make_shared<SDLWindow>(cfg, app.createEventBus());
 
-    auto window = std::make_shared<SDLWindow>(cfg, es.createBus());
-    RenderingSystem rs{cfg};
-    AssetSystem as{cfg, rs.createRendererProxy()};
-
-    auto proxy = rs.createRendererProxy();
-    auto mainBus = es.createBus();
+    auto& assets = app.assets();
+    auto proxy = app.renderer();
+    auto mainBus = app.createEventBus();
     const auto target = kc::unwrap(proxy.createRenderTarget(window));
 
     std::atomic_bool running{true};
@@ -55,22 +51,23 @@ int main() {
         log::info("Window resized: {}x{}", event.width, event.height);
     });
 
-    const auto litShader = kc::unwrap(as.loadShader("shaders/simple.metallib"));
+    const auto litShader =
+        kc::unwrap(assets.loadShader("shaders/simple.metallib"));
     const auto unlitShader =
-        kc::unwrap(as.loadShader("shaders/unlit.metallib"));
+        kc::unwrap(assets.loadShader("shaders/unlit.metallib"));
     const auto rigidDepthShader =
-        kc::unwrap(as.loadShader("shaders/shadow_caster.metallib"));
+        kc::unwrap(assets.loadShader("shaders/shadow_caster.metallib"));
     const auto shadowedShader =
-        kc::unwrap(as.loadShader("shaders/shadowed.metallib"));
+        kc::unwrap(assets.loadShader("shaders/shadowed.metallib"));
 
     const auto cubeData = ProceduralGeometry::cube();
-    const auto geometry = kc::unwrap(as.createGeometry(cubeData));
+    const auto geometry = kc::unwrap(assets.createGeometry(cubeData));
 
     const auto checkerboard = kc::unwrap(makeCheckerboard(64, 8));
-    const auto texture = kc::unwrap(as.createTexture(checkerboard));
-    const auto sampler = kc::unwrap(as.createSampler({}));
+    const auto texture = kc::unwrap(assets.createTexture(checkerboard));
+    const auto sampler = kc::unwrap(assets.createSampler({}));
 
-    kc::unwrap(as.waitForPending());
+    kc::unwrap(assets.waitForPending());
     const auto renderPath =
         std::make_shared<const ForwardRenderPath>(ForwardShadowSettings{
             .rigidDepth = kc::unwrap(rigidDepthShader.handle()),
@@ -151,9 +148,7 @@ int main() {
 
     auto previousUpdate = Clock::now();
     while (running) {
-        kc::unwrap(as.update());
-        window->pollEvents();
-        es.dispatch();
+        kc::unwrap(app.pump(*window));
 
         if (not running) {
             break;

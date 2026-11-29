@@ -1,5 +1,7 @@
 
 add_library(starlight STATIC
+    # -- app
+    "starlight/app/Application.cpp"
     # -- asset
     "starlight/asset/AssetSystem.cpp"
     "starlight/asset/Material.cpp"
