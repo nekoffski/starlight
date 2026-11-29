@@ -10,6 +10,7 @@ class MaterialScene {
    public:
     explicit MaterialScene(AssetSystem& assets);
 
+    Scene& scene() { return m_scene; }
     const Scene& scene() const { return m_scene; }
     const DrawOptions& drawOptions() const { return m_drawOptions; }
 

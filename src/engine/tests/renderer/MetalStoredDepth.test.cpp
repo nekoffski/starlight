@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <array>
 #include <glm/ext/matrix_clip_space.hpp>
 #include <ostream>
 
@@ -532,7 +533,8 @@ struct ShadowReceiverCase {
     f32 metallic{0.0f};
     int lit{0};
     int shadowed{0};
-    int lowerLit{lit};
+    // Point contribution at the upper left, upper right, and lower left probes.
+    std::array<int, 3> pointContribution{};
     std::vector<PointLight> pointLights;
 };
 
@@ -795,14 +797,14 @@ TEST_P(ShadowReceivers, PreparedForwardPassesMoveTheShadowWithTheCaster) {
             return pixels[(y * size + x) * channels];
         };
         const bool casterOnLeft = casterX < 0.0f;
-        EXPECT_NEAR(
-            intensity(8, 8), casterOnLeft ? sample.shadowed : sample.lit, 1
-        );
-        EXPECT_NEAR(
-            intensity(23, 8), casterOnLeft ? sample.lit : sample.shadowed, 1
-        );
+        const auto left = casterOnLeft ? sample.shadowed : sample.lit;
+        const auto right = casterOnLeft ? sample.lit : sample.shadowed;
+        EXPECT_NEAR(intensity(8, 8), left + sample.pointContribution[0], 1);
+        EXPECT_NEAR(intensity(23, 8), right + sample.pointContribution[1], 1);
         // A second row detects vertically mirrored depth sampling.
-        EXPECT_NEAR(intensity(8, 23), sample.lowerLit, 1);
+        EXPECT_NEAR(
+            intensity(8, 23), sample.lit + sample.pointContribution[2], 1
+        );
     }
 }
 
@@ -820,13 +822,28 @@ INSTANTIATE_TEST_SUITE_P(
         ShadowReceiverCase{
             .name = "MetalWithPointLight",
             .metallic = 1.0f,
-            .lit = 108,
-            .shadowed = 15,
-            .lowerLit = 99,
+            .lit = 93,
+            .pointContribution = {15, 15, 6},
             .pointLights =
                 {{.position = {0, 0.46875f, 2.4f},
                   .intensity = 2.0f,
                   .range = 12.0f}},
+        },
+        ShadowReceiverCase{
+            .name = "PointLightLeft",
+            .metallic = 1.0f,
+            .lit = 93,
+            .pointContribution = {29, 7, 4},
+            .pointLights =
+                {{.position = {-0.75f, 0.46875f, 1.4f}, .range = 12.0f}},
+        },
+        ShadowReceiverCase{
+            .name = "PointLightRight",
+            .metallic = 1.0f,
+            .lit = 93,
+            .pointContribution = {7, 29, 2},
+            .pointLights =
+                {{.position = {0.75f, 0.46875f, 1.4f}, .range = 12.0f}},
         }
     ),
     [](const ::testing::TestParamInfo<ShadowReceiverCase>& info) {

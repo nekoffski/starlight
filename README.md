@@ -65,13 +65,14 @@ If `xcrun metal --version` reports a missing toolchain, install it using
 `xcodebuild -downloadComponent MetalToolchain`. If lookup remains stale after
 installation, run `xcrun --kill-cache` and retry `xcrun metal --version`.
 Shader outputs are ignored and must be regenerated when sources change. The
-sandbox shows a matte dielectric, a glossy dielectric, and a copper-colored
-metal on shared sphere geometry with directional shadows. Use WASD to orbit
-and Q/E to zoom. The Vulkan backend is a stub.
+sandbox shows a blue point light orbiting matte, glossy, and copper-colored
+spheres. The directional light still casts shadows. Use WASD to orbit the
+camera and Q/E to zoom. The Vulkan backend is a stub.
 
-To switch to the spinning-cube `ShadowDemo`, change the demo include and the
-`DemoRunner::run` template argument in [`main.cpp`](src/sandbox/main.cpp),
-then rebuild. In `ShadowDemo`, left-click pauses or resumes the cube.
+To switch to `MaterialDemo` or the spinning-cube `ShadowDemo`, change the
+demo include and the `DemoRunner::run` template argument in
+[`main.cpp`](src/sandbox/main.cpp), then rebuild. In `ShadowDemo`, left-click
+pauses or resumes the cube.
 Each demo takes an `Application&` and a `WindowId` at construction and provides
 `update(window, deltaTime)` and `draw(app, renderWindow)`.
 [`DemoRunner`](src/sandbox/DemoRunner.hh) handles startup, common window events,
