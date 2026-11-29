@@ -139,8 +139,32 @@ supply its own data in a block named `light`.
 For each view, the path adds one opaque pass and supplies its depth-test and
 write policy.
 Its attachment uses the request's clear color, `LoadOp::clear`, and
-`StoreOp::store`. Every pass draws all scene items; a view does not filter the
-scene. For each item, recording selects view blocks the same way as acceptance.
+`StoreOp::store`. Each opaque pass draws all scene items.
+
+An injected `ForwardRenderPath` can use
+[`ForwardShadowSettings`](../src/engine/starlight/renderer/frontend/ForwardRenderPath.hh).
+Settings provide a shared rigid depth shader and registrations keyed by ordinary
+color shader handle. Each registration can enable rigid casting, supply a
+receiver variant, or do both. `ForwardRenderPath::create()` uses live shader
+reflection to validate the handles and the depth and receiver binding contracts.
+The caller retains the shader assets used by the path.
+
+A view with typed camera matrices gets a shadow pass when a directional light
+contributes and the scene has both a registered receiver and an opted-in caster
+using a shader registered for rigid depth. Caster draws use the original primitive
+selections and the item-local `transform` block. The path reuses the caster draw
+range across views. Each consuming view fits its own projection and declares a
+separate stored-depth output and read.
+
+The shadowed opaque pass substitutes each registered receiver variant.
+The writer and reader share the `shadowView` matrix. The reader gets the
+`shadowDepth` table index from the graph. These names are reserved for
+path-supplied blocks in shadowed passes. Views without a typed camera and
+frames without a contributing shadow branch use the original draws. The
+default path in `RenderingSystem` uses ordinary opaque shading.
+[Forward preparation](../src/engine/starlight/renderer/frontend/ForwardRenderPath.cpp)
+
+For each item, recording selects view blocks the same way as acceptance.
 The first primitive's pipeline is bound before the item supplies its shader
 parameters and resource tables. The item's remaining primitives reuse those
 bindings across pipelines for the same shader. Each draw binds vertex/index
@@ -164,7 +188,9 @@ cover view snapshots, unavailable surfaces, and failed-frame recovery.
 ```mermaid
 flowchart TD
     Request[Owned request snapshot] --> Views[Forward path visits each view]
-    Views --> Pass[Add one clear-and-draw color pass]
+    Views --> Shadow[Prepare depth for consuming views]
+    Shadow --> Pass[Add opaque pass with depth read]
+    Views --> Pass
     Pass --> Items[For each scene item]
     Items --> Primitives[For each primitive]
     Primitives --> Pipeline[Find or create pipeline for shader, formats, layout and depth state]
@@ -228,7 +254,7 @@ finish.
 
 The [forward path's opaque pass configuration](../src/engine/starlight/renderer/frontend/ForwardRenderPath.cpp)
 selects a depth attachment, `less` comparison and depth writes. Requests contain
-scene/view data and no depth switch. The current renderer records one opaque
+scene/view data and no depth switch. The default renderer records one opaque
 pass per view; every view starts with a cleared attachment. Projection remains
 right-handed with 0..1 depth.
 

@@ -159,8 +159,9 @@ binding and the color block. Use `Vec4f{1.0f}` for the texture's original color.
 `withShadowCasting()` opts a material into casting shadows. The setting
 defaults to off. The request builder copies the setting from the material into
 each render item alongside the shader handle and parameter blocks. This
-captures casting intent for the draw. The current forward path records opaque
-draws without a shadow pass.
+captures casting intent for the draw. The configured forward path selects
+casters whose color shaders are registered for the shared rigid depth program.
+[Forward shadow preparation](renderer-design.md#recording-a-request)
 
 Materials expose read-only access to their shader reference, parameters, and
 casting setting. The request builder composes them with draw inputs.

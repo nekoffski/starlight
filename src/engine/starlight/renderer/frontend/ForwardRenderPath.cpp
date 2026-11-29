@@ -1,9 +1,54 @@
 #include "ForwardRenderPath.hh"
 
+#include <algorithm>
 #include <cmath>
+#include <ranges>
+#include <string_view>
+#include <utility>
 
 namespace sl {
 namespace {
+
+constexpr DepthState depthWrite{
+    .compare = DepthCompare::less, .writeEnabled = true
+};
+constexpr std::string_view transformBlock = "transform";
+constexpr std::string_view shadowViewBlock = "shadowView";
+constexpr std::string_view shadowDepthBlock = "shadowDepth";
+
+struct DrawRange {
+    u64 first;
+    u64 count;
+};
+
+struct ShadowDraws {
+    std::vector<RenderItem> casters;
+    std::vector<RenderItem> opaque;
+};
+
+bool hasUniform(
+    const ShaderDescription& shader, std::string_view name, u64 size
+) {
+    const auto uniform =
+        std::ranges::find(shader.uniforms, name, &ShaderUniform::name);
+    return uniform != shader.uniforms.end() && uniform->size == size;
+}
+
+bool isShadowReceiver(const ShaderDescription& shader) {
+    const auto hasDepthTable = std::ranges::any_of(
+        shader.resourceTables, [](const ShaderResourceTable& table) {
+            return std::ranges::contains(
+                table.arrays, ShaderResourceKind::depthTexture,
+                &ShaderResourceArray::kind
+            );
+        }
+    );
+
+    return shader.entryPoints.contains(ShaderStage::vertex) &&
+           shader.entryPoints.contains(ShaderStage::fragment) &&
+           hasUniform(shader, shadowViewBlock, sizeof(Mat4f)) &&
+           hasUniform(shader, shadowDepthBlock, sizeof(Vec4u)) && hasDepthTable;
+}
 
 Result<Vec4f> directionalLightValue(
     std::span<const DirectionalLightRef> lights
@@ -41,7 +86,7 @@ Result<Vec4f> directionalLightValue(
 
 Result<PreparedPass> makeOpaquePass(
     RenderView&& view, const Vec4f& clearColor,
-    const ShaderParameterBlock& lighting, u64 itemCount
+    const ShaderParameterBlock& lighting, DrawRange draws
 ) {
     if (view.camera) {
         const auto& camera = *view.camera;
@@ -71,13 +116,131 @@ Result<PreparedPass> makeOpaquePass(
     };
     return PreparedPass{
         .description = std::move(description),
-        .depth = {.compare = DepthCompare::less, .writeEnabled = true},
+        .depth = depthWrite,
         .parameters = std::move(view.parameters),
-        .itemCount = itemCount,
+        .firstItem = draws.first,
+        .itemCount = draws.count,
     };
 }
 
-Result<PreparedFrame> makeForwardFrame(RenderRequest&& request) {
+Result<ShadowDraws> makeShadowDraws(
+    const std::vector<RenderItem>& items, const ForwardShadowSettings& shadows
+) {
+    const auto receiver = [&](const RenderItem& item) -> Opt<ShaderHandle> {
+        const auto program = shadows.shaders.find(item.shader);
+        if (item.primitives.empty() || program == shadows.shaders.end()) {
+            return {};
+        }
+        return program->second.receiver;
+    };
+    const bool hasReceiver =
+        std::ranges::any_of(items, [&](const RenderItem& item) {
+            return receiver(item).has_value();
+        });
+    if (not hasReceiver) {
+        return ShadowDraws{};
+    }
+
+    ShadowDraws draws;
+    for (const auto& item : items) {
+        const auto program = shadows.shaders.find(item.shader);
+        const bool compatible = program != shadows.shaders.end() &&
+                                program->second.supportsRigidDepth;
+        if (not compatible || not item.castsShadows ||
+            item.primitives.empty()) {
+            continue;
+        }
+
+        const auto transform = std::ranges::find(
+            item.parameters, transformBlock, &ShaderParameterBlock::name
+        );
+        if (transform == item.parameters.end()) {
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument,
+                "Shadow caster requires a transform block"
+            );
+        }
+        draws.casters.push_back({
+            .primitives = item.primitives,
+            .shader = shadows.rigidDepth,
+            .parameters = {*transform},
+        });
+    }
+
+    if (not draws.casters.empty()) {
+        draws.opaque = items;
+        for (auto& item : draws.opaque) {
+            if (const auto shader = receiver(item); shader) {
+                item.shader = *shader;
+            }
+        }
+    }
+    return draws;
+}
+
+PreparedPass makeShadowPass(
+    const FrameDepthOutput& output, DrawRange casters,
+    const ShaderParameterBlock& projection
+) {
+    return PreparedPass{
+        .description =
+            {.label = "Directional Shadow Pass", .frameDepthOutput = output},
+        .depth = depthWrite,
+        .parameters = {projection},
+        .firstItem = casters.first,
+        .itemCount = casters.count,
+    };
+}
+
+}  // namespace
+
+ForwardRenderPath::ForwardRenderPath(const ForwardShadowSettings& shadows)
+    : m_shadows(shadows) {}
+
+Result<ForwardRenderPath> ForwardRenderPath::create(
+    const ForwardShadowSettings& shadows, const ShaderLookup& lookupShader
+) {
+    if (not lookupShader) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Missing shadow shader lookup"
+        );
+    }
+
+    const auto* caster = lookupShader(shadows.rigidDepth);
+    const bool validCaster =
+        caster && caster->entryPoints.size() == 1 &&
+        caster->entryPoints.contains(ShaderStage::vertex) &&
+        caster->uniforms.size() == 2 && caster->resourceTables.empty() &&
+        hasUniform(*caster, transformBlock, sizeof(Mat4f)) &&
+        hasUniform(*caster, shadowViewBlock, sizeof(Mat4f));
+    if (not validCaster) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Invalid rigid shadow depth shader"
+        );
+    }
+
+    for (const auto& [color, roles] : shadows.shaders) {
+        if (not lookupShader(color)) {
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument,
+                "Unknown forward shadow color shader"
+            );
+        }
+        if (const auto receiver = roles.receiver; receiver) {
+            const auto* shader = lookupShader(*receiver);
+            if (*receiver == color || not shader ||
+                not isShadowReceiver(*shader)) {
+                return Error::unexpected(
+                    kc::ErrorCode::invalidArgument,
+                    "Invalid forward shadow receiver shader"
+                );
+            }
+        }
+    }
+    return ForwardRenderPath{shadows};
+}
+
+Result<PreparedFrame> ForwardRenderPath::prepare(RenderRequest request) const {
     const auto light = directionalLightValue(request.scene.directionalLights);
     if (not light) {
         return Error::unexpected(light.error());
@@ -91,23 +254,75 @@ Result<PreparedFrame> makeForwardFrame(RenderRequest&& request) {
     };
     frame.passes.reserve(request.views.size());
 
+    const DrawRange opaque{.first = 0, .count = frame.items.size()};
+    DrawRange casters{};
+    DrawRange shadowedOpaque{};
+    const bool canPrepareShadows =
+        m_shadows && light->w > 0.0f &&
+        std::ranges::any_of(request.views, [](const RenderView& view) {
+            return view.camera.has_value();
+        });
+    if (canPrepareShadows) {
+        auto draws = makeShadowDraws(frame.items, *m_shadows);
+        if (not draws) {
+            return Error::unexpected(draws.error());
+        }
+        casters = {.first = frame.items.size(), .count = draws->casters.size()};
+        shadowedOpaque = {
+            .first = casters.first + casters.count,
+            .count = draws->opaque.size()
+        };
+        frame.items.reserve(shadowedOpaque.first + shadowedOpaque.count);
+        frame.items.append_range(std::views::as_rvalue(draws->casters));
+        frame.items.append_range(std::views::as_rvalue(draws->opaque));
+    }
+
+    u32 nextDepthId = 0;
     for (auto& view : request.views) {
+        const bool shadowed = m_shadows && casters.count > 0 && view.camera;
+        const FrameDepthId id{nextDepthId};
+        if (shadowed) {
+            const auto projection = DirectionalShadowProjection::fit(
+                *view.camera, Vec3f{*light}, m_shadows->coverage
+            );
+            if (not projection) {
+                return Error::unexpected(projection.error());
+            }
+
+            const auto shadowView = ShaderParameterBlock::fromValue(
+                Str{shadowViewBlock}, *projection
+            );
+            view.parameters.push_back(shadowView);
+            const FrameDepthOutput output{
+                .id = id,
+                .texture = {
+                    .width = m_shadows->resolution,
+                    .height = m_shadows->resolution
+                },
+            };
+            if (const auto r = output.validate(); not r) {
+                return Error::unexpected(r.error());
+            }
+            frame.passes.push_back(makeShadowPass(output, casters, shadowView));
+            ++nextDepthId;
+        }
+
         auto pass = makeOpaquePass(
-            std::move(view), request.clearColor, lighting, frame.items.size()
+            std::move(view), request.clearColor, lighting,
+            shadowed ? shadowedOpaque : opaque
         );
         if (not pass) {
             return Error::unexpected(pass.error());
+        }
+        if (shadowed) {
+            pass->description.frameDepthReads.push_back(
+                {id, Str{shadowDepthBlock}}
+            );
         }
         frame.passes.push_back(std::move(*pass));
     }
 
     return frame;
-}
-
-}  // namespace
-
-Result<PreparedFrame> ForwardRenderPath::prepare(RenderRequest request) const {
-    return makeForwardFrame(std::move(request));
 }
 
 }  // namespace sl

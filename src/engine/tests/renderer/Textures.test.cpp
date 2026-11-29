@@ -4,8 +4,10 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <glm/ext/matrix_clip_space.hpp>
 #include <limits>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 
 #include "starlight/asset/Texture.hh"
@@ -920,6 +922,339 @@ TEST(RenderViews, ResolvesFrameDepthAfterABusySlotAndBindsItToTheConsumer) {
     const auto expected =
         ShaderParameterBlock::fromValue("depthIndex", Vec4u{19, 0, 0, 0});
     EXPECT_EQ(device.frame.bindings.front().front().bytes, expected.bytes);
+}
+
+constexpr sl::ShaderHandle rigidDepthShader{10, 1};
+constexpr sl::ShaderHandle litShader{11, 1};
+constexpr sl::ShaderHandle unlitShader{12, 1};
+constexpr sl::ShaderHandle shadowedLitShader{13, 1};
+
+const sl::ForwardShadowSettings testShadowSettings{
+    .rigidDepth = rigidDepthShader,
+    .shaders =
+        {
+            {litShader,
+             {.supportsRigidDepth = true, .receiver = shadowedLitShader}},
+            {unlitShader, {.supportsRigidDepth = true}},
+        },
+    .coverage = {.shadowDistance = 8.0f, .casterReach = 2.0f},
+    .resolution = 32,
+};
+
+using ShadowPrograms =
+    std::unordered_map<sl::ShaderHandle, sl::ShaderDescription>;
+
+ShadowPrograms makeShadowPrograms() {
+    using namespace sl;
+    const ShaderDescription color{
+        .entryPoints =
+            {{ShaderStage::vertex, "vertexMain"},
+             {ShaderStage::fragment, "fragmentMain"}},
+        .vertexInputs = ShaderVertexInputs{},
+        .uniforms = {{0, sizeof(Mat4f), "transform"}},
+    };
+    auto caster = color;
+    caster.entryPoints.erase(ShaderStage::fragment);
+    caster.uniforms.push_back({1, sizeof(Mat4f), "shadowView"});
+    auto receiver = color;
+    receiver.uniforms.push_back({1, sizeof(Mat4f), "shadowView"});
+    receiver.uniforms.push_back({2, sizeof(Vec4u), "shadowDepth"});
+    receiver.resourceTables = {
+        {.arrays = {{.kind = ShaderResourceKind::depthTexture}}}
+    };
+
+    return {
+        {litShader, color},
+        {unlitShader, color},
+        {rigidDepthShader, std::move(caster)},
+        {shadowedLitShader, std::move(receiver)}
+    };
+}
+
+sl::Result<sl::ForwardRenderPath> makeShadowPath(
+    const ShadowPrograms& programs,
+    const sl::ForwardShadowSettings& settings = testShadowSettings
+) {
+    return sl::ForwardRenderPath::create(
+        settings, [&](sl::ShaderHandle handle) {
+            const auto found = programs.find(handle);
+            return found == programs.end() ? nullptr : &found->second;
+        }
+    );
+}
+
+sl::RenderRequest shadowRequest(sl::PrimitiveHandle primitive) {
+    using namespace sl;
+    const auto transform =
+        ShaderParameterBlock::fromValue("transform", Mat4f{1.0f});
+    const CameraMatrices camera{
+        .viewToClip =
+            glm::perspectiveRH_ZO(glm::radians(60.0f), 1.0f, 0.1f, 20.0f),
+    };
+    return {
+        .scene =
+            {
+                .items =
+                    {
+                        {.primitives = {{.primitive = primitive}},
+                         .shader = litShader,
+                         .parameters = {transform}},
+                        {.primitives =
+                             {{.primitive = primitive,
+                               .indexRange = IndexRange{6, 6}}},
+                         .shader = unlitShader,
+                         .parameters = {transform},
+                         .castsShadows = true},
+                    },
+                .directionalLights =
+                    {std::make_shared<const DirectionalLight>()},
+            },
+        .views = {{.target = SurfaceHandle{0}, .camera = camera}},
+    };
+}
+
+TEST(ForwardShadows, SharesDrawsAndFitsIndependentMapsForTypedViews) {
+    using namespace sl;
+    auto request = shadowRequest(PrimitiveHandle{1, 1});
+    auto secondCamera = *request.views.front().camera;
+    secondCamera.worldToView = glm::translate(Mat4f{1.0f}, Vec3f{5, 0, 0});
+    request.views.push_back(
+        {.target = SurfaceHandle{1}, .camera = secondCamera}
+    );
+    request.views.push_back({.target = SurfaceHandle{2}});
+    auto custom = request.scene.items.back();
+    custom.shader = ShaderHandle{40, 1};
+    request.scene.items.push_back(custom);
+
+    const auto path = makeShadowPath(makeShadowPrograms());
+    ASSERT_TRUE(path) << path.error().message();
+    const auto frame = path->prepare(request);
+    ASSERT_TRUE(frame) << frame.error().message();
+    ASSERT_EQ(frame->passes.size(), 5);
+    const auto& firstDepth = frame->passes[0];
+    const auto& firstOpaque = frame->passes[1];
+    const auto& secondDepth = frame->passes[2];
+    const auto& secondOpaque = frame->passes[3];
+    const auto& ordinary = frame->passes[4];
+
+    EXPECT_EQ(firstDepth.itemCount, 1);
+    EXPECT_EQ(secondDepth.firstItem, firstDepth.firstItem);
+    const auto& caster = frame->items[firstDepth.firstItem];
+    EXPECT_EQ(caster.shader, rigidDepthShader);
+    EXPECT_EQ(caster.primitives, request.scene.items[1].primitives);
+    EXPECT_EQ(
+        caster.parameters.front().bytes,
+        request.scene.items[1].parameters.front().bytes
+    );
+    EXPECT_EQ(firstOpaque.itemCount, 3);
+    EXPECT_EQ(secondOpaque.firstItem, firstOpaque.firstItem);
+    EXPECT_EQ(frame->items[firstOpaque.firstItem].shader, shadowedLitShader);
+    EXPECT_EQ(frame->items[firstOpaque.firstItem + 1].shader, unlitShader);
+    EXPECT_EQ(frame->items[firstOpaque.firstItem + 2].shader, custom.shader);
+
+    ASSERT_TRUE(firstDepth.description.frameDepthOutput);
+    ASSERT_TRUE(secondDepth.description.frameDepthOutput);
+    const auto firstId = firstDepth.description.frameDepthOutput->id.value;
+    const auto secondId = secondDepth.description.frameDepthOutput->id.value;
+    EXPECT_NE(firstId, secondId);
+    ASSERT_EQ(firstOpaque.description.frameDepthReads.size(), 1);
+    ASSERT_EQ(secondOpaque.description.frameDepthReads.size(), 1);
+    EXPECT_EQ(
+        firstOpaque.description.frameDepthReads.front().id.value, firstId
+    );
+    EXPECT_EQ(
+        secondOpaque.description.frameDepthReads.front().id.value, secondId
+    );
+    EXPECT_NE(
+        firstDepth.parameters.front().bytes,
+        secondDepth.parameters.front().bytes
+    );
+    for (const auto index : {0, 2}) {
+        const auto& producer = frame->passes[index];
+        const auto& receiver = frame->passes[index + 1];
+        const auto projection = std::ranges::find(
+            receiver.parameters, "shadowView", &ShaderParameterBlock::name
+        );
+        ASSERT_NE(projection, receiver.parameters.end());
+        EXPECT_EQ(projection->bytes, producer.parameters.front().bytes);
+    }
+    EXPECT_TRUE(ordinary.description.frameDepthReads.empty());
+    EXPECT_EQ(frame->items[ordinary.firstItem].shader, litShader);
+}
+
+TEST(ForwardShadows, ResolvesMultipleReceiverProgramsIndependentlyOfCasting) {
+    using namespace sl;
+    constexpr ShaderHandle alternateColor{20, 1};
+    constexpr ShaderHandle alternateReceiver{21, 1};
+    auto programs = makeShadowPrograms();
+    programs.emplace(alternateColor, programs.at(litShader));
+    programs.emplace(alternateReceiver, programs.at(shadowedLitShader));
+    auto settings = testShadowSettings;
+    settings.shaders[alternateColor].receiver = alternateReceiver;
+    const auto path = makeShadowPath(programs, settings);
+    ASSERT_TRUE(path) << path.error().message();
+
+    auto request = shadowRequest(PrimitiveHandle{1, 1});
+    auto alternate = request.scene.items.front();
+    alternate.shader = alternateColor;
+    alternate.castsShadows = true;
+    request.scene.items.push_back(std::move(alternate));
+
+    const auto frame = path->prepare(std::move(request));
+    ASSERT_TRUE(frame) << frame.error().message();
+    ASSERT_EQ(frame->passes.size(), 2);
+    EXPECT_EQ(frame->passes[0].itemCount, 1);
+    const auto& opaque = frame->passes[1];
+    ASSERT_EQ(opaque.itemCount, 3);
+    EXPECT_EQ(frame->items[opaque.firstItem].shader, shadowedLitShader);
+    EXPECT_EQ(frame->items[opaque.firstItem + 1].shader, unlitShader);
+    EXPECT_EQ(frame->items[opaque.firstItem + 2].shader, alternateReceiver);
+}
+
+TEST(ForwardShadows, RejectsIncompatibleReceiverProgramsAtConfiguration) {
+    using namespace sl;
+    auto programs = makeShadowPrograms();
+    auto settings = testShadowSettings;
+    settings.shaders.at(litShader).receiver = unlitShader;
+    const auto ordinary = makeShadowPath(programs, settings);
+    ASSERT_FALSE(ordinary);
+    EXPECT_EQ(ordinary.error().code(), kc::ErrorCode::invalidArgument);
+
+    auto& receiver = programs.at(shadowedLitShader);
+    receiver.resourceTables.clear();
+    const auto missingDepthTable = makeShadowPath(programs);
+    EXPECT_FALSE(missingDepthTable);
+}
+
+TEST(ForwardShadows, OmitsDepthWorkWithoutAConsumerOrContributingCaster) {
+    using namespace sl;
+    const auto request = shadowRequest(PrimitiveHandle{1, 1});
+    const auto enabled = makeShadowPath(makeShadowPrograms());
+    ASSERT_TRUE(enabled) << enabled.error().message();
+    const auto expectOrdinary = [](const ForwardRenderPath& path,
+                                   RenderRequest input) {
+        const auto frame = path.prepare(std::move(input));
+        ASSERT_TRUE(frame) << frame.error().message();
+        ASSERT_EQ(frame->passes.size(), 1);
+        EXPECT_EQ(frame->items.size(), 2);
+        EXPECT_FALSE(frame->passes.front().description.frameDepthOutput);
+        EXPECT_TRUE(frame->passes.front().description.frameDepthReads.empty());
+    };
+    expectOrdinary(ForwardRenderPath{}, request);
+    auto without = request;
+    without.scene.directionalLights.clear();
+    expectOrdinary(*enabled, without);
+    without = request;
+    without.scene.directionalLights = {std::make_shared<const DirectionalLight>(
+        DirectionalLight{.intensity = 0.0f}
+    )};
+    expectOrdinary(*enabled, without);
+    without = request;
+    without.scene.items.front().primitives.clear();
+    expectOrdinary(*enabled, without);
+    without = request;
+    without.scene.items.back().castsShadows = false;
+    expectOrdinary(*enabled, without);
+    without = request;
+    without.views.front().camera.reset();
+    expectOrdinary(*enabled, without);
+}
+
+TEST(ForwardShadows, RejectsMissingCasterTransformAndInvalidMapResolution) {
+    using namespace sl;
+    auto request = shadowRequest(PrimitiveHandle{1, 1});
+    auto settings = testShadowSettings;
+    settings.resolution = 0;
+    const auto programs = makeShadowPrograms();
+    const auto invalidMapPath = makeShadowPath(programs, settings);
+    ASSERT_TRUE(invalidMapPath);
+    const auto invalidMap = invalidMapPath->prepare(request);
+    ASSERT_FALSE(invalidMap);
+    EXPECT_EQ(invalidMap.error().code(), kc::ErrorCode::invalidArgument);
+
+    request.scene.items.back().parameters.clear();
+    const auto path = makeShadowPath(programs);
+    ASSERT_TRUE(path);
+    const auto missingTransform = path->prepare(request);
+    ASSERT_FALSE(missingTransform);
+    EXPECT_EQ(
+        missingTransform.error().message(),
+        "Shadow caster requires a transform block"
+    );
+}
+
+TEST(
+    ForwardShadows, RetainsSelectedShadersAcrossRetryAndStopsOnProducerFailure
+) {
+    using namespace sl;
+    class ShadowDevice final : public RecordingDevice {
+       public:
+        ShadowPrograms programs = makeShadowPrograms();
+
+        const ShaderDescription* getShaderDescription(
+            ShaderHandle handle
+        ) const override {
+            const auto program = programs.find(handle);
+            return program == programs.end() ? nullptr : &program->second;
+        }
+        void destroyShader(ShaderHandle handle) override {
+            events.push_back("destroy shader");
+            EXPECT_EQ(programs.erase(handle), 1);
+        }
+    };
+
+    ShadowDevice device;
+    auto path =
+        ForwardRenderPath::create(testShadowSettings, [&](ShaderHandle handle) {
+            return device.getShaderDescription(handle);
+        });
+    ASSERT_TRUE(path) << path.error().message();
+    Renderer renderer{
+        {}, device, std::make_unique<ForwardRenderPath>(std::move(*path))
+    };
+    const auto primitive = renderer.createPrimitive(ProceduralGeometry::cube());
+    ASSERT_TRUE(primitive);
+    auto request = shadowRequest(*primitive);
+    request.views.push_back({.target = SurfaceHandle{1}});
+    request.views.push_back({.target = SurfaceHandle{0}});
+
+    device.frame.parameterError =
+        Error{ErrorCode::renderEncodingFailed, "Producer failed"};
+    ASSERT_TRUE(renderer.submit(request));
+    EXPECT_TRUE(renderer.tick());
+    EXPECT_TRUE(device.frame.targets.empty());
+    EXPECT_EQ(device.recordingError.code(), ErrorCode::renderEncodingFailed);
+    device.frame.parameterError.reset();
+    device.frame.depthAcquisitions.clear();
+    device.frame.sampledResources.clear();
+
+    device.frame.unavailableTarget = SurfaceHandle{1};
+    device.busyAttempts = 1;
+    ASSERT_TRUE(renderer.submit(request));
+    ASSERT_TRUE(renderer.tick());
+    EXPECT_TRUE(device.frame.depthAcquisitions.empty());
+    renderer.destroyShader(rigidDepthShader);
+    EXPECT_EQ(
+        device.events,
+        (std::vector<Str>{"busy", "submit", "idle", "destroy shader"})
+    );
+    EXPECT_EQ(device.frame.indexedDraws, 5);
+    ASSERT_EQ(device.frame.depthAcquisitions.size(), 1);
+    EXPECT_EQ(
+        device.frame.targets,
+        (std::vector<RenderTarget>{
+            SurfaceHandle{0}, SurfaceHandle{1}, SurfaceHandle{0}
+        })
+    );
+    ASSERT_EQ(device.frame.sampledResources.size(), 5);
+    EXPECT_EQ(
+        device.frame.sampledResources[1].textures,
+        (std::vector{device.frame.frameDepthTexture})
+    );
+    EXPECT_TRUE(device.frame.sampledResources[2].textures.empty());
+    EXPECT_TRUE(device.frame.sampledResources[3].textures.empty());
+    EXPECT_FALSE(renderer.submit(request));
+    EXPECT_FALSE(renderer.tick());
 }
 
 TEST(RenderViews, RetiringATargetDrainsAcceptedFramesAndRejectsLaterRequests) {

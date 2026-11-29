@@ -1,12 +1,15 @@
 #include <gtest/gtest.h>
 
+#include <glm/ext/matrix_clip_space.hpp>
+
 #include "MetalTestPipeline.hh"
 #include "starlight/asset/loaders/ShaderLoader.hh"
 #include "starlight/geometry/Vertex.hh"
 #include "starlight/math/CameraMatrices.hh"
 #include "starlight/platform/metal/MetalRenderPass.hh"
 #include "starlight/platform/metal/MetalRenderPassRecorder.hh"
-#include "starlight/renderer/frontend/RenderGraph.hh"
+#include "starlight/renderer/frontend/DrawListEncoder.hh"
+#include "starlight/renderer/frontend/ForwardRenderPath.hh"
 
 namespace {
 using namespace sl;
@@ -421,52 +424,45 @@ INSTANTIATE_TEST_SUITE_P(
     }
 );
 
-TEST(MetalShadow, StockShadersMoveTheShadowWithTheCaster) {
+TEST(MetalShadow, PreparedForwardPassesMoveTheShadowWithTheCaster) {
     auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
     auto available = NS::TransferPtr(MTL::CreateSystemDefaultDevice());
     if (not available || not available->supportsFamily(MTL::GPUFamilyMetal3)) {
         GTEST_SKIP() << "A Metal 3 device is required";
     }
+    const std::array shaderFiles{
+        STARLIGHT_SHADOW_CASTER_SHADER,
+        STARLIGHT_SIMPLE_SHADER,
+        STARLIGHT_UNLIT_SHADER,
+        STARLIGHT_SHADOWED_SHADER,
+    };
     const kc::FileSystem files;
-    if (not files.isFile(STARLIGHT_SHADOW_CASTER_SHADER) ||
-        not files.isFile(STARLIGHT_SHADOWED_SHADER)) {
-        GTEST_SKIP()
-            << "Compile assets/shaders to test the stock shadow shaders";
+    for (const auto* file : shaderFiles) {
+        if (not files.isFile(file)) {
+            GTEST_SKIP()
+                << "Compile assets/shaders to test the forward shadow path";
+        }
     }
 
     MetalContext context;
     MetalResourcePool resources{{}, context};
-    const auto casterShader =
-        ShaderLoader::loadShaderDescription(STARLIGHT_SHADOW_CASTER_SHADER);
-    ASSERT_TRUE(casterShader) << casterShader.error().message();
-    const auto receiverShader =
-        ShaderLoader::loadShaderDescription(STARLIGHT_SHADOWED_SHADER);
-    ASSERT_TRUE(receiverShader) << receiverShader.error().message();
-    const auto caster = resources.createShader(*casterShader);
-    ASSERT_TRUE(caster) << caster.error().message();
-    const auto receiver = resources.createShader(*receiverShader);
-    ASSERT_TRUE(receiver) << receiver.error().message();
-    const auto casterPipeline = resources.createGraphicsPipeline({
-        .attachmentFormats = {.depth = DepthFormat::depth32float},
-        .shader = *caster,
-        .vertexLayout =
-            {.stride = sizeof(Vec3f),
-             .attributes = {{0, ValueType::f32_3x1, 0}}},
-        .depth = {.compare = DepthCompare::less, .writeEnabled = true},
-    });
-    ASSERT_TRUE(casterPipeline) << casterPipeline.error().message();
-    const auto receiverPipeline = resources.createGraphicsPipeline({
-        .attachmentFormats = {.color = TextureFormat::bgra8unorm},
-        .shader = *receiver,
-        .vertexLayout = Vertex3::layout(),
-    });
-    ASSERT_TRUE(receiverPipeline) << receiverPipeline.error().message();
+    std::array<ShaderHandle, shaderFiles.size()> shaders;
+    for (u64 i = 0; i < shaderFiles.size(); ++i) {
+        const auto description =
+            ShaderLoader::loadShaderDescription(shaderFiles[i]);
+        ASSERT_TRUE(description) << description.error().message();
+        const auto shader = resources.createShader(*description);
+        ASSERT_TRUE(shader) << shader.error().message();
+        shaders[i] = *shader;
+    }
+    const auto& [caster, lit, unlit, shadowedLit] = shaders;
 
+    const Vec3f normal{0.0f, 0.0f, -1.0f};
     const std::array casterTriangle{
-        Vec3f{-0.3f, -0.32f, 0.25f}, Vec3f{0.3f, -0.32f, 0.25f},
-        Vec3f{0.0f, 0.32f, 0.25f}
+        Vertex3{{-0.3f, -0.32f, 0.25f}, normal, {}},
+        Vertex3{{0.3f, -0.32f, 0.25f}, normal, {}},
+        Vertex3{{0.0f, 0.32f, 0.25f}, normal, {}},
     };
-    const Vec3f normal{0.0f, 0.0f, 1.0f};
     const std::array receiverTriangle{
         Vertex3{{-1.0f, -1.0f, 0.6f}, normal, {}},
         Vertex3{{3.0f, -1.0f, 0.6f}, normal, {}},
@@ -505,66 +501,137 @@ TEST(MetalShadow, StockShadersMoveTheShadowWithTheCaster) {
     color->setLoadAction(MTL::LoadActionClear);
     color->setStoreAction(MTL::StoreActionStore);
 
+    const auto cameraDepth =
+        resources.createDepthTexture({.width = size, .height = size});
+    ASSERT_TRUE(cameraDepth) << cameraDepth.error().message();
+    auto* depth = pass->depthAttachment();
+    depth->setTexture(resources.getTexture(*cameraDepth));
+    depth->setClearDepth(1.0);
+    depth->setLoadAction(MTL::LoadActionClear);
+    depth->setStoreAction(MTL::StoreActionDontCare);
+
+    const auto path = ForwardRenderPath::create(
+        {
+            .rigidDepth = caster,
+            .shaders =
+                {
+                    {lit,
+                     {.supportsRigidDepth = true, .receiver = shadowedLit}},
+                    {unlit, {.supportsRigidDepth = true}},
+                },
+            .coverage = {.shadowDistance = 0.7f, .casterReach = 0.3f},
+            .resolution = size,
+        },
+        [&](ShaderHandle handle) -> const ShaderDescription* {
+            const auto* shader = resources.getShader(handle);
+            return shader ? &shader->description() : nullptr;
+        }
+    );
+    ASSERT_TRUE(path) << path.error().message();
     const Mat4f identity{1.0f};
-    const auto worldToShadowClip =
-        glm::translate(identity, Vec3f{0.18f, -0.14f, 0.1f}) *
-        glm::scale(identity, Vec3f{1.5f, 0.9f, 0.8f});
-    const auto shadowView =
-        ShaderParameterBlock::fromValue("shadowView", worldToShadowClip);
-    MetalFrameDepthTextures depthTextures{resources};
-    for (const f32 casterX : {-0.47f, 0.47f}) {
-        const auto casterToWorld =
-            glm::translate(identity, Vec3f{casterX, 0.47f, 0.0f});
-        const std::array casterBlocks{
-            ShaderParameterBlock::fromValue("transform", casterToWorld),
-            shadowView,
-        };
-        RenderGraph graph;
-        graph.addRenderPass(
-            {.frameDepthOutput =
-                 FrameDepthOutput{
-                     .id = readbackDepth,
-                     .texture = {.width = size, .height = size}
-                 }},
-            [&](RenderPassEncoder& encoder,
-                std::span<const FrameDepthBinding>) {
-                return drawTriangle(
-                    encoder, *casterPipeline, *casterVertices, casterBlocks
-                );
-            }
-        );
-        graph.addRenderPass(
-            {.colorAttachments = {{.target = SurfaceHandle{0}}},
-             .frameDepthReads = {{readbackDepth, "shadowDepth"}}},
-            [&](RenderPassEncoder& encoder,
-                std::span<const FrameDepthBinding> bindings) -> Result<void> {
-                if (bindings.size() != 1) {
-                    return Error::unexpected(
-                        ErrorCode::renderEncodingFailed,
-                        "Expected one shadow depth binding"
-                    );
-                }
-                const auto& shadow = bindings.front();
-                const std::array blocks{
-                    ShaderParameterBlock::fromValue("transform", identity),
-                    ShaderParameterBlock::fromValue("view", CameraMatrices{}),
+    const CameraMatrices camera{
+        .worldToView = glm::translate(identity, Vec3f{0.0f, 0.0f, -1.0f}),
+        .viewToClip = glm::orthoRH_ZO(-1.0f, 1.0f, -1.0f, 1.0f, 0.1f, 2.0f),
+    };
+    const auto light = std::make_shared<const DirectionalLight>(
+        DirectionalLight{.directionTo = normal, .intensity = 0.75f}
+    );
+    const ShaderResourceDependencies materialResources{
+        .textures = {*white}, .samplers = {*sampler}
+    };
+    const auto makeItem = [&](PrimitiveHandle primitive, ShaderHandle shader,
+                              const Mat4f& transform) {
+        return RenderItem{
+            .primitives = {{.primitive = primitive}},
+            .shader = shader,
+            .parameters =
+                {
+                    ShaderParameterBlock::fromValue("transform", transform),
                     ShaderParameterBlock::fromValue("baseColor", Vec4f{1.0f}),
                     ShaderParameterBlock::fromValue(
                         "draw", Vec4u{white->id, sampler->id, 0, 0}
                     ),
-                    ShaderParameterBlock::fromValue(
-                        "forwardLighting", Vec4f{normal, 0.75f}
-                    ),
-                    shadowView,
-                    shadow.parameter,
-                };
-                return drawTriangle(
-                    encoder, *receiverPipeline, *receiverVertices, blocks,
-                    {.textures = {*white, shadow.texture},
-                     .samplers = {*sampler}}
-                );
-            }
-        );
+                },
+            .sampledResources = materialResources,
+        };
+    };
+
+    MetalFrameDepthTextures depthTextures{resources};
+    for (const f32 casterX : {-0.47f, 0.47f}) {
+        const auto transform =
+            glm::translate(identity, Vec3f{casterX, 0.47f, 0.0f});
+        const PrimitiveHandle casterPrimitive{0, 1};
+        auto casterItem = makeItem(casterPrimitive, unlit, transform);
+        casterItem.castsShadows = true;
+        const auto frame = path->prepare({
+            .scene =
+                {
+                    .items =
+                        {makeItem(PrimitiveHandle{1, 1}, lit, identity),
+                         std::move(casterItem)},
+                    .directionalLights = {light},
+                },
+            .views = {{.target = SurfaceHandle{0}, .camera = camera}},
+            .resources = materialResources,
+        });
+        ASSERT_TRUE(frame) << frame.error().message();
+        ASSERT_EQ(frame->passes.size(), 2);
+
+        RenderGraph graph;
+        for (const auto& prepared : frame->passes) {
+            graph.addRenderPass(
+                prepared.description,
+                [&, prepared](
+                    RenderPassEncoder& encoder,
+                    std::span<const FrameDepthBinding> bindings
+                ) -> Result<void> {
+                    const auto formats = encoder.attachmentFormats();
+                    if (not formats) {
+                        return Error::unexpected(formats.error());
+                    }
+                    const auto items =
+                        std::span(frame->items)
+                            .subspan(prepared.firstItem, prepared.itemCount);
+                    for (const auto& item : items) {
+                        const auto pipeline = resources.createGraphicsPipeline({
+                            .attachmentFormats = *formats,
+                            .shader = item.shader,
+                            .vertexLayout = Vertex3::layout(),
+                            .depth = prepared.depth,
+                        });
+                        if (not pipeline) {
+                            return Error::unexpected(pipeline.error());
+                        }
+
+                        const auto& shader =
+                            resources.getShader(item.shader)->description();
+                        auto blocks = DrawListEncoder::resolveParameters(
+                            shader, item, prepared.parameters
+                        );
+                        auto sampled = item.sampledResources;
+                        for (const auto& binding : bindings) {
+                            if (DrawListEncoder::usesParameter(
+                                    shader, binding.parameter.name
+                                )) {
+                                blocks.push_back(binding.parameter);
+                                sampled.textures.push_back(binding.texture);
+                            }
+                        }
+                        const auto vertices =
+                            item.primitives.front().primitive == casterPrimitive
+                                ? *casterVertices
+                                : *receiverVertices;
+                        if (const auto r = drawTriangle(
+                                encoder, *pipeline, vertices, blocks, sampled
+                            );
+                            not r) {
+                            return r;
+                        }
+                    }
+                    return {};
+                }
+            );
+        }
 
         auto* commands = context.commandQueue().commandBuffer();
         MetalRenderPassRecorder recorder{resources, commands, depthTextures};
@@ -590,7 +657,6 @@ TEST(MetalShadow, StockShadersMoveTheShadowWithTheCaster) {
         EXPECT_EQ(
             intensity(8, 23), 255
         );  // Detect vertically mirrored sampling.
-        EXPECT_EQ(intensity(30, 8), 255);  // Outside the light's clip volume.
     }
 }
 
