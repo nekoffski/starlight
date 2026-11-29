@@ -56,4 +56,30 @@ TEST(Application, PublishesAssetsBeforePollingAndDispatchesThePolledEvents) {
     EXPECT_EQ(events, 1);
 }
 
+TEST(Application, RejectsClosingDuringDispatch) {
+    auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+    if (not NS::TransferPtr(MTL::CreateSystemDefaultDevice())) {
+        GTEST_SKIP() << "A Metal device is required";
+    }
+
+    Application app{Config{}};
+    const auto sampler = app.assets().createSampler({});
+    ASSERT_TRUE(sampler);
+    ASSERT_TRUE(app.renderer().flushRenderer());
+    PollingWindow window{app.createEventBus(), *sampler};
+
+    auto bus = app.createEventBus();
+    bool handled = false;
+    bus.on<PollEvent>([&](const PollEvent&) {
+        handled = true;
+        const auto r = app.closeWindow();
+        ASSERT_FALSE(r);
+        EXPECT_EQ(r.error().code(), kc::ErrorCode::invalidArgument);
+    });
+
+    ASSERT_TRUE(app.pump(window));
+    EXPECT_TRUE(handled);
+    EXPECT_TRUE(app.closeWindow());
+}
+
 }  // namespace

@@ -348,6 +348,7 @@ TEST(RendererProxy, ClosedAndExpiredQueuesRejectEveryOperation) {
         rejects(proxy.createSamplerAsync({}));
         rejects(proxy.destroySampler({}));
         rejects(proxy.createRenderTarget({}));
+        rejects(proxy.destroyRenderTarget({}));
         rejects(proxy.submit({}));
         rejects(proxy.flushRenderer());
     };

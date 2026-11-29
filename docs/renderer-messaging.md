@@ -62,6 +62,7 @@ already converts those exceptions into `invalidFuture`.
 | Async shader/primitive/texture/sampler creation | `Result<future<Result<Handle>>>`: outer result means queue acceptance; future reports render-thread creation success/failure. |
 | Synchronous creation | `Result<Handle>`: waits for the same creation future, rather than GPU frame completion. |
 | Surface target creation | Waits for the render-thread attach operation and returns a `SurfaceHandle`. |
+| Surface target destruction | Waits for pending frames and GPU work before detaching the target. Keep the platform provider alive on its owning thread until this reply. |
 | Frame submission | Waits for acceptance/rejection by `Renderer::submit()`, which checks that each view's surface is attached. Later frame errors are logged without a reply to this caller. |
 | Resource destruction | Reports command acceptance; no destruction acknowledgement. Shader/texture/sampler commands perform the blocking retirement described below. |
 | `flushRenderer()` | Waits for pending frame requests to be submitted or dropped. It does not call `waitIdle()`. |

@@ -16,7 +16,7 @@ class WindowInput : public testing::Test {
    protected:
     void SetUp() override {
         ASSERT_TRUE(SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy"));
-        window = std::make_unique<SDLWindowBase>(Config{}, events.createBus());
+        window = std::make_unique<SDLWindowBase>(events.createBus());
         window->pollEvents();
         events.dispatch();
     }
@@ -206,8 +206,7 @@ TEST_F(WindowInput, TranslatesMousePayloadsAndFlippedWheelDirection) {
 TEST_F(WindowInput, RoutesSharedQueueToEachWindowsBus) {
     EventSystem otherEvents;
     auto otherBus = otherEvents.createBus();
-    auto other =
-        std::make_unique<SDLWindowBase>(Config{}, otherEvents.createBus());
+    auto other = std::make_unique<SDLWindowBase>(otherEvents.createBus());
     window->pollEvents();
     events.dispatch();
     otherEvents.dispatch();
@@ -273,7 +272,7 @@ TEST_F(WindowInput, RoutesSharedQueueToEachWindowsBus) {
 TEST_F(WindowInput, RoutesWindowCloseWithoutRequestingApplicationQuit) {
     EventSystem otherEvents;
     auto otherBus = otherEvents.createBus();
-    SDLWindowBase other{Config{}, otherEvents.createBus()};
+    SDLWindowBase other{otherEvents.createBus()};
     window->pollEvents();
     events.dispatch();
     otherEvents.dispatch();
@@ -320,7 +319,7 @@ TEST_F(WindowInput, PreservesExternalSDLVideoOwnership) {
     EXPECT_NE(SDL_WasInit(SDL_INIT_VIDEO), 0u);
     auto* native = SDL_CreateWindow("External", 100, 100, 0);
     ASSERT_NE(native, nullptr);
-    window = std::make_unique<SDLWindowBase>(Config{}, events.createBus());
+    window = std::make_unique<SDLWindowBase>(events.createBus());
     int received = 0;
     bus.on<KeyPressedEvent>([&](const auto&) { ++received; });
     key(SDL_EVENT_KEY_DOWN, SDL_SCANCODE_A, false, SDL_GetWindowID(native));

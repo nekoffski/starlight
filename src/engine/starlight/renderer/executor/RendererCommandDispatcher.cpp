@@ -24,6 +24,11 @@ void RendererCommandDispatcher::dispatch(RendererCommand command) {
             );
         },
 
+        [this](RendererDestroySurfaceTarget command) {
+            m_renderer.destroyTarget(command.target);
+            command.completion.set_value();
+        },
+
         [this](RendererSubmit command) {
             if (not command.path) {
                 command.completion.set_value(

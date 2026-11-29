@@ -37,6 +37,8 @@ class RendererProxy {
     Result<SurfaceHandle> createRenderTarget(
         std::shared_ptr<RenderSurfaceProvider> window
     );
+    // Keep the provider alive on its owning thread until retirement completes.
+    Result<void> destroyRenderTarget(SurfaceHandle target);
 
     Result<std::future<Result<ShaderHandle>>> createShaderAsync(
         const ShaderDescription& description

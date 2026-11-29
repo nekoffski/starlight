@@ -14,6 +14,8 @@
 #include "starlight/asset/loaders/ShaderLoader.hh"
 #include "starlight/geometry/ProceduralGeometry.hh"
 #include "starlight/math/Math.hh"
+#include "starlight/renderer/RendererProxy.hh"
+#include "starlight/renderer/executor/RenderExecutor.hh"
 #include "starlight/renderer/executor/RendererCommandDispatcher.hh"
 #include "starlight/renderer/frontend/ForwardRenderPath.hh"
 #include "starlight/renderer/frontend/Renderer.hh"
@@ -1323,7 +1325,7 @@ TEST(
     EXPECT_FALSE(renderer.tick());
 }
 
-TEST(RenderViews, RetiringATargetDrainsAcceptedFramesAndRejectsLaterRequests) {
+TEST(RenderViews, ProxyAcknowledgesRetirementAndOtherTargetsStillRender) {
     BusyDevice device;
     sl::Renderer renderer{{}, device};
     const auto target = renderer.createTarget({});
@@ -1331,15 +1333,23 @@ TEST(RenderViews, RetiringATargetDrainsAcceptedFramesAndRejectsLaterRequests) {
     const sl::RenderRequest request{.views = {{.target = *target}}};
     ASSERT_TRUE(renderer.submit(request));
     ASSERT_TRUE(renderer.tick());
-    renderer.destroyTarget(*target);
+
+    sl::RenderExecutor executor{renderer};
+    sl::RendererProxy proxy{executor.createSubmitter()};
+    executor.start();
+    ASSERT_TRUE(proxy.destroyRenderTarget(*target));
     EXPECT_EQ(
         device.events,
         (std::vector<std::string>{"busy", "submit", "idle", "destroy surface"})
     );
-    const auto r = renderer.submit(request);
+    const auto r = proxy.submit(request);
     ASSERT_FALSE(r);
     EXPECT_EQ(r.error().code(), kc::ErrorCode::invalidArgument);
-    EXPECT_FALSE(renderer.tick());
+
+    ASSERT_TRUE(proxy.submit({.views = {{.target = sl::SurfaceHandle{0}}}}));
+    ASSERT_TRUE(proxy.flushRenderer());
+    ASSERT_EQ(device.events.size(), 5);
+    EXPECT_EQ(device.events.back(), "submit");
 }
 
 TEST(RenderViews, RecordingErrorStopsTheFrameAndAllowsLaterRequests) {

@@ -190,8 +190,7 @@ constexpr auto windowOwnerProperty = "starlight.window.owner";
 
 }  // namespace
 
-SDLWindowBase::SDLWindowBase(const Config& config, EventBus bus)
-    : m_bus(std::move(bus)) {
+SDLWindowBase::SDLWindowBase(EventBus bus) : m_bus(std::move(bus)) {
     checkThread();
     log::expect(
         SDL_InitSubSystem(SDL_INIT_VIDEO), "Could not initialize SDL: {}",
@@ -359,8 +358,7 @@ void SDLWindowBase::pollEvents() {
 
 #if defined(SL_USE_METAL)
 
-SDLMetalWindow::SDLMetalWindow(const Config& config, EventBus bus)
-    : SDLWindowBase(config, std::move(bus)) {
+SDLMetalWindow::SDLMetalWindow(EventBus bus) : SDLWindowBase(std::move(bus)) {
     m_metalView = SDL_Metal_CreateView(m_window);
     log::expect(
         m_metalView != nullptr, "Could not create Metal view: {}",

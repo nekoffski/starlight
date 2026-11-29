@@ -45,12 +45,20 @@ publishes asset updates, polls native events, and dispatches notifications
 in that order. The [sandbox](../src/sandbox/main.cpp) then reads held input:
 
 ```cpp
-kc::unwrap(app.pump(*window));
+kc::unwrap(app.pump(window));
 
-if (window->isPressed(Key::w)) {
+if (window.isPressed(Key::w)) {
     // Continuous movement uses SDL's current held state.
 }
 ```
+
+`Application::openWindow()` creates one SDL window and attaches its render
+target. Its return value borrows access to the window and target until
+`closeWindow()` or application destruction. At normal shutdown, destroy the
+application on the main thread. It stops rendering before releasing the
+window. To close a window while the application keeps running, record the close
+request in the callback and call `closeWindow()` after the pump returns. Early
+close waits for target retirement before releasing the window.
 
 ## Queries and notifications
 

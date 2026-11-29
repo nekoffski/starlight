@@ -5,7 +5,6 @@
 #include <kcore/Concepts.hh>
 #include <utility>
 
-#include "starlight/core/Config.hh"
 #include "starlight/event/EventBus.hh"
 #include "starlight/window/Window.hh"
 
@@ -23,7 +22,7 @@ namespace sl {
 
 class SDLWindowBase : public Window {
    public:
-    explicit SDLWindowBase(const Config& config, EventBus bus);
+    explicit SDLWindowBase(EventBus bus);
     ~SDLWindowBase() override;
 
     // Drains SDL's shared queue and routes events to their owning windows.
@@ -54,7 +53,7 @@ class SDLWindowBase : public Window {
 
 class SDLMetalWindow : public SDLWindowBase, public MetalRenderSurfaceProvider {
    public:
-    explicit SDLMetalWindow(const Config& config, EventBus bus);
+    explicit SDLMetalWindow(EventBus bus);
     ~SDLMetalWindow();
 
     CA::MetalLayer* getLayer() override;
@@ -71,8 +70,7 @@ using SDLWindow = SDLMetalWindow;
 class SDLVulkanWindow : public SDLWindowBase,
                         public VulkanRenderSurfaceProvider {
    public:
-    explicit SDLVulkanWindow(const Config& config, EventBus bus)
-        : SDLWindowBase(config, std::move(bus)) {}
+    explicit SDLVulkanWindow(EventBus bus) : SDLWindowBase(std::move(bus)) {}
     ~SDLVulkanWindow() {}
 };
 

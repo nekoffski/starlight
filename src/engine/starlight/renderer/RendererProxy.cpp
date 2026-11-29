@@ -96,6 +96,13 @@ Result<SurfaceHandle> RendererProxy::createRenderTarget(
     ));
 }
 
+Result<void> RendererProxy::destroyRenderTarget(SurfaceHandle target) {
+    return waitForReply(enqueueWithReply(
+        RendererDestroySurfaceTarget{.target = target},
+        "Could not submit renderer destroy surface command"
+    ));
+}
+
 Result<void> RendererProxy::submit(const RenderRequest& request) {
     static const auto path = std::make_shared<const ForwardRenderPath>();
     return submit(request, path);

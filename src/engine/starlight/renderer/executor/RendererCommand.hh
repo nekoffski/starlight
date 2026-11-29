@@ -24,6 +24,11 @@ struct RendererCreateSurfaceTarget {
     std::promise<Result<SurfaceHandle>> completion;
 };
 
+struct RendererDestroySurfaceTarget {
+    SurfaceHandle target;
+    std::promise<void> completion;
+};
+
 struct RendererSubmit {
     std::promise<Result<void>> completion;
     RenderRequest request;
@@ -67,9 +72,10 @@ struct RendererDestroySampler {
 };
 
 using RendererCommand = std::variant<
-    RendererNoop, RendererFlush, RendererCreateSurfaceTarget, RendererSubmit,
-    RendererCreateShader, RendererDestroyShader, RendererCreatePrimitive,
-    RendererDestroyPrimitive, RendererCreateTexture, RendererDestroyTexture,
-    RendererCreateSampler, RendererDestroySampler>;
+    RendererNoop, RendererFlush, RendererCreateSurfaceTarget,
+    RendererDestroySurfaceTarget, RendererSubmit, RendererCreateShader,
+    RendererDestroyShader, RendererCreatePrimitive, RendererDestroyPrimitive,
+    RendererCreateTexture, RendererDestroyTexture, RendererCreateSampler,
+    RendererDestroySampler>;
 
 }  // namespace sl

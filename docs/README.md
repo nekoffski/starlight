@@ -62,10 +62,11 @@ queue and joins its worker before teardown. Profiling uses
 `KCORE_ENABLE_PROFILING`, which kcore exports to consumers when enabled.
 
 [`Application`](../src/engine/starlight/app/Application.hh) owns the event,
-rendering, and asset systems for a host-driven application. Call `pump(window)`
-on the main thread once per iteration to publish asset updates, poll the live
-window, and dispatch events. The host creates the window and submits frames
-with the application's renderer proxy. Release host-owned asset references
+rendering, and asset systems for a host-driven application. `openWindow()`
+creates one renderable window and returns access to the window and its target.
+Call `pump(window)` on the main thread to publish asset updates, poll native
+events, and dispatch them. The host submits frames with the application's
+renderer proxy. Release host-owned asset references
 before destroying the application so its asset system can retire GPU resources
 while the renderer still runs.
 

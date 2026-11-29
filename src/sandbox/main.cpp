@@ -14,7 +14,6 @@
 #include "starlight/geometry/ProceduralGeometry.hh"
 #include "starlight/math/Math.hh"
 #include "starlight/platform/Platform.hh"
-#include "starlight/platform/sdl/SDLWindow.hh"
 #include "starlight/renderer/frontend/ForwardRenderPath.hh"
 #include "starlight/scene/RenderRequestBuilder.hh"
 #include "starlight/scene/Scene.hh"
@@ -33,13 +32,11 @@ int main() {
 
     Platform::logInfo();
     Application app{cfg};
-    auto window = std::make_shared<SDLWindow>(cfg, app.createEventBus());
+    const auto [window, target] = kc::unwrap(app.openWindow());
 
     auto& assets = app.assets();
     auto proxy = app.renderer();
     auto mainBus = app.createEventBus();
-    const auto target = kc::unwrap(proxy.createRenderTarget(window));
-
     std::atomic_bool running{true};
 
     mainBus.on<QuitRequestedEvent>([&](const auto& event) {
@@ -49,6 +46,12 @@ int main() {
 
     mainBus.on<WindowResizedEvent>([&](const auto& event) {
         log::info("Window resized: {}x{}", event.width, event.height);
+    });
+
+    mainBus.on<WindowCloseRequestedEvent>([&](const auto& event) {
+        if (event.window == window.id()) {
+            running = false;
+        }
     });
 
     const auto litShader =
@@ -128,18 +131,18 @@ int main() {
     }));
 
     mainBus.on<KeyPressedEvent>([&](const auto& event) {
-        if (event.window == window->id() && event.key == Key::escape &&
+        if (event.window == window.id() && event.key == Key::escape &&
             not event.repeat) {
             running = false;
         }
     });
     mainBus.on<MouseButtonPressedEvent>([&](const auto& event) {
-        if (event.window == window->id() && event.button == MouseButton::left) {
+        if (event.window == window.id() && event.button == MouseButton::left) {
             rotating = not rotating;
         }
     });
     mainBus.on<MouseWheelEvent>([&](const auto& event) {
-        if (event.window == window->id()) {
+        if (event.window == window.id()) {
             geometryScale = std::clamp(
                 geometryScale + event.delta.y * wheelScaleStep, 0.1f, 1.5f
             );
@@ -148,7 +151,7 @@ int main() {
 
     auto previousUpdate = Clock::now();
     while (running) {
-        kc::unwrap(app.pump(*window));
+        kc::unwrap(app.pump(window));
 
         if (not running) {
             break;
@@ -157,11 +160,11 @@ int main() {
         const auto deltaTime =
             std::chrono::duration<f32>(now - previousUpdate).count();
         previousUpdate = now;
-        kc::unwrap(cameraController.update(camera, *window, deltaTime));
+        kc::unwrap(cameraController.update(camera, window, deltaTime));
         if (rotating) {
             angle += deltaTime;
         }
-        const auto size = window->drawableSize();
+        const auto size = window.drawableSize();
         if (size.x == 0 || size.y == 0) {
             std::this_thread::sleep_for(50ms);
             continue;
