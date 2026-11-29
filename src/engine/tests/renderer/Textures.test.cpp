@@ -1031,6 +1031,7 @@ TEST(ForwardShadows, SharesDrawsAndFitsIndependentMapsForTypedViews) {
     const auto frame = path->prepare(request);
     ASSERT_TRUE(frame) << frame.error().message();
     ASSERT_EQ(frame->passes.size(), 5);
+    ASSERT_EQ(frame->items.size(), 7);
     const auto& firstDepth = frame->passes[0];
     const auto& firstOpaque = frame->passes[1];
     const auto& secondDepth = frame->passes[2];
@@ -1103,9 +1104,11 @@ TEST(ForwardShadows, ResolvesMultipleReceiverProgramsIndependentlyOfCasting) {
     const auto frame = path->prepare(std::move(request));
     ASSERT_TRUE(frame) << frame.error().message();
     ASSERT_EQ(frame->passes.size(), 2);
+    ASSERT_EQ(frame->items.size(), 4);
     EXPECT_EQ(frame->passes[0].itemCount, 1);
     const auto& opaque = frame->passes[1];
     ASSERT_EQ(opaque.itemCount, 3);
+    EXPECT_EQ(opaque.firstItem, 0);
     EXPECT_EQ(frame->items[opaque.firstItem].shader, shadowedLitShader);
     EXPECT_EQ(frame->items[opaque.firstItem + 1].shader, unlitShader);
     EXPECT_EQ(frame->items[opaque.firstItem + 2].shader, alternateReceiver);

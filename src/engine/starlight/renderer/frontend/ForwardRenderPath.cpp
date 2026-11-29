@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <ranges>
+#include <span>
 #include <string_view>
 #include <utility>
 
@@ -19,11 +20,6 @@ constexpr std::string_view shadowDepthBlock = "shadowDepth";
 struct DrawRange {
     u64 first;
     u64 count;
-};
-
-struct ShadowDraws {
-    std::vector<RenderItem> casters;
-    std::vector<RenderItem> opaque;
 };
 
 bool hasUniform(
@@ -123,25 +119,28 @@ Result<PreparedPass> makeOpaquePass(
     };
 }
 
-Result<ShadowDraws> makeShadowDraws(
-    const std::vector<RenderItem>& items, const ForwardShadowSettings& shadows
+Opt<ShaderHandle> shadowReceiver(
+    const RenderItem& item, const ForwardShadowSettings& shadows
 ) {
-    const auto receiver = [&](const RenderItem& item) -> Opt<ShaderHandle> {
-        const auto program = shadows.shaders.find(item.shader);
-        if (item.primitives.empty() || program == shadows.shaders.end()) {
-            return {};
-        }
-        return program->second.receiver;
-    };
+    const auto program = shadows.shaders.find(item.shader);
+    if (item.primitives.empty() || program == shadows.shaders.end()) {
+        return {};
+    }
+    return program->second.receiver;
+}
+
+Result<std::vector<RenderItem>> makeShadowCasters(
+    std::span<const RenderItem> items, const ForwardShadowSettings& shadows
+) {
     const bool hasReceiver =
         std::ranges::any_of(items, [&](const RenderItem& item) {
-            return receiver(item).has_value();
+            return shadowReceiver(item, shadows).has_value();
         });
     if (not hasReceiver) {
-        return ShadowDraws{};
+        return std::vector<RenderItem>{};
     }
 
-    ShadowDraws draws;
+    std::vector<RenderItem> casters;
     for (const auto& item : items) {
         const auto program = shadows.shaders.find(item.shader);
         const bool compatible = program != shadows.shaders.end() &&
@@ -160,22 +159,14 @@ Result<ShadowDraws> makeShadowDraws(
                 "Shadow caster requires a transform block"
             );
         }
-        draws.casters.push_back({
+        casters.push_back({
             .primitives = item.primitives,
             .shader = shadows.rigidDepth,
             .parameters = {*transform},
         });
     }
 
-    if (not draws.casters.empty()) {
-        draws.opaque = items;
-        for (auto& item : draws.opaque) {
-            if (const auto shader = receiver(item); shader) {
-                item.shader = *shader;
-            }
-        }
-    }
-    return draws;
+    return casters;
 }
 
 PreparedPass makeShadowPass(
@@ -256,25 +247,46 @@ Result<PreparedFrame> ForwardRenderPath::prepare(RenderRequest request) const {
 
     const DrawRange opaque{.first = 0, .count = frame.items.size()};
     DrawRange casters{};
-    DrawRange shadowedOpaque{};
+    DrawRange shadowedOpaque = opaque;
+    const auto hasCamera = [](const RenderView& view) {
+        return view.camera.has_value();
+    };
     const bool canPrepareShadows =
         m_shadows && light->w > 0.0f &&
-        std::ranges::any_of(request.views, [](const RenderView& view) {
-            return view.camera.has_value();
-        });
+        std::ranges::any_of(request.views, hasCamera);
     if (canPrepareShadows) {
-        auto draws = makeShadowDraws(frame.items, *m_shadows);
-        if (not draws) {
-            return Error::unexpected(draws.error());
+        auto casterItems = makeShadowCasters(frame.items, *m_shadows);
+        if (not casterItems) {
+            return Error::unexpected(casterItems.error());
         }
-        casters = {.first = frame.items.size(), .count = draws->casters.size()};
-        shadowedOpaque = {
-            .first = casters.first + casters.count,
-            .count = draws->opaque.size()
-        };
-        frame.items.reserve(shadowedOpaque.first + shadowedOpaque.count);
-        frame.items.append_range(std::views::as_rvalue(draws->casters));
-        frame.items.append_range(std::views::as_rvalue(draws->opaque));
+        if (not casterItems->empty()) {
+            const bool needsOrdinaryDraws =
+                not std::ranges::all_of(request.views, hasCamera);
+            frame.items.reserve(
+                opaque.count + casterItems->size() +
+                (needsOrdinaryDraws ? opaque.count : 0)
+            );
+            if (needsOrdinaryDraws) {
+                auto colorItems = frame.items;
+                shadowedOpaque.first = opaque.count;
+                frame.items.append_range(std::views::as_rvalue(colorItems));
+            }
+
+            auto colorItems =
+                std::span(frame.items)
+                    .subspan(shadowedOpaque.first, shadowedOpaque.count);
+            for (auto& item : colorItems) {
+                const auto shader = shadowReceiver(item, *m_shadows);
+                if (shader) {
+                    item.shader = *shader;
+                }
+            }
+
+            casters = {
+                .first = frame.items.size(), .count = casterItems->size()
+            };
+            frame.items.append_range(std::views::as_rvalue(*casterItems));
+        }
     }
 
     u32 nextDepthId = 0;

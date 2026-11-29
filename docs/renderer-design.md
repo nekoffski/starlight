@@ -157,6 +157,9 @@ range across views. Each consuming view fits its own projection and declares a
 separate stored-depth output and read.
 
 The shadowed opaque pass substitutes each registered receiver variant.
+When every view uses shadows, preparation substitutes the variants in the
+frame's existing color items. Mixed frames keep one ordinary color range and
+one shadowed color range, each shared by the views that use it.
 The writer and reader share the `shadowView` matrix. The reader gets the
 `shadowDepth` table index from the graph. These names are reserved for
 path-supplied blocks in shadowed passes. Views without a typed camera and
