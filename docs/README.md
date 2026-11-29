@@ -66,7 +66,11 @@ rendering, and asset systems for a host-driven application. `openWindow()`
 creates one renderable window and returns access to the window and its target.
 Call `pump(window)` on the main thread to publish asset updates, poll native
 events, and dispatch them. The host submits frames with the application's
-renderer proxy. Release host-owned asset references
+[`draw(renderWindow, scene, camera, options)`](../src/engine/starlight/app/Application.cpp)
+operation or renderer proxy. The single-view operation builds a request using
+the supplied window's drawable size and reports acceptance, a zero-sized
+drawable, or a full frame queue. The host chooses how to pace retries and
+handles other submission errors. Release host-owned asset references
 before destroying the application so its asset system can retire GPU resources
 while the renderer still runs.
 

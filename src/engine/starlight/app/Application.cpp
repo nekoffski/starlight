@@ -2,7 +2,9 @@
 
 #include <kcore/Functional.hh>
 
+#include "starlight/camera/Camera.hh"
 #include "starlight/platform/sdl/SDLWindow.hh"
+#include "starlight/scene/RenderRequestBuilder.hh"
 
 namespace sl {
 
@@ -72,6 +74,44 @@ Result<void> Application::pump(Window& window) {
     window.pollEvents();
     m_events.dispatch();
     return {};
+}
+
+Result<DrawOutcome> Application::draw(
+    const RenderWindow& renderWindow, const Scene& scene, const Camera& camera,
+    const DrawOptions& options
+) {
+    log::expect(
+        SDL_IsMainThread(), "Application drawing requires the main thread"
+    );
+    const auto size = renderWindow.window.drawableSize();
+    if (size.x == 0 || size.y == 0) {
+        return DrawOutcome::zeroDrawableSize;
+    }
+    const auto matrices = camera.matrices(f32(size.x) / f32(size.y));
+    if (not matrices) {
+        return Error::unexpected(matrices.error());
+    }
+
+    const auto request =
+        RenderRequestBuilder{}
+            .addView({.target = renderWindow.target, .camera = *matrices})
+            .setClearColor(options.clearColor)
+            .addScene(scene)
+            .build();
+    if (not request) {
+        return Error::unexpected(request.error());
+    }
+
+    auto proxy = renderer();
+    const auto r = options.path ? proxy.submit(*request, options.path)
+                                : proxy.submit(*request);
+    if (r) {
+        return DrawOutcome::accepted;
+    }
+    if (r.error().code() == ErrorCode::tooManyFrameRequests) {
+        return DrawOutcome::queueFull;
+    }
+    return Error::unexpected(r.error());
 }
 
 }  // namespace sl

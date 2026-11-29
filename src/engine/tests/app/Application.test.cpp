@@ -4,7 +4,9 @@
 
 #include <utility>
 
+#include "starlight/camera/EulerCamera.hh"
 #include "starlight/platform/metal/Metal.hh"
+#include "starlight/scene/Scene.hh"
 #include "starlight/window/Window.hh"
 
 namespace {
@@ -18,6 +20,8 @@ class PollingWindow final : public Window {
     explicit PollingWindow(EventBus bus, const SamplerRef& sampler)
         : m_bus(std::move(bus)), m_sampler(sampler) {}
 
+    Vec2u drawable{1, 1};
+
     void pollEvents() override {
         EXPECT_TRUE(m_sampler.handle());
         m_bus.post<PollEvent>();
@@ -27,7 +31,7 @@ class PollingWindow final : public Window {
     bool isPressed(Key) const override { return false; }
     bool isPressed(MouseButton) const override { return false; }
     bool isFocused() const override { return true; }
-    Vec2u drawableSize() const override { return {1, 1}; }
+    Vec2u drawableSize() const override { return drawable; }
     Vec2f mousePosition() const override { return {0.0f, 0.0f}; }
 
    private:
@@ -80,6 +84,34 @@ TEST(Application, RejectsClosingDuringDispatch) {
     ASSERT_TRUE(app.pump(window));
     EXPECT_TRUE(handled);
     EXPECT_TRUE(app.closeWindow());
+}
+
+TEST(Application, UsesTheSuppliedWindowSizeAndTargetForDrawing) {
+    auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+    if (not NS::TransferPtr(MTL::CreateSystemDefaultDevice())) {
+        GTEST_SKIP() << "A Metal device is required";
+    }
+
+    Application app{Config{}};
+    const auto sampler = app.assets().createSampler({});
+    ASSERT_TRUE(sampler);
+    PollingWindow window{app.createEventBus(), *sampler};
+    const RenderWindow renderWindow{window, SurfaceHandle{}};
+    const Scene scene;
+    const EulerCamera camera;
+
+    for (const auto size : {Vec2u{0, 1}, Vec2u{1, 0}}) {
+        window.drawable = size;
+        const auto draw = app.draw(renderWindow, scene, camera);
+        ASSERT_TRUE(draw);
+        EXPECT_EQ(*draw, DrawOutcome::zeroDrawableSize);
+    }
+
+    window.drawable = {16, 9};
+    const auto draw = app.draw(renderWindow, scene, camera);
+    ASSERT_FALSE(draw);
+    EXPECT_EQ(draw.error().code(), kc::ErrorCode::invalidArgument);
+    EXPECT_EQ(draw.error().message(), "Invalid view surface");
 }
 
 }  // namespace

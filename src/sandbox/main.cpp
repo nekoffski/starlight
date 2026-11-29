@@ -15,7 +15,6 @@
 #include "starlight/math/Math.hh"
 #include "starlight/platform/Platform.hh"
 #include "starlight/renderer/frontend/ForwardRenderPath.hh"
-#include "starlight/scene/RenderRequestBuilder.hh"
 #include "starlight/scene/Scene.hh"
 #include "starlight/window/WindowEvents.hh"
 
@@ -32,10 +31,10 @@ int main() {
 
     Platform::logInfo();
     Application app{cfg};
-    const auto [window, target] = kc::unwrap(app.openWindow());
+    const auto renderWindow = kc::unwrap(app.openWindow());
+    auto& window = renderWindow.window;
 
     auto& assets = app.assets();
-    auto proxy = app.renderer();
     auto mainBus = app.createEventBus();
     std::atomic_bool running{true};
 
@@ -158,16 +157,7 @@ int main() {
         if (rotating) {
             angle += deltaTime;
         }
-        const auto size = window.drawableSize();
-        if (size.x == 0 || size.y == 0) {
-            std::this_thread::sleep_for(50ms);
-            continue;
-        }
-        const auto matrices =
-            kc::unwrap(camera.matrices(f32(size.x) / f32(size.y)));
-        RenderRequestBuilder requestBuilder;
-        requestBuilder.addView({.target = target, .camera = matrices})
-            .setClearColor({0.2f, 0.2f, 0.6f, 1.0f});
+
         auto modelToWorld =
             glm::translate(Mat4f{1.0f}, Vec3f{0.0f, 0.35f, 0.0f});
         modelToWorld = glm::rotate(
@@ -175,21 +165,17 @@ int main() {
         );
         modelToWorld = glm::scale(modelToWorld, Vec3f{geometryScale});
         kc::unwrap(scene.setTransform(cubeEntity, modelToWorld));
-        requestBuilder.addScene(scene);
 
-        const auto request = kc::unwrap(requestBuilder.build());
-        const auto r = proxy.submit(request, renderPath);
-        if (not r) {
-            if (r.error().code() == ErrorCode::tooManyFrameRequests) {
-                log::debug(
-                    "Too many frame requests, waiting for renderer to catch "
-                    "up..."
-                );
-                std::this_thread::sleep_for(50ms);
-            } else {
-                log::error("Failed to submit render request: {}", r.error());
-                break;
-            }
+        const auto outcome = app.draw(
+            renderWindow, scene, camera,
+            {.clearColor = {0.2f, 0.2f, 0.6f, 1.0f}, .path = renderPath}
+        );
+        if (not outcome) {
+            log::error("Failed to draw scene: {}", outcome.error());
+            return 1;
+        }
+        if (*outcome != DrawOutcome::accepted) {
+            std::this_thread::sleep_for(50ms);
         }
     }
 

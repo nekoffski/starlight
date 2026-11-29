@@ -12,9 +12,20 @@
 
 namespace sl {
 
+class Camera;
+class Scene;
+
 struct RenderWindow {
     Window& window;
     SurfaceHandle target;
+};
+
+enum class DrawOutcome { accepted, zeroDrawableSize, queueFull };
+
+struct DrawOptions {
+    Vec4f clearColor{1.0f};
+    // An empty path uses the ordinary forward path.
+    std::shared_ptr<const RenderPath> path;
 };
 
 class Application : public kc::NonCopyable, public kc::NonMovable {
@@ -33,6 +44,13 @@ class Application : public kc::NonCopyable, public kc::NonMovable {
 
     // Call once per host iteration on the main thread with a live window.
     Result<void> pump(Window& window);
+
+    // Submit one view to the supplied window. Acceptance precedes GPU
+    // recording.
+    Result<DrawOutcome> draw(
+        const RenderWindow& renderWindow, const Scene& scene,
+        const Camera& camera, const DrawOptions& options = {}
+    );
 
    private:
     struct WindowBinding {

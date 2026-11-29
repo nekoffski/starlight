@@ -41,6 +41,12 @@ See [Cameras](camera.md) and [Scene](../src/engine/starlight/scene/Scene.hh).
 The renderer queues an owned frame plan after preparation and validation.
 `RendererProxy::submit()` waits for acceptance.
 
+For one view, [`Application::draw()`](../src/engine/starlight/app/Application.cpp)
+builds a request from the scene, camera, and supplied window and target.
+It submits through the same proxy with the caller's render path or the ordinary
+forward path. A zero drawable size skips request assembly. A full pending frame
+queue returns a draw outcome that the host can use to pace the loop.
+
 The optional CPU
 [`RenderRequestBuilder`](../src/engine/starlight/scene/RenderRequestBuilder.hh)
 lives in the CPU scene module and builds those same requests before queueing.
