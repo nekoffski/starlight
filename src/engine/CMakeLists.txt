@@ -74,6 +74,7 @@ target_link_libraries(starlight
 
 if (APPLE)
     find_package(metal-cpp CONFIG REQUIRED)
+    find_library(CORE_GRAPHICS_FRAMEWORK CoreGraphics REQUIRED)
 
     target_sources(starlight
         PRIVATE
@@ -97,6 +98,8 @@ if (APPLE)
     target_link_libraries(starlight
         PUBLIC
             metal-cpp::metal-cpp
+        PRIVATE
+            ${CORE_GRAPHICS_FRAMEWORK}
     )
 
     target_compile_options(starlight PRIVATE -fblocks)

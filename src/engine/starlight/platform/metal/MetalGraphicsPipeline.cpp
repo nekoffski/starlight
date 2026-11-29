@@ -5,6 +5,17 @@
 namespace sl {
 namespace {
 
+MTL::PixelFormat toMetalColorAttachment(TextureFormat format) {
+    switch (format) {
+        case TextureFormat::bgra8unorm:
+            return MTL::PixelFormatBGRA8Unorm;
+        case TextureFormat::bgra8unormSrgb:
+            return MTL::PixelFormatBGRA8Unorm_sRGB;
+        default:
+            return MTL::PixelFormatInvalid;
+    }
+}
+
 MTL::CompareFunction toMetal(DepthCompare compare) {
     switch (compare) {
         case DepthCompare::never:
@@ -60,7 +71,10 @@ Result<std::unique_ptr<MetalGraphicsPipeline>> MetalGraphicsPipeline::create(
     const GraphicsPipelineDescription& description
 ) {
     const auto& formats = description.attachmentFormats;
-    if (formats.color && formats.color != TextureFormat::bgra8unorm) {
+    const auto colorFormat = formats.color
+                                 ? toMetalColorAttachment(*formats.color)
+                                 : MTL::PixelFormatInvalid;
+    if (formats.color && colorFormat == MTL::PixelFormatInvalid) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument, "Unsupported texture format"
         );
@@ -111,9 +125,7 @@ Result<std::unique_ptr<MetalGraphicsPipeline>> MetalGraphicsPipeline::create(
 
     descriptor->setVertexDescriptor(layout->get());
     if (formats.color) {
-        descriptor->colorAttachments()->object(0)->setPixelFormat(
-            MTL::PixelFormatBGRA8Unorm
-        );
+        descriptor->colorAttachments()->object(0)->setPixelFormat(colorFormat);
     }
 
     auto depthState = createDepthState(ctx, description.depth, formats.depth);

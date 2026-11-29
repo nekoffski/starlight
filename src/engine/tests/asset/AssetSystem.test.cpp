@@ -1570,14 +1570,19 @@ TEST(RendererPipeline, UsesResolvedFormatsAndReusesPipelinesAcrossViews) {
     renderer.flush();
     EXPECT_EQ(device.pipelineCount, 1);
 
-    device.recorder.resolvedColorFormat = TextureFormat::rgba8unorm;
+    device.recorder.resolvedColorFormat = TextureFormat::bgra8unormSrgb;
     ASSERT_TRUE(renderer.submit(request));
     renderer.flush();
     ASSERT_EQ(device.pipelineDescriptions.size(), 2);
     EXPECT_EQ(
         device.pipelineDescriptions.back().attachmentFormats.color,
-        TextureFormat::rgba8unorm
+        TextureFormat::bgra8unormSrgb
     );
+
+    device.recorder.resolvedColorFormat = TextureFormat::bgra8unorm;
+    ASSERT_TRUE(renderer.submit(request));
+    renderer.flush();
+    EXPECT_EQ(device.pipelineDescriptions.size(), 2);
 
     device.recorder.resolvedColorFormat.reset();
     ASSERT_TRUE(renderer.submit(request));
@@ -1586,7 +1591,7 @@ TEST(RendererPipeline, UsesResolvedFormatsAndReusesPipelinesAcrossViews) {
     const auto& depthOnly = device.pipelineDescriptions.back();
     EXPECT_FALSE(depthOnly.attachmentFormats.color);
     EXPECT_EQ(depthOnly.attachmentFormats.depth, DepthFormat::depth32float);
-    EXPECT_EQ(device.recorder.encoder.indexedDraws.size(), 8);
+    EXPECT_EQ(device.recorder.encoder.indexedDraws.size(), 10);
 }
 
 TEST(GeometryLayout, ReusesExtraAttributesAndCachesEachPhysicalLayout) {

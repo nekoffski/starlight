@@ -87,16 +87,20 @@ for the material contract and its non-owning resource handles.
   indices before allocating buffers. The sandbox retains a
   [geometry asset](geometry.md); direct proxy management also remains available.
 - **Target:** The application creates a target from a surface provider, such as
-  `SDLWindow`. The Metal device attaches its `CAMetalLayer` and sets its
-  pixel format to `BGRA8Unorm`.
+  `SDLWindow`. Metal configures its [`CAMetalLayer`](../src/engine/starlight/platform/metal/MetalResourcePool.cpp)
+  with `BGRA8Unorm_sRGB` drawables and an sRGB display color space. Clear
+  colors and fragment results for SDR presentation use linear RGB. The sRGB
+  attachment encodes RGB on write, and alpha stays linear.
 - **Pipeline:** The renderer caches a graphics pipeline by shader handle,
-  color format, and primitive vertex layout. On first use, it asks the device to
-  create the pipeline; later draws with the same description reuse its handle.
-  The current renderer always requests `bgra8unorm`. Metal requires vertex and
-  fragment shader functions and builds a vertex descriptor using the geometry's
-  explicit attribute locations, byte offsets, and stride in reserved buffer
-  slot 30. Frame acceptance rejects missing or mistyped shader inputs; extra
-  geometry attributes are allowed. Destroying a shader removes and destroys its
+  resolved attachment formats, depth state, and primitive vertex layout. The
+  [Metal pass encoder](../src/engine/starlight/platform/metal/MetalRenderPass.cpp)
+  reports the actual attachment formats, so linear BGRA8 and sRGB BGRA8 use
+  separate pipelines. Later draws with the same description reuse the handle.
+  Metal requires a vertex shader and a fragment shader for color passes. It
+  builds a vertex descriptor using the geometry's explicit attribute locations,
+  byte offsets, and stride in reserved buffer slot 30. Frame acceptance rejects
+  missing or mistyped shader inputs and permits extra geometry attributes.
+  Destroying a shader removes and destroys its
   matching cached pipelines after pending frames and GPU work finish.
   Device creation errors retain their original category and message. If cache
   insertion throws, the renderer destroys the newly created pipeline before

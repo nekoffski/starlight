@@ -289,6 +289,105 @@ TEST(MetalAttachments, MatchesTheActualPassFormatsBeforeBinding) {
     EXPECT_EQ(commands->status(), MTL::CommandBufferStatusCompleted);
 }
 
+TEST(MetalAttachments, EncodesLinearClearAndFragmentRgbForSrgbTargets) {
+    auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+    if (not NS::TransferPtr(MTL::CreateSystemDefaultDevice())) {
+        GTEST_SKIP() << "A Metal device is required";
+    }
+    MetalContext context;
+    MetalResourcePool resources{{}, context};
+    const char* source = R"(
+        #include <metal_stdlib>
+        using namespace metal;
+        struct VertexInput { float2 position [[attribute(0)]]; };
+        vertex float4 vertexMain(VertexInput input [[stage_in]]) {
+            return float4(input.position, 0, 1);
+        }
+        fragment float4 fragmentMain() { return float4(0, 0.5, 0, 0.5); }
+    )";
+    NS::Error* error = nullptr;
+    auto library = NS::TransferPtr(context.device().newLibrary(
+        NS::String::string(source, NS::UTF8StringEncoding), nullptr, &error
+    ));
+    ASSERT_TRUE(library) << parseMetalError(error);
+    auto shader = MetalShader::create(
+        library,
+        {
+            .entryPoints =
+                {{ShaderStage::vertex, "vertexMain"},
+                 {ShaderStage::fragment, "fragmentMain"}},
+            .vertexInputs = ShaderVertexInputs{{0, ValueType::f32_2x1}},
+        }
+    );
+    ASSERT_TRUE(shader) << shader.error().message();
+    const auto handle = resources.registerShader(std::move(*shader));
+    const auto triangle = test::uploadFullscreenTriangle(resources);
+    ASSERT_TRUE(triangle);
+
+    struct OutputCase {
+        MTL::PixelFormat nativeFormat;
+        TextureFormat engineFormat;
+        int encodedMidtone;
+    };
+    const std::array cases{
+        OutputCase{MTL::PixelFormatBGRA8Unorm, TextureFormat::bgra8unorm, 128},
+        OutputCase{
+            MTL::PixelFormatBGRA8Unorm_sRGB, TextureFormat::bgra8unormSrgb, 188
+        },
+    };
+    for (const auto& output : cases) {
+        SCOPED_TRACE(output.encodedMidtone);
+        auto* description = MTL::TextureDescriptor::texture2DDescriptor(
+            output.nativeFormat, 2, 1, false
+        );
+        description->setStorageMode(MTL::StorageModeShared);
+        description->setUsage(MTL::TextureUsageRenderTarget);
+        auto texture =
+            NS::TransferPtr(context.device().newTexture(description));
+        ASSERT_TRUE(texture);
+        auto* pass = MTL::RenderPassDescriptor::renderPassDescriptor();
+        auto* color = pass->colorAttachments()->object(0);
+        color->setTexture(texture.get());
+        color->setLoadAction(MTL::LoadActionClear);
+        color->setStoreAction(MTL::StoreActionStore);
+        color->setClearColor(MTL::ClearColor{0.5, 0, 0, 0.5});
+
+        auto* commands = context.commandQueue().commandBuffer();
+        auto* native = commands->renderCommandEncoder(pass);
+        ASSERT_NE(native, nullptr);
+        {
+            MetalRenderPassEncoder encoder{resources, native, *pass};
+            const auto formats = encoder.attachmentFormats();
+            ASSERT_TRUE(formats) << formats.error().message();
+            EXPECT_EQ(formats->color, output.engineFormat);
+            const auto pipeline = resources.createGraphicsPipeline({
+                .attachmentFormats = *formats,
+                .shader = handle,
+                .vertexLayout = test::fullscreenTriangleLayout(),
+            });
+            ASSERT_TRUE(pipeline) << pipeline.error().message();
+            // Leave the first pixel at its clear value and draw to the second.
+            native->setScissorRect(MTL::ScissorRect{1, 0, 1, 1});
+            const auto r = drawTriangle(encoder, *pipeline, *triangle, {});
+            ASSERT_TRUE(r) << r.error().message();
+        }
+        commands->commit();
+        commands->waitUntilCompleted();
+        ASSERT_EQ(commands->status(), MTL::CommandBufferStatusCompleted);
+
+        std::array<Byte, 2 * rgba8BytesPerPixel> pixels;
+        texture->getBytes(
+            pixels.data(), pixels.size(), MTL::Region(0, 0, 2, 1), 0
+        );
+        EXPECT_EQ(pixels[1], 0);
+        EXPECT_NEAR(pixels[2], output.encodedMidtone, 1);
+        EXPECT_EQ(pixels[3], 128);
+        EXPECT_NEAR(pixels[5], output.encodedMidtone, 1);
+        EXPECT_EQ(pixels[6], 0);
+        EXPECT_EQ(pixels[7], 128);
+    }
+}
+
 TEST_P(StoredDepth, SamplesDepthInALaterPass) {
     auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
     auto available = NS::TransferPtr(MTL::CreateSystemDefaultDevice());

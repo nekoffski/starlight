@@ -1,5 +1,7 @@
 #include "MetalResourcePool.hh"
 
+#include <CoreGraphics/CGColorSpace.h>
+
 namespace sl {
 namespace {
 
@@ -47,11 +49,18 @@ Result<SurfaceHandle> MetalResourcePool::attachSurface(
         );
     }
 
-    auto layer = metalProvider->getLayer();
+    const auto colorSpace = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    if (not colorSpace) {
+        return Error::unexpected(
+            ErrorCode::metalError, "Failed to create sRGB display color space"
+        );
+    }
+
+    auto* layer = metalProvider->getLayer();
     layer->setDevice(&m_ctx.device());
-    layer->setPixelFormat(
-        MTL::PixelFormatBGRA8Unorm
-    );  // TODO: make it configurable
+    layer->setPixelFormat(MTL::PixelFormatBGRA8Unorm_sRGB);
+    layer->setColorspace(colorSpace);
+    CGColorSpaceRelease(colorSpace);
 
     SurfaceHandle handle{m_idAllocator.acquire<SurfaceHandle>()};
 

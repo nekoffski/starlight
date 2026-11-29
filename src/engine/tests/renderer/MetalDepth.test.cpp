@@ -1,3 +1,4 @@
+#include <CoreGraphics/CGColorSpace.h>
 #include <gtest/gtest.h>
 
 #include <array>
@@ -64,6 +65,15 @@ TEST(MetalDepth, RecordsDepthPassThroughSurfaceRecorder) {
     provider->getLayer()->setDrawableSize(CGSize{8, 8});
     const auto surface = resources.attachSurface(provider);
     ASSERT_TRUE(surface);
+    EXPECT_EQ(
+        provider->getLayer()->pixelFormat(), MTL::PixelFormatBGRA8Unorm_sRGB
+    );
+    const auto colorSpace = provider->getLayer()->colorspace();
+    ASSERT_NE(colorSpace, nullptr);
+    const auto colorSpaceName = CGColorSpaceGetName(colorSpace);
+    ASSERT_NE(colorSpaceName, nullptr);
+    EXPECT_TRUE(CFEqual(colorSpaceName, kCGColorSpaceSRGB));
+
     const sl::ColorAttachment color{
         .target = *surface,
         .loadOp = sl::LoadOp::clear,
@@ -92,7 +102,16 @@ TEST(MetalDepth, RecordsDepthPassThroughSurfaceRecorder) {
     invalid = pass;
     invalid.colorAttachments = {};
     EXPECT_FALSE(recorder.renderPass(invalid, record));
-    const auto r = recorder.renderPass(pass, record);
+    const auto r = recorder.renderPass(
+        pass, [](sl::RenderPassEncoder& encoder) -> sl::Result<void> {
+            const auto formats = encoder.attachmentFormats();
+            if (not formats) {
+                return sl::Error::unexpected(formats.error());
+            }
+            EXPECT_EQ(formats->color, sl::TextureFormat::bgra8unormSrgb);
+            return {};
+        }
+    );
     ASSERT_TRUE(r) << r.error().message();
 
     auto otherProvider = std::make_shared<DepthSurface>();

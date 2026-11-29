@@ -216,6 +216,9 @@ Result<AttachmentFormats> resolveAttachmentFormats(
             case MTL::PixelFormatBGRA8Unorm:
                 formats.color = TextureFormat::bgra8unorm;
                 break;
+            case MTL::PixelFormatBGRA8Unorm_sRGB:
+                formats.color = TextureFormat::bgra8unormSrgb;
+                break;
             case MTL::PixelFormatRGBA8Unorm:
                 formats.color = TextureFormat::rgba8unorm;
                 break;
