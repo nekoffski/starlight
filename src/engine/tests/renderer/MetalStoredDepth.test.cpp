@@ -8,6 +8,7 @@
 #include "starlight/math/CameraMatrices.hh"
 #include "starlight/platform/metal/MetalRenderPass.hh"
 #include "starlight/platform/metal/MetalRenderPassRecorder.hh"
+#include "starlight/renderer/core/TransformParameters.hh"
 #include "starlight/renderer/frontend/DrawListEncoder.hh"
 #include "starlight/renderer/frontend/ForwardRenderPath.hh"
 
@@ -543,7 +544,10 @@ TEST(MetalShadow, PreparedForwardPassesMoveTheShadowWithTheCaster) {
             .shader = shader,
             .parameters =
                 {
-                    ShaderParameterBlock::fromValue("transform", transform),
+                    ShaderParameterBlock::fromValue(
+                        "transform",
+                        TransformParameters{.modelToWorld = transform}
+                    ),
                     ShaderParameterBlock::fromValue("baseColor", Vec4f{1.0f}),
                     ShaderParameterBlock::fromValue(
                         "draw", Vec4u{white->id, sampler->id, 0, 0}

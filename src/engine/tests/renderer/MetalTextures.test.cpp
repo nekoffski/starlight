@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <kcore/io/FileSystem.hh>
 
 #include "MetalTestPipeline.hh"
@@ -9,6 +10,7 @@
 #include "starlight/geometry/ProceduralGeometry.hh"
 #include "starlight/math/Math.hh"
 #include "starlight/platform/metal/MetalRenderPass.hh"
+#include "starlight/renderer/core/TransformParameters.hh"
 #include "starlight/renderer/frontend/DrawListEncoder.hh"
 #include "starlight/renderer/frontend/ForwardRenderPath.hh"
 #include "starlight/renderer/frontend/RenderRequest.hh"
@@ -371,7 +373,7 @@ TEST(MetalParameters, RebindsEqualSizeBlocksWhenSwitchingPrograms) {
     );
 }
 
-TEST(MetalTextures, DirectionalLightStaysInWorldSpaceWithUnlitCube) {
+TEST(MetalTextures, LightsScaledNormalsInWorldSpaceAndKeepsUnlitCubeUnlit) {
     using namespace sl;
     auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
     auto available = NS::TransferPtr(MTL::CreateSystemDefaultDevice());
@@ -470,6 +472,7 @@ TEST(MetalTextures, DirectionalLightStaysInWorldSpaceWithUnlitCube) {
         Mat4f worldToView;
         std::vector<DirectionalLightRef> lights;
         u8 expectedRed;
+        Mat4f litLinearTransform = glm::scale(Mat4f{1.0f}, Vec3f{0.4f});
     };
     const auto frontLight = std::make_shared<const DirectionalLight>(
         DirectionalLight{.directionTo = {0, 0, -2}, .intensity = 0.75f}
@@ -477,31 +480,50 @@ TEST(MetalTextures, DirectionalLightStaysInWorldSpaceWithUnlitCube) {
     const auto backLight = std::make_shared<const DirectionalLight>(
         DirectionalLight{.directionTo = {0, 0, 1}, .intensity = 0.75f}
     );
+    constexpr f32 angle = 0.5f;
+    const Vec3f nonuniformScale{0.6f, 0.4f, 0.2f};
+    const auto slantedTransform = glm::scale(identity, nonuniformScale) *
+                                  glm::rotate(identity, angle, Vec3f{0, 1, 0});
+    const Vec3f slantedNormal{-std::sin(angle), 0, -std::cos(angle)};
+    const auto slantedLight =
+        std::make_shared<const DirectionalLight>(DirectionalLight{
+            .directionTo = slantedNormal / nonuniformScale, .intensity = 0.75f
+        });
     const std::array lightingCases{
         LightingCase{identity, {frontLight}, 255},
         LightingCase{orbit, {frontLight}, 255},
         LightingCase{orbit, {}, 64},
         LightingCase{orbit, {backLight}, 64},
+        LightingCase{identity, {slantedLight}, 255, slantedTransform},
     };
-    const auto makeItem = [&](f32 x, Vec4f baseColor) {
-        const auto modelToWorld = glm::scale(
-            glm::translate(identity, Vec3f{x, 0.0f, 0.5f}), Vec3f{0.4f}
+    const auto makeItem =
+        [&](f32 x, Vec4f baseColor,
+            const Mat4f& linearTransform) -> Result<RenderItem> {
+        const auto transform = TransformParameters::fromModelToWorld(
+            glm::translate(identity, Vec3f{x, 0.0f, 0.5f}) * linearTransform
         );
+        if (not transform) {
+            return Error::unexpected(transform.error());
+        }
         return RenderItem{
             .parameters = {
                 ShaderParameterBlock::fromValue("draw", slots),
                 ShaderParameterBlock::fromValue("baseColor", baseColor),
-                ShaderParameterBlock::fromValue("transform", modelToWorld),
+                ShaderParameterBlock::fromValue("transform", *transform),
             },
         };
     };
-    const auto litItem = makeItem(-0.5f, {1, 0, 0, 1});
-    const auto unlitItem = makeItem(0.5f, {0, 0, 1, 1});
+    const auto unlitItem =
+        makeItem(0.5f, {0, 0, 1, 1}, glm::scale(identity, Vec3f{0.4f}));
+    ASSERT_TRUE(unlitItem);
     for (const auto& test : lightingCases) {
+        const auto litItem =
+            makeItem(-0.5f, {1, 0, 0, 1}, test.litLinearTransform);
+        ASSERT_TRUE(litItem);
         const auto frame = ForwardRenderPath{}.prepare(
             {
                 .scene =
-                    {.items = {litItem, unlitItem},
+                    {.items = {*litItem, *unlitItem},
                      .directionalLights = test.lights},
                 .views =
                     {{.camera =

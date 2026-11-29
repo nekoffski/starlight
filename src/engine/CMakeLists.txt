@@ -32,6 +32,7 @@ add_library(starlight STATIC
     "starlight/renderer/core/Depth.cpp"
     "starlight/renderer/core/Shader.cpp"
     "starlight/renderer/core/ShaderDataLayout.cpp"
+    "starlight/renderer/core/TransformParameters.cpp"
     "starlight/renderer/RendererProxy.cpp"
     "starlight/renderer/RenderingSystem.cpp"
     "starlight/renderer/frontend/Renderer.cpp"

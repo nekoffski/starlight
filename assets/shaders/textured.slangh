@@ -38,8 +38,7 @@ VertexOutput vertexMain(float3 position, float3 normal, float2 texCoord) {
     float4 worldPosition = mul(transform.modelToWorld, float4(position, 1.0));
     output.position = mul(view.viewToClip, mul(view.worldToView, worldPosition));
     output.uv = texCoord;
-    // The sandbox uses rotation and uniform scale.
-    output.worldNormal = mul(transform.modelToWorld, float4(normal, 0.0)).xyz;
+    output.worldNormal = mul(transform.normalToWorld, float4(normal, 0.0)).xyz;
     output.worldPosition = worldPosition.xyz;
     return output;
 }

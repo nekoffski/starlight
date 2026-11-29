@@ -6,6 +6,13 @@ ConstantBuffer<ForwardLightingParameters> forwardLighting;
 
 float forwardLightFactor(float3 worldNormal, float visibility) {
     float4 light = forwardLighting.directionToAndIntensity;
-    float diffuse = saturate(dot(normalize(worldNormal), light.xyz));
+    float3 magnitude = abs(worldNormal);
+    float largest = max(magnitude.x, max(magnitude.y, magnitude.z));
+    // Rescale so normalization can square very large or small finite normals.
+    float diffuse = 0.0;
+    if (largest > 0.0 && isfinite(largest)) {
+        float3 normal = normalize(worldNormal / largest);
+        diffuse = saturate(dot(normal, light.xyz));
+    }
     return 0.25 + light.w * diffuse * visibility;
 }

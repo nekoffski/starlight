@@ -91,24 +91,19 @@ shader's reflected names and sizes. They must pack bytes for the compiled
 target. `LayoutHelper` sums value sizes; it is not a portable uniform-layout
 packer. `ShaderParameterBlock::fromValue(name, value)` copies a trivially copyable
 C++ value into an owned block; it does not repack fields or transpose matrices.
-The demo's padded four-`uint` draw block is 16 bytes, and its separate transform
-block containing one `float4x4` is 64 bytes on Metal and SPIR-V.
+The demo's padded four-`uint` draw block is 16 bytes. The stock transform block
+contains two `float4x4` matrices and occupies 128 bytes on Metal and SPIR-V.
 
 ## Transform matrices
 
-The sandbox supplies a GLM `Mat4f` as the named `transform` block per draw:
-
-```cpp
-auto block = ShaderParameterBlock::fromValue("transform", modelToWorld);
-```
-
-[`textured.slangh`](../assets/shaders/textured.slangh) declares a
-`ConstantBuffer<TransformParameters>` with a `float4x4 modelToWorld` member. A
-separate `view` block contains `worldToView` and `viewToClip` matrices copied
-from the engine-side [camera](camera.md). The vertex shader computes
+Model draw preparation supplies a named `transform` block per draw. It packs
+[`TransformParameters`](../src/engine/starlight/renderer/core/TransformParameters.hh)
+with `modelToWorld` at byte 0 and `normalToWorld` at byte 64. The stock shader
+[declares the same layout](../assets/shaders/transform.slangh). A separate `view`
+block contains `worldToView` and `viewToClip` from the [camera](camera.md).
+The [vertex shader](../assets/shaders/textured.slangh) computes
 `projection * view * model * position` with nested `mul(matrix, vector)` calls.
-GLM stores matrix columns contiguously, matching the explicit shader compilation
-layout. No CPU transpose or backend-specific transform command is involved.
+Both blocks use GLM's column-major storage, matching shader compilation.
 The sandbox replaces the cube's object matrix with a tilted-axis rotation and
 uniform scale, and copies matrices from the orbit-controlled camera into its
 `RenderView` each frame. The forward path packs the matrices into a view block
@@ -288,12 +283,14 @@ and uploads a checkerboard from
 Two CPU materials share the texture and sampler and supply warm and cool base
 colors. Both meshes use the same upload from
 [`ProceduralGeometry::cube()`](../src/engine/starlight/geometry/ProceduralGeometry.cpp).
-Each cube supplies its own `transform` matrix.
+Each cube supplies its own `transform` block.
 
-The shared vertex shader transforms normals into world space using the model
-matrix for rotation and uniform scale. The sandbox sets an immutable
-`DirectionalLight` on its CPU scene. The forward path supplies it to each opaque
-pass through the reserved `forwardLighting` block. The packed `Vec4f`
+The vertex shader transforms normals by the inverse transpose of the model
+matrix's linear part. This keeps normals perpendicular to tangents under
+non-uniform scale. Lit shading normalizes after interpolation and gives zero
+directional diffuse contribution for a zero-length normal. The sandbox sets an
+immutable `DirectionalLight` on its CPU scene. The forward path supplies it to
+each opaque pass through the reserved `forwardLighting` block. The packed `Vec4f`
 contains a unit world-space vector pointing toward the light in XYZ and diffuse
 intensity in W. With zero scene lights all four components are zero. The stock
 lit shader declares the block and applies fixed ambient and directional diffuse

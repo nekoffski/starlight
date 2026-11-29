@@ -18,6 +18,7 @@
 #include "starlight/asset/MaterialBuilder.hh"
 #include "starlight/geometry/GeometryDataBuilder.hh"
 #include "starlight/geometry/Vertex.hh"
+#include "starlight/renderer/core/TransformParameters.hh"
 #include "starlight/renderer/executor/RenderExecutor.hh"
 #include "starlight/renderer/frontend/ForwardRenderPath.hh"
 #include "starlight/renderer/frontend/Renderer.hh"
@@ -905,7 +906,7 @@ TEST_F(Assets, ModelDrawsComposeHierarchyRetainAssetsAndKeepInstanceSnapshots) {
         "entryPoints": [{"stage": "vertex", "name": "vertexMain", "parameters": []}],
         "globalScope": {"parameters": [{"name": "transform", "binding": {"index": 0},
             "type": {"kind": "constantBuffer", "elementVarLayout": {"type": {
-                "sizes": [{"kind": "uniform", "value": 64}], "fields": []
+                "sizes": [{"kind": "uniform", "value": 128}], "fields": []
             }}}}]}
     })";
     std::weak_ptr<const Model> weak;
@@ -937,9 +938,9 @@ TEST_F(Assets, ModelDrawsComposeHierarchyRetainAssetsAndKeepInstanceSnapshots) {
         ASSERT_TRUE(model);
         weak = *model;
         const ShaderParameters identityParameters{
-            .blocks = {
-                ShaderParameterBlock::fromValue("transform", Mat4f{1.0f})
-            }
+            .blocks = {ShaderParameterBlock::fromValue(
+                "transform", TransformParameters{}
+            )}
         };
         const ModelDraw duplicateDraw{
             .model = *model, .parameters = identityParameters
@@ -948,7 +949,15 @@ TEST_F(Assets, ModelDrawsComposeHierarchyRetainAssetsAndKeepInstanceSnapshots) {
             RenderRequestBuilder{}.addModel(duplicateDraw).build();
         ASSERT_TRUE(duplicate);
         EXPECT_FALSE(proxy.submit(*duplicate));
-        const auto first = glm::scale(Mat4f{1.0f}, Vec3f{2.0f});
+        const auto singular = glm::scale(Mat4f{1.0f}, Vec3f{0, 1, 1});
+        const auto rejected =
+            RenderRequestBuilder{}
+                .addModel({.model = *model, .modelToWorld = singular})
+                .build();
+        ASSERT_FALSE(rejected);
+        EXPECT_EQ(rejected.error().code(), kc::ErrorCode::invalidArgument);
+
+        const auto first = glm::scale(Mat4f{1.0f}, Vec3f{2, 1, 1});
         const auto second = glm::translate(Mat4f{1.0f}, Vec3f{-5, 0, 0});
         ModelDraw draw{.model = *model, .modelToWorld = first};
         RenderRequestBuilder builder;
@@ -979,10 +988,19 @@ TEST_F(Assets, ModelDrawsComposeHierarchyRetainAssetsAndKeepInstanceSnapshots) {
             const auto& item = request->scene.items[i];
             EXPECT_TRUE(item.castsShadows);
             ASSERT_EQ(item.parameters.size(), 1);
-            EXPECT_EQ(
-                item.parameters.front().bytes,
-                ShaderParameterBlock::fromValue("transform", expected[i]).bytes
-            );
+            const auto& block = item.parameters.front();
+            EXPECT_EQ(block.name, "transform");
+            ASSERT_EQ(block.bytes.size(), sizeof(TransformParameters));
+            TransformParameters packed;
+            std::memcpy(&packed, block.bytes.data(), sizeof(packed));
+            EXPECT_EQ(packed.modelToWorld, expected[i]);
+
+            const auto tangent = packed.modelToWorld * Vec4f{1, -1, 0, 0};
+            const auto normal = packed.normalToWorld * Vec4f{1, 1, 0, 0};
+            EXPECT_NEAR(glm::dot(tangent, normal), 0.0f, 1e-6f);
+            if (i == 1) {
+                EXPECT_EQ(normal, (Vec4f{0.5f, 1, 0, 0}));
+            }
         }
         EXPECT_TRUE(request->scene.items[2].primitives.empty());
         ASSERT_TRUE(proxy.submit(*request));
@@ -999,7 +1017,7 @@ TEST_F(Assets, SceneCollectionOwnsSnapshotsThroughEditsAndEntityRemoval) {
         "entryPoints": [{"stage": "vertex", "name": "vertexMain", "parameters": []}],
         "globalScope": {"parameters": [{"name": "transform", "binding": {"index": 0},
             "type": {"kind": "constantBuffer", "elementVarLayout": {"type": {
-                "sizes": [{"kind": "uniform", "value": 64}], "fields": []
+                "sizes": [{"kind": "uniform", "value": 128}], "fields": []
             }}}}]}
     })";
     {
@@ -1034,7 +1052,8 @@ TEST_F(Assets, SceneCollectionOwnsSnapshotsThroughEditsAndEntityRemoval) {
         ASSERT_TRUE(updated);
         EXPECT_EQ(
             updated->scene.items.front().parameters.front().bytes,
-            ShaderParameterBlock::fromValue("transform", Mat4f{1.0f}).bytes
+            ShaderParameterBlock::fromValue("transform", TransformParameters{})
+                .bytes
         );
         ASSERT_TRUE(scene.remove(*first));
         ASSERT_TRUE(scene.remove(*second));
@@ -1059,11 +1078,18 @@ TEST_F(Assets, SceneCollectionOwnsSnapshotsThroughEditsAndEntityRemoval) {
         }
         EXPECT_EQ(
             request->scene.items[0].parameters.front().bytes,
-            ShaderParameterBlock::fromValue("transform", firstTransform).bytes
+            ShaderParameterBlock::fromValue(
+                "transform", TransformParameters{.modelToWorld = firstTransform}
+            )
+                .bytes
         );
         EXPECT_EQ(
             request->scene.items[1].parameters.front().bytes,
-            ShaderParameterBlock::fromValue("transform", secondTransform).bytes
+            ShaderParameterBlock::fromValue(
+                "transform",
+                TransformParameters{.modelToWorld = secondTransform}
+            )
+                .bytes
         );
         ASSERT_TRUE(proxy.submit(*request));
     }
@@ -1093,6 +1119,30 @@ TEST(ModelDraw, RejectsMissingModelsNonfiniteAndOverflowingTransforms) {
         RenderRequestBuilder{}.addModel({.model = *large}).build();
     ASSERT_FALSE(overflow);
     EXPECT_EQ(overflow.error().code(), kc::ErrorCode::invalidArgument);
+}
+
+TEST(TransformParameters, ChecksAffineAndInverseRangeWithoutAScaleCutoff) {
+    Mat4f projective{1.0f};
+    projective[2].w = 1.0f;
+    EXPECT_FALSE(TransformParameters::fromModelToWorld(projective));
+
+    Mat4f nonfinite{1.0f};
+    nonfinite[3].x = std::numeric_limits<f32>::infinity();
+    EXPECT_FALSE(TransformParameters::fromModelToWorld(nonfinite));
+
+    const Mat4f identity{1.0f};
+    EXPECT_FALSE(
+        TransformParameters::fromModelToWorld(
+            glm::scale(identity, Vec3f{1e-39f, 1, 1})
+        )
+    );
+
+    const auto smallMirrored = TransformParameters::fromModelToWorld(
+        glm::scale(identity, Vec3f{-1e-15f, 1e-15f, 1e-15f})
+    );
+    ASSERT_TRUE(smallMirrored);
+    EXPECT_FLOAT_EQ(smallMirrored->normalToWorld[0][0], -1e15f);
+    EXPECT_FLOAT_EQ(smallMirrored->normalToWorld[1][1], 1e15f);
 }
 
 TEST(RendererProxy, AbandonedSynchronousRepliesBecomeErrors) {

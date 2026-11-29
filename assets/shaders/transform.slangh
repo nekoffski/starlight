@@ -1,4 +1,5 @@
 struct TransformParameters {
     float4x4 modelToWorld;
+    float4x4 normalToWorld;
 };
 ConstantBuffer<TransformParameters> transform;

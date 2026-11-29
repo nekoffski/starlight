@@ -99,11 +99,15 @@ rejects non-finite instance matrices and composition overflow. Mesh-bearing node
 expand through the existing mesh preparation path in array order; grouping nodes
 emit no items. Mixed model, mesh and primitive batch draws retain insertion order.
 
-Model draws use the engine shader convention of one `transform` block containing
-a column-major `Mat4f` per mesh-bearing node. Additional blocks are copied to each
-node's draws. Supplying another `transform` block causes renderer acceptance to
-reject the duplicate; it does not override the generated matrix. Generic custom
-parameter layouts remain available through mesh and primitive batch draws.
+Each mesh-bearing node uses the stock 128-byte `transform` block containing two
+column-major matrices. The second matrix holds the inverse transpose of the
+first matrix's linear part. Preparing this block rejects non-affine or singular
+world transforms and normal matrices outside the float range.
+[Transform layout and packing](../src/engine/starlight/renderer/core/TransformParameters.cpp)
+
+Additional blocks are copied to each node's draws. Supplying another `transform`
+block causes renderer acceptance to reject the duplicate. Mesh and primitive
+batch draws can supply custom parameter layouts.
 Keep a model/builder or other resource owners alive through submission acceptance.
 The [sandbox demo](../src/sandbox/demo/ShadowDemo.cpp) creates its cube and floor
 with `Model::fromGeometry()` and updates the spinning cube before passing its

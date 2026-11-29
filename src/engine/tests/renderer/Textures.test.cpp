@@ -15,6 +15,7 @@
 #include "starlight/geometry/ProceduralGeometry.hh"
 #include "starlight/math/Math.hh"
 #include "starlight/renderer/RendererProxy.hh"
+#include "starlight/renderer/core/TransformParameters.hh"
 #include "starlight/renderer/executor/RenderExecutor.hh"
 #include "starlight/renderer/executor/RendererCommandDispatcher.hh"
 #include "starlight/renderer/frontend/ForwardRenderPath.hh"
@@ -959,7 +960,7 @@ ShadowPrograms makeShadowPrograms() {
             {{ShaderStage::vertex, "vertexMain"},
              {ShaderStage::fragment, "fragmentMain"}},
         .vertexInputs = ShaderVertexInputs{},
-        .uniforms = {{0, sizeof(Mat4f), "transform"}},
+        .uniforms = {{0, sizeof(TransformParameters), "transform"}},
     };
     auto caster = color;
     caster.entryPoints.erase(ShaderStage::fragment);
@@ -994,7 +995,7 @@ sl::Result<sl::PreparedFrame> prepareShadowFrame(
 sl::RenderRequest shadowRequest(sl::PrimitiveHandle primitive) {
     using namespace sl;
     const auto transform =
-        ShaderParameterBlock::fromValue("transform", Mat4f{1.0f});
+        ShaderParameterBlock::fromValue("transform", TransformParameters{});
     const CameraMatrices camera{
         .viewToClip =
             glm::perspectiveRH_ZO(glm::radians(60.0f), 1.0f, 0.1f, 20.0f),

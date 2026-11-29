@@ -7,13 +7,14 @@
 #include <string_view>
 #include <utility>
 
+#include "starlight/renderer/core/TransformParameters.hh"
+
 namespace sl {
 namespace {
 
 constexpr DepthState depthWrite{
     .compare = DepthCompare::less, .writeEnabled = true
 };
-constexpr std::string_view transformBlock = "transform";
 constexpr std::string_view shadowViewBlock = "shadowView";
 constexpr std::string_view shadowDepthBlock = "shadowDepth";
 
@@ -151,7 +152,8 @@ Result<std::vector<RenderItem>> makeShadowCasters(
         }
 
         const auto transform = std::ranges::find(
-            item.parameters, transformBlock, &ShaderParameterBlock::name
+            item.parameters, TransformParameters::blockName,
+            &ShaderParameterBlock::name
         );
         if (transform == item.parameters.end()) {
             return Error::unexpected(
@@ -198,7 +200,9 @@ Result<void> validateShadowShaders(
         caster && caster->entryPoints.size() == 1 &&
         caster->entryPoints.contains(ShaderStage::vertex) &&
         caster->uniforms.size() == 2 && caster->resourceTables.empty() &&
-        hasUniform(*caster, transformBlock, sizeof(Mat4f)) &&
+        hasUniform(
+            *caster, TransformParameters::blockName, sizeof(TransformParameters)
+        ) &&
         hasUniform(*caster, shadowViewBlock, sizeof(Mat4f));
     if (not validCaster) {
         return Error::unexpected(

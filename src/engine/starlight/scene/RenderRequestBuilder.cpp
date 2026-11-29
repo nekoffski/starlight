@@ -2,6 +2,8 @@
 
 #include <iterator>
 
+#include "starlight/renderer/core/TransformParameters.hh"
+
 namespace sl {
 namespace {
 
@@ -58,9 +60,18 @@ Result<std::vector<PrimitiveBatchDraw>> resolveDraws(const ModelDraw& draw) {
         if (not node.mesh) {
             continue;
         }
+
+        const auto parameters =
+            TransformParameters::fromModelToWorld(transform);
+        if (not parameters) {
+            return Error::unexpected(parameters.error());
+        }
+
         MeshDraw meshDraw{.mesh = node.mesh, .parameters = draw.parameters};
         meshDraw.parameters.blocks.push_back(
-            ShaderParameterBlock::fromValue("transform", transform)
+            ShaderParameterBlock::fromValue(
+                Str{TransformParameters::blockName}, *parameters
+            )
         );
         auto parts = resolveDraws(meshDraw);
         if (not parts) {
