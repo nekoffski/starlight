@@ -152,12 +152,11 @@ Result<void> Renderer::validatePass(
         }
     }
 
-    const bool usesDepthTexture =
-        description.depthAttachment && description.depthAttachment->texture;
-    if (usesDepthTexture) {
-        const auto r = m_device.validateResources(
-            {.textures = {*description.depthAttachment->texture}}
-        );
+    const auto depthTexture =
+        description.depthAttachment.and_then(&DepthAttachment::textureHandle);
+    if (depthTexture) {
+        const auto r =
+            m_device.validateResources({.textures = {*depthTexture}});
         if (not r) {
             return r;
         }

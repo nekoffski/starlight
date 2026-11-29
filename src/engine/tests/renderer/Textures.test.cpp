@@ -967,7 +967,9 @@ TEST(RenderViews, ResolvesFrameDepthAfterABusySlotAndBindsItToTheConsumer) {
     );
     ASSERT_EQ(device.frame.depthAttachments.size(), 1);
     const auto& attachment = device.frame.depthAttachments.front();
-    EXPECT_EQ(attachment.texture, device.frame.frameDepthTexture);
+    const auto* target = std::get_if<DepthTexture2D>(&attachment.target);
+    ASSERT_NE(target, nullptr);
+    EXPECT_EQ(target->texture, device.frame.frameDepthTexture);
     EXPECT_EQ(attachment.storeOp, StoreOp::store);
     EXPECT_FLOAT_EQ(attachment.clearDepth, 0.5f);
     ASSERT_EQ(device.frame.sampledResources.size(), 1);

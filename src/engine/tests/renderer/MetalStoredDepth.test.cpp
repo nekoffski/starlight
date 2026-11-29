@@ -454,7 +454,9 @@ TEST_P(StoredDepth, SamplesDepthInALaterPass) {
     MetalRenderPassRecorder recorder{resources, commands, depthTextures};
     RenderPassDescription pass{
         .depthAttachment = DepthAttachment{
-            .texture = *depth, .clearDepth = 0.75f, .storeOp = StoreOp::store
+            .target = DepthTexture2D{*depth},
+            .clearDepth = 0.75f,
+            .storeOp = StoreOp::store
         }
     };
     const auto record = [&](RenderPassEncoder& encoder,
@@ -490,7 +492,7 @@ TEST_P(StoredDepth, SamplesDepthInALaterPass) {
         return record(encoder, true);
     };
     auto invalid = pass;
-    invalid.depthAttachment->texture = *image;
+    invalid.depthAttachment->target = DepthTexture2D{*image};
     EXPECT_FALSE(recorder.renderPass(invalid, recordImported));
     ASSERT_TRUE(recorder.renderPass(pass, recordImported));
     RenderGraph graph;

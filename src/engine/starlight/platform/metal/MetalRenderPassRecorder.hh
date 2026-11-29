@@ -36,6 +36,12 @@ class MetalRenderPassRecorder : public RenderPassRecorder {
     Result<MTL::Texture*> resolveTarget(const RenderTarget& target);
 
     Result<MTL::Texture*> resolveDepthTarget(const RenderPassDescription& pass);
+    Result<MTL::Texture*> resolveSurfaceDepth(
+        std::span<const ColorAttachment> colorAttachments
+    );
+    Result<MTL::Texture*> resolveDepthTexture(
+        TextureHandle handle, MTL::TextureType expectedType
+    ) const;
 
     MetalResourcePool& m_resourcePool;
     MTL::CommandBuffer* m_commandBuffer;

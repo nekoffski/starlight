@@ -7,6 +7,17 @@ namespace {
 
 using namespace sl;
 
+TEST(DepthTextureDescription, RequiresSquareCubeFacesAndKnownShapes) {
+    DepthTextureDescription description{.width = 8, .height = 16};
+    EXPECT_TRUE(description.validate());
+    description.shape = TextureShape::cube;
+    EXPECT_FALSE(description.validate());
+    description.width = description.height;
+    EXPECT_TRUE(description.validate());
+    description.shape = static_cast<TextureShape>(-1);
+    EXPECT_FALSE(description.validate());
+}
+
 TEST(DepthState, RequiresADepthFormatForTestingOrWrites) {
     constexpr auto format = DepthFormat::depth32float;
     DepthState depth;
@@ -109,6 +120,34 @@ TEST(RenderGraph, RejectsMultipleWritersForTheSameFrameDepthOutput) {
     EXPECT_EQ(recorder.passes.size(), 1);
 }
 
+TEST(RenderGraph, RejectsCubeReadsThroughThe2DDepthPath) {
+    const FrameDepthOutput cube{
+        .id = {1},
+        .texture = {.width = 8, .height = 8, .shape = TextureShape::cube},
+    };
+    RenderGraph frameDepth;
+    frameDepth.addRenderPass({.frameDepthOutput = cube}, recordEmptyPass);
+    DepthRecorder recorder;
+    EXPECT_FALSE(frameDepth.record(recorder));
+    EXPECT_EQ(recorder.depthAcquisitions, 0);
+
+    const TextureHandle texture{0, 1};
+    RenderGraph explicitDepth;
+    explicitDepth.addRenderPass(
+        {.depthAttachment =
+             DepthAttachment{
+                 .target = DepthCubeFace{texture, CubeFace::positiveX},
+                 .storeOp = StoreOp::store
+             }},
+        recordEmptyPass
+    );
+    explicitDepth.addRenderPass(
+        {.sampledDepthOutputs = {texture}}, recordEmptyPass
+    );
+    EXPECT_FALSE(explicitDepth.record(recorder));
+    EXPECT_EQ(recorder.passes.size(), 1);
+}
+
 TEST(RenderGraph, RejectsReadingFrameDepthFromASkippedProducer) {
     const FrameDepthOutput depth{
         .id = {1}, .texture = {.width = 8, .height = 8}
@@ -159,7 +198,9 @@ TEST(RenderGraph, PreservesStoredDepthAcrossAnUnavailableIndependentSurface) {
     graph.addRenderPass(
         {.label = "producer",
          .depthAttachment =
-             DepthAttachment{.texture = depth, .storeOp = StoreOp::store}},
+             DepthAttachment{
+                 .target = DepthTexture2D{depth}, .storeOp = StoreOp::store
+             }},
         recordEmptyPass
     );
     graph.addRenderPass(
@@ -193,8 +234,9 @@ TEST(RenderGraph, RejectsMissingLateAndDiscardedDepthOutputs) {
         RenderGraph graph;
         const RenderGraphPassDescription producer{
             .label = "producer",
-            .depthAttachment =
-                DepthAttachment{.texture = depth, .storeOp = store}
+            .depthAttachment = DepthAttachment{
+                .target = DepthTexture2D{depth}, .storeOp = store
+            }
         };
         if (store == StoreOp::store) {
             graph.addRenderPass(consumer, recordEmptyPass);
@@ -222,7 +264,7 @@ TEST(RenderGraph, RejectsSamplingAnActiveDepthAttachment) {
     const TextureHandle depth{0, 1};
     RenderGraph graph;
     const DepthAttachment attachment{
-        .texture = depth, .storeOp = StoreOp::store
+        .target = DepthTexture2D{depth}, .storeOp = StoreOp::store
     };
     graph.addRenderPass({.depthAttachment = attachment}, recordEmptyPass);
     graph.addRenderPass(
@@ -245,7 +287,9 @@ TEST(RenderGraph, StopsOnFailureOfARequiredDepthProducer) {
     graph.addRenderPass(
         {.label = "producer",
          .depthAttachment =
-             DepthAttachment{.texture = depth, .storeOp = StoreOp::store}},
+             DepthAttachment{
+                 .target = DepthTexture2D{depth}, .storeOp = StoreOp::store
+             }},
         recordEmptyPass
     );
     graph.addRenderPass(
@@ -268,7 +312,7 @@ TEST(RenderGraph, SkippedReplacementCannotPublishOlderStoredDepth) {
     const TextureHandle depth{0, 1};
     RenderGraph graph;
     const DepthAttachment attachment{
-        .texture = depth, .storeOp = StoreOp::store
+        .target = DepthTexture2D{depth}, .storeOp = StoreOp::store
     };
     graph.addRenderPass(
         {.label = "first", .depthAttachment = attachment}, recordEmptyPass

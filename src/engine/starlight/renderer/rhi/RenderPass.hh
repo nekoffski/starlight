@@ -3,6 +3,7 @@
 #include <kcore/Concepts.hh>
 #include <kcore/Functional.hh>
 #include <span>
+#include <variant>
 
 #include "AttachmentFormats.hh"
 #include "starlight/core/Core.hh"
@@ -25,14 +26,38 @@ struct ColorAttachment {
     Vec4f clearColor;
 };
 
+// Depth buffer belonging to the pass's single window color attachment.
+struct SurfaceDepth {};
+
+struct DepthTexture2D {
+    TextureHandle texture;
+};
+
+struct DepthCubeFace {
+    explicit DepthCubeFace(TextureHandle texture, CubeFace face)
+        : texture(texture), face(face) {}
+
+    TextureHandle texture;
+    CubeFace face;
+};
+
+using DepthTarget = std::variant<SurfaceDepth, DepthTexture2D, DepthCubeFace>;
+
 struct DepthAttachment {
-    // If texture is unset, the backend supplies a depth buffer sized to the
-    // window's color buffer. The pass must have exactly one color attachment
-    // targeting that window.
-    Opt<TextureHandle> texture;
+    DepthTarget target{SurfaceDepth{}};
     DepthFormat format{DepthFormat::depth32float};
     f32 clearDepth{1.0f};
     StoreOp storeOp{StoreOp::discard};
+
+    Opt<TextureHandle> textureHandle() const {
+        if (const auto* flat = std::get_if<DepthTexture2D>(&target)) {
+            return flat->texture;
+        }
+        if (const auto* cube = std::get_if<DepthCubeFace>(&target)) {
+            return cube->texture;
+        }
+        return std::nullopt;
+    }
 };
 
 struct RenderPassDescription {

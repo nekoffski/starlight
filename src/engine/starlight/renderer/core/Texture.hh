@@ -11,6 +11,18 @@ enum class TextureFormat {
     bgra8unormSrgb
 };
 
+enum class TextureShape { texture2D, cube };
+
+// Values follow the standard cube texture layer order.
+enum class CubeFace : u32 {
+    positiveX,
+    negativeX,
+    positiveY,
+    negativeY,
+    positiveZ,
+    negativeZ,
+};
+
 // Texture/sampler handle IDs are stable shader table indices until destruction.
 constexpr u32 resourceTableCapacity = 64;
 constexpr u32 maxTextureDimension2D = 16384;

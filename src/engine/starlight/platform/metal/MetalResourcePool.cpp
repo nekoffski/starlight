@@ -11,11 +11,17 @@ bool validTextureSize(u64 width, u64 height) {
 }
 
 Result<NS::SharedPtr<MTL::Texture>> allocateDepthTexture(
-    MTL::Device& device, u64 width, u64 height, MTL::TextureUsage usage
+    MTL::Device& device, const DepthTextureDescription& depth,
+    MTL::TextureUsage usage
 ) {
-    auto* description = MTL::TextureDescriptor::texture2DDescriptor(
-        MTL::PixelFormatDepth32Float, width, height, false
-    );
+    constexpr auto format = MTL::PixelFormatDepth32Float;
+    auto* description = depth.shape == TextureShape::cube
+                            ? MTL::TextureDescriptor::textureCubeDescriptor(
+                                  format, depth.width, false
+                              )
+                            : MTL::TextureDescriptor::texture2DDescriptor(
+                                  format, depth.width, depth.height, false
+                              );
     description->setStorageMode(MTL::StorageModePrivate);
     description->setUsage(usage);
     description->setHazardTrackingMode(MTL::HazardTrackingModeTracked);
@@ -96,7 +102,8 @@ Result<MTL::Texture*> MetalResourcePool::acquireDepthTexture(
         return cached.get();
     }
     auto texture = allocateDepthTexture(
-        m_ctx.device(), width, height, MTL::TextureUsageRenderTarget
+        m_ctx.device(), {.width = u32(width), .height = u32(height)},
+        MTL::TextureUsageRenderTarget
     );
     if (not texture) {
         return Error::unexpected(texture.error());
@@ -274,7 +281,7 @@ Result<TextureHandle> MetalResourcePool::createDepthTexture(
     }
     auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
     auto texture = allocateDepthTexture(
-        m_ctx.device(), description.width, description.height,
+        m_ctx.device(), description,
         MTL::TextureUsageRenderTarget | MTL::TextureUsageShaderRead
     );
     if (not texture) {

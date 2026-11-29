@@ -284,27 +284,33 @@ pass per view; every view starts with a cleared attachment. Projection remains
 right-handed with 0..1 depth.
 
 [`RenderPassDescription::depthAttachment`](../src/engine/starlight/renderer/rhi/RenderPass.hh)
-specifies a depth format, clear value (0..1), store operation, and optional
-texture handle. Omitting `texture` uses the depth buffer for the pass's single
-color surface. The opaque pass clears and discards that depth each time. With
-an explicit texture handle, a pass can have zero color attachments.
-`StoreOp::store` preserves its depth for a later shader read. Each depth pass
-begins with a clear.
+specifies a depth format, clear value (0..1), store operation and a typed
+target. The default `SurfaceDepth` uses the depth buffer for the pass's single
+color surface. The opaque pass clears and discards that depth each time.
+`DepthTexture2D` attaches the whole 2D texture. `DepthCubeFace` attaches one
+named face of a cube. These two targets allow depth-only passes. Each depth
+pass begins with a clear. `StoreOp::store` preserves the written depth.
+[Metal attachment binding](../src/engine/starlight/platform/metal/MetalRenderPassRecorder.cpp)
 
 [`RenderDevice::createDepthTexture`](../src/engine/starlight/renderer/rhi/RenderDevice.hh)
 allocates a private, tracked, single-mip D32 texture at the requested size.
+It accepts a 2D texture or a square cube through the shared
+[`TextureShape`](../src/engine/starlight/renderer/core/Texture.hh) enum.
 The render-thread caller owns its `TextureHandle` and releases it through
-`destroyTexture` after use. A sampling pass declares the handle in its texture
-dependencies and uses an indexed depth texture array. Color and depth arrays
-can share one parameter block. The encoder rejects a
-draw that declares its active depth target as a sampling dependency.
+`destroyTexture` after use. RHI passes can write individual cube faces.
+Graph depth reads and indexed shader bindings support 2D depth textures.
+A sampling pass declares the handle in its texture dependencies and uses
+an indexed depth texture array. Color and depth arrays can share one
+parameter block. The encoder rejects a draw that declares its active
+depth target as a sampling dependency.
+[Metal allocation](../src/engine/starlight/platform/metal/MetalResourcePool.cpp) ·
+[Metal shader bindings](../src/engine/starlight/platform/metal/MetalRenderPass.cpp)
 
 During frame recording, the caller can use
 [`RenderPassRecorder::acquireSampledDepthTexture()`](../src/engine/starlight/renderer/rhi/RenderPassRecorder.hh)
 for a sampled depth target owned by the GPU frame slot. Each acquisition in
 that frame returns a distinct handle. After GPU completion, Metal can reuse
-an allocation from the same slot if its format and dimensions match. The graph
-must write and store the depth before a later pass samples it in that frame.
+an allocation from the same slot if its format, dimensions, and shape match.
 [Metal frame depth allocations](../src/engine/starlight/platform/metal/MetalFrameDepthTextures.cpp)
 
 Cached depth allocations use entries in the same texture table as caller-owned

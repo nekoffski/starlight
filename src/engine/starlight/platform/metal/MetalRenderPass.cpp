@@ -107,6 +107,12 @@ Result<void> encodeResourceArray(
 
     for (auto texture : dependencies.textures) {
         auto* resource = resourcePool.getTexture(texture);
+        if (resource->textureType() != MTL::TextureType2D) {
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument,
+                "Indexed texture bindings require 2D textures"
+            );
+        }
         const auto kind =
             resource->pixelFormat() == MTL::PixelFormatDepth32Float
                 ? ShaderResourceKind::depthTexture

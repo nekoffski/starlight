@@ -7,7 +7,10 @@ namespace sl {
 Result<void> DepthTextureDescription::validate() const {
     const bool validSize = width > 0 && width <= maxTextureDimension2D &&
                            height > 0 && height <= maxTextureDimension2D;
-    if (not validSize || format != DepthFormat::depth32float) {
+    const bool validShape = shape == TextureShape::texture2D ||
+                            (shape == TextureShape::cube && width == height);
+    if (not validSize || not validShape ||
+        format != DepthFormat::depth32float) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument, "Invalid depth texture description"
         );

@@ -64,6 +64,12 @@ Result<void> FrameDepthOutput::validate() const {
             kc::ErrorCode::invalidArgument, "Invalid depth clear value"
         );
     }
+    if (texture.shape != TextureShape::texture2D) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Frame depth output requires a 2D texture"
+        );
+    }
     return texture.validate();
 }
 
@@ -109,16 +115,16 @@ Result<void> RenderGraph::record(RenderPassRecorder& recorder) {
             }
             frameDepth.emplace(output->id.value, *texture);
             description.depthAttachment = DepthAttachment{
-                .texture = *texture,
+                .target = DepthTexture2D{*texture},
                 .format = output->texture.format,
                 .clearDepth = output->clearDepth,
                 .storeOp = StoreOp::store,
             };
         }
 
-        const auto depthTarget = description.depthAttachment
-                                     ? description.depthAttachment->texture
-                                     : std::nullopt;
+        const auto& depth = description.depthAttachment;
+        const auto depthTarget =
+            depth.and_then(&DepthAttachment::textureHandle);
         for (const auto texture : graphPass.sampledDepthOutputs) {
             const auto r = validateDepthRead(texture, storedDepth, depthTarget);
             if (not r) {
@@ -152,9 +158,11 @@ Result<void> RenderGraph::record(RenderPassRecorder& recorder) {
             return r;
         }
 
-        if (depthTarget &&
-            description.depthAttachment->storeOp == StoreOp::store) {
-            storedDepth.insert(*depthTarget);
+        if (depth && depth->storeOp == StoreOp::store) {
+            if (const auto* flat =
+                    std::get_if<DepthTexture2D>(&depth->target)) {
+                storedDepth.insert(flat->texture);
+            }
         }
     }
     return {};

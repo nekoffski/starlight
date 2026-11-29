@@ -1,5 +1,7 @@
 #include "MetalRenderPassRecorder.hh"
 
+#include <kcore/Functional.hh>
+
 #include "MetalRenderPass.hh"
 
 namespace sl {
@@ -67,6 +69,24 @@ Result<MTL::Texture*> MetalRenderPassRecorder::resolveTarget(
     );
 }
 
+Result<MTL::Texture*> MetalRenderPassRecorder::resolveDepthTexture(
+    TextureHandle handle, MTL::TextureType expectedType
+) const {
+    auto* texture = m_resourcePool.getTexture(handle);
+    if (not texture || texture->pixelFormat() != MTL::PixelFormatDepth32Float) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Invalid depth texture target"
+        );
+    }
+    if (texture->textureType() != expectedType) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Depth attachment target does not match the texture shape"
+        );
+    }
+    return texture;
+}
+
 Result<MTL::Texture*> MetalRenderPassRecorder::resolveDepthTarget(
     const RenderPassDescription& pass
 ) {
@@ -78,24 +98,37 @@ Result<MTL::Texture*> MetalRenderPassRecorder::resolveDepthTarget(
             kc::ErrorCode::invalidArgument, "Invalid depth attachment"
         );
     }
-    if (depth.texture) {
-        auto* texture = m_resourcePool.getTexture(*depth.texture);
-        if (not texture ||
-            texture->pixelFormat() != MTL::PixelFormatDepth32Float) {
-            return Error::unexpected(
-                kc::ErrorCode::invalidArgument, "Invalid depth texture target"
-            );
-        }
-        return texture;
-    }
-    if (pass.colorAttachments.size() != 1) {
+
+    const auto resolve = kc::Overloader{
+        [this, &pass](SurfaceDepth) {
+            return resolveSurfaceDepth(pass.colorAttachments);
+        },
+        [this](const DepthTexture2D& flat) {
+            return resolveDepthTexture(flat.texture, MTL::TextureType2D);
+        },
+        [this](const DepthCubeFace& cube) -> Result<MTL::Texture*> {
+            if (cube.face > CubeFace::negativeZ) {
+                return Error::unexpected(
+                    kc::ErrorCode::invalidArgument, "Invalid depth cube face"
+                );
+            }
+            return resolveDepthTexture(cube.texture, MTL::TextureTypeCube);
+        },
+    };
+    return std::visit(resolve, depth.target);
+}
+
+Result<MTL::Texture*> MetalRenderPassRecorder::resolveSurfaceDepth(
+    std::span<const ColorAttachment> colorAttachments
+) {
+    if (colorAttachments.size() != 1) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument,
             "Surface-backed depth requires a single surface color target"
         );
     }
     const auto* surface =
-        std::get_if<SurfaceHandle>(&pass.colorAttachments.front().target);
+        std::get_if<SurfaceHandle>(&colorAttachments.front().target);
     if (not surface) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument, "Unsupported depth target"
@@ -124,18 +157,20 @@ Result<void> MetalRenderPassRecorder::renderPass(
     }
     auto* renderPass = MTL::RenderPassDescriptor::renderPassDescriptor();
 
-    if (description.depthAttachment) {
+    if (const auto& depthAttachment = description.depthAttachment) {
         const auto depth = resolveDepthTarget(description);
         if (not depth) {
             return Error::unexpected(depth.error());
         }
         auto* attachment = renderPass->depthAttachment();
         attachment->setTexture(*depth);
+        if (const auto* cube =
+                std::get_if<DepthCubeFace>(&depthAttachment->target)) {
+            attachment->setSlice(static_cast<u32>(cube->face));
+        }
         attachment->setLoadAction(MTL::LoadActionClear);
-        attachment->setStoreAction(
-            toMetal(description.depthAttachment->storeOp)
-        );
-        attachment->setClearDepth(description.depthAttachment->clearDepth);
+        attachment->setStoreAction(toMetal(depthAttachment->storeOp));
+        attachment->setClearDepth(depthAttachment->clearDepth);
     }
 
     for (u32 index = 0u; index < description.colorAttachments.size(); ++index) {
@@ -176,9 +211,8 @@ Result<void> MetalRenderPassRecorder::renderPass(
         );
     }
 
-    const auto depthTexture = description.depthAttachment
-                                  ? description.depthAttachment->texture
-                                  : std::nullopt;
+    const auto depthTexture =
+        description.depthAttachment.and_then(&DepthAttachment::textureHandle);
     MetalRenderPassEncoder encoder{
         m_resourcePool, nativeEncoder, *renderPass, depthTexture
     };
