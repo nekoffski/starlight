@@ -66,6 +66,10 @@ its compiler profile; bootstrap again afterward.
 
 ## Change discipline
 
+- If the straightforward implementation would break an existing design
+  contract or require a workaround that introduces a code smell, stop before
+  changing the code. Explain the blocker, the contract or behavior at risk,
+  and the viable design options. Agree on the approach before proceeding.
 - After each implementation phase, stop for review and summarize where to start,
   which files to read next, and the key behaviors or tradeoffs to focus on.
 - Do not use raw `new`; use `std::make_shared` or `std::make_unique`.
