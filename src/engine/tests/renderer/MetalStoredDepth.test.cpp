@@ -510,24 +510,21 @@ TEST(MetalShadow, PreparedForwardPassesMoveTheShadowWithTheCaster) {
     depth->setLoadAction(MTL::LoadActionClear);
     depth->setStoreAction(MTL::StoreActionDontCare);
 
-    const auto path = ForwardRenderPath::create(
-        {
-            .rigidDepth = caster,
-            .shaders =
-                {
-                    {lit,
-                     {.supportsRigidDepth = true, .receiver = shadowedLit}},
-                    {unlit, {.supportsRigidDepth = true}},
-                },
-            .coverage = {.shadowDistance = 0.7f, .casterReach = 0.3f},
-            .resolution = size,
-        },
+    const ForwardRenderPath path{{
+        .rigidDepth = caster,
+        .shaders =
+            {
+                {lit, {.supportsRigidDepth = true, .receiver = shadowedLit}},
+                {unlit, {.supportsRigidDepth = true}},
+            },
+        .coverage = {.shadowDistance = 0.7f, .casterReach = 0.3f},
+        .resolution = size,
+    }};
+    const RenderPath::ShaderLookup lookupShader =
         [&](ShaderHandle handle) -> const ShaderDescription* {
-            const auto* shader = resources.getShader(handle);
-            return shader ? &shader->description() : nullptr;
-        }
-    );
-    ASSERT_TRUE(path) << path.error().message();
+        const auto* shader = resources.getShader(handle);
+        return shader ? &shader->description() : nullptr;
+    };
     const Mat4f identity{1.0f};
     const CameraMatrices camera{
         .worldToView = glm::translate(identity, Vec3f{0.0f, 0.0f, -1.0f}),
@@ -563,17 +560,20 @@ TEST(MetalShadow, PreparedForwardPassesMoveTheShadowWithTheCaster) {
         const PrimitiveHandle casterPrimitive{0, 1};
         auto casterItem = makeItem(casterPrimitive, unlit, transform);
         casterItem.castsShadows = true;
-        const auto frame = path->prepare({
-            .scene =
-                {
-                    .items =
-                        {makeItem(PrimitiveHandle{1, 1}, lit, identity),
-                         std::move(casterItem)},
-                    .directionalLights = {light},
-                },
-            .views = {{.target = SurfaceHandle{0}, .camera = camera}},
-            .resources = materialResources,
-        });
+        const auto frame = path.prepare(
+            {
+                .scene =
+                    {
+                        .items =
+                            {makeItem(PrimitiveHandle{1, 1}, lit, identity),
+                             std::move(casterItem)},
+                        .directionalLights = {light},
+                    },
+                .views = {{.target = SurfaceHandle{0}, .camera = camera}},
+                .resources = materialResources,
+            },
+            lookupShader
+        );
         ASSERT_TRUE(frame) << frame.error().message();
         ASSERT_EQ(frame->passes.size(), 2);
 

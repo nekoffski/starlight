@@ -1,5 +1,7 @@
 #pragma once
 
+#include <functional>
+
 #include "RenderGraph.hh"
 #include "RenderRequest.hh"
 
@@ -21,9 +23,13 @@ struct PreparedFrame {
 
 class RenderPath {
    public:
+    using ShaderLookup = std::function<const ShaderDescription*(ShaderHandle)>;
+
     virtual ~RenderPath() = default;
 
-    virtual Result<PreparedFrame> prepare(RenderRequest request) const = 0;
+    virtual Result<PreparedFrame> prepare(
+        RenderRequest request, const ShaderLookup& lookupShader
+    ) const = 0;
 };
 
 }  // namespace sl

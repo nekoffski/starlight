@@ -46,6 +46,9 @@ class RendererProxy {
     Result<void> destroyShader(ShaderHandle handle);
 
     Result<void> submit(const RenderRequest& request);
+    Result<void> submit(
+        const RenderRequest& request, std::shared_ptr<const RenderPath> path
+    );
 
    private:
     Result<void> enqueue(RendererCommand command, const char* rejectionMessage);

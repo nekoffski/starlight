@@ -61,8 +61,8 @@ item blocks. Each view also requires unique block names.
 Without views, an item's blocks must be complete on their own. This uses
 [`ShaderParameterValidator`](../src/engine/starlight/renderer/core/Shader.cpp)
 and does not copy a shader layout; backend-native checks remain in recording.
-The sandbox draws two cubes that share one uploaded primitive and use different
-base colors. One cube spins about a tilted axis.
+The sandbox draws a spinning cube and a floor from the same uploaded cube
+primitive. The floor scales that primitive into a slab.
 See [Shader pipeline](shader-pipeline.md)
 for the material contract and its non-owning resource handles.
 
@@ -121,12 +121,12 @@ limits, and the sandbox's vertex texture coordinates.
 
 ## Recording a request
 
-The renderer owns a [`RenderPath`](../src/engine/starlight/renderer/frontend/RenderPath.hh)
-chosen at construction. The default is
-[`ForwardRenderPath`](../src/engine/starlight/renderer/frontend/ForwardRenderPath.cpp).
-A path prepares a `PreparedFrame` with owned attachments, pass parameters,
-draw items and sampled dependencies. Each pass selects a range from the frame's
-draw items. The renderer validates the plan before queueing it.
+Each submission supplies a [`RenderPath`](../src/engine/starlight/renderer/frontend/RenderPath.hh).
+The one-argument submission uses an ordinary `ForwardRenderPath`.
+During acceptance, the path prepares a `PreparedFrame` with owned attachments,
+pass parameters, draw items and sampled dependencies. Each pass selects a range
+from the frame's draw items. The renderer validates and queues this plan. The
+graph resolves depth dependencies and records the prepared passes.
 
 `ForwardRenderPath` packs finite typed camera matrices into each view's `view`
 block. It packs a normalized direction and intensity into the reserved
@@ -141,13 +141,16 @@ write policy.
 Its attachment uses the request's clear color, `LoadOp::clear`, and
 `StoreOp::store`. Each opaque pass draws all scene items.
 
-An injected `ForwardRenderPath` can use
+The sandbox creates its own `ForwardRenderPath` after its shader assets are
+published and supplies it through
+[`RendererProxy::submit()`](../src/engine/starlight/renderer/RendererProxy.cpp).
+It constructs the path with
 [`ForwardShadowSettings`](../src/engine/starlight/renderer/frontend/ForwardRenderPath.hh).
 Settings provide a shared rigid depth shader and registrations keyed by ordinary
 color shader handle. Each registration can enable rigid casting, supply a
-receiver variant, or do both. `ForwardRenderPath::create()` uses live shader
-reflection to validate the handles and the depth and receiver binding contracts.
-The caller retains the shader assets used by the path.
+receiver variant, or do both. When preparing a shadowed frame, the path uses
+live shader reflection to validate these registrations and the depth and receiver
+binding contracts. The caller retains the shader assets used by the path.
 
 A view with typed camera matrices gets a shadow pass when a directional light
 contributes and the scene has both a registered receiver and an opted-in caster
@@ -163,8 +166,7 @@ one shadowed color range, each shared by the views that use it.
 The writer and reader share the `shadowView` matrix. The reader gets the
 `shadowDepth` table index from the graph. These names are reserved for
 path-supplied blocks in shadowed passes. Views without a typed camera and
-frames without a contributing shadow branch use the original draws. The
-default path in `RenderingSystem` uses ordinary opaque shading.
+frames without a contributing shadow branch use the original draws.
 [Forward preparation](../src/engine/starlight/renderer/frontend/ForwardRenderPath.cpp)
 
 For each item, recording selects view blocks the same way as acceptance.
@@ -348,8 +350,8 @@ limits, independent camera transforms, and nearly vertical lights.
 The implemented backend is Metal. `Platform::createRenderDevice()` selects it
 for Metal builds; the Vulkan branch has no device implementation. The renderer
 has no compute or copy passes or offscreen color outputs. The stock forward path
-supports a single world-space directional light. One sandbox cube uses the lit shader and the other uses the unlit shader.
-Depth testing handles occlusion between them.
+supports a single world-space directional light. The sandbox's unlit cube
+casts a hard shadow onto the lit floor.
 Materials are CPU parameter values,
 not a surface shading model, GPU material table, or pass-specific shader system.
 Uploaded color textures have one mip

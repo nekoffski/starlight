@@ -19,6 +19,7 @@
 #include "starlight/geometry/GeometryDataBuilder.hh"
 #include "starlight/geometry/Vertex.hh"
 #include "starlight/renderer/executor/RenderExecutor.hh"
+#include "starlight/renderer/frontend/ForwardRenderPath.hh"
 #include "starlight/renderer/frontend/Renderer.hh"
 #include "starlight/scene/RenderRequestBuilder.hh"
 
@@ -1115,10 +1116,10 @@ TEST(RenderExecutor, StopDrainsCommandsAndPreservesFrameRetirementOrder) {
     auto failedTexture = proxy.createTextureAsync({});
     auto geometry = proxy.createPrimitiveAsync(triangleGeometry());
     RendererSubmit frame{
-        .request = {
-            .views = {{.target = SurfaceHandle{0}}},
-            .resources = {.textures = {*texture}, .samplers = {*sampler}}
-        }
+        .request =
+            {.views = {{.target = SurfaceHandle{0}}},
+             .resources = {.textures = {*texture}, .samplers = {*sampler}}},
+        .path = std::make_shared<const ForwardRenderPath>()
     };
     auto frameReply = frame.completion.get_future();
     const bool frameAccepted = submitter.submit(std::move(frame));

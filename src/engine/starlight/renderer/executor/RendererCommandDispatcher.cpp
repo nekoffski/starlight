@@ -25,7 +25,17 @@ void RendererCommandDispatcher::dispatch(RendererCommand command) {
         },
 
         [this](RendererSubmit command) {
-            command.completion.set_value(m_renderer.submit(command.request));
+            if (not command.path) {
+                command.completion.set_value(
+                    Error::unexpected(
+                        kc::ErrorCode::invalidArgument, "Missing render path"
+                    )
+                );
+                return;
+            }
+            command.completion.set_value(
+                m_renderer.submit(command.request, *command.path)
+            );
         },
 
         [this](RendererCreateShader command) {

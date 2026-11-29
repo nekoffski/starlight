@@ -20,15 +20,12 @@ namespace sl {
 class Renderer : public kc::NonCopyable, public kc::NonMovable {
    public:
     explicit Renderer(const Config& config, RenderDevice& device);
-    explicit Renderer(
-        const Config& config, RenderDevice& device,
-        std::unique_ptr<const RenderPath> renderPath
-    );
 
     bool tick();
     void flush();
 
     Result<void> submit(const RenderRequest& request);
+    Result<void> submit(const RenderRequest& request, const RenderPath& path);
 
     Result<SurfaceHandle> createTarget(
         std::shared_ptr<RenderSurfaceProvider> surfaceProvider
@@ -70,7 +67,6 @@ class Renderer : public kc::NonCopyable, public kc::NonMovable {
 
     Config m_config;
     RenderDevice& m_device;
-    std::unique_ptr<const RenderPath> m_renderPath;
 
     RendererResourcePool m_resourcePool;
     DrawListEncoder m_drawListEncoder;

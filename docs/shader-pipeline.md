@@ -296,8 +296,9 @@ pass through the reserved `forwardLighting` block. The packed `Vec4f`
 contains a unit world-space vector pointing toward the light in XYZ and diffuse
 intensity in W. With zero scene lights all four components are zero. The stock
 lit shader declares the block and applies fixed ambient and directional diffuse
-lighting to the warm cube's tinted texture. The unlit shader displays the cool
-cube's tinted texture. Both draw in the opaque depth-tested pass.
+lighting. The sandbox's floor uses the shadow-receiving variant when the cube
+casts a shadow. The unlit shader displays the cube's tinted texture. Both draw
+in the opaque depth-tested pass.
 [Forward path](../src/engine/starlight/renderer/frontend/ForwardRenderPath.cpp) ·
 [Lighting block](../assets/shaders/forward_lighting.slangh) ·
 [Lit shader](../assets/shaders/simple.slang) · [Unlit shader](../assets/shaders/unlit.slang)

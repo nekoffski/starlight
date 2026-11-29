@@ -46,19 +46,10 @@ Result<void> validateViewParameterNames(const PreparedPass& pass) {
 }  // namespace
 
 Renderer::Renderer(const Config& config, RenderDevice& device)
-    : Renderer(config, device, std::make_unique<ForwardRenderPath>()) {}
-
-Renderer::Renderer(
-    const Config& config, RenderDevice& device,
-    std::unique_ptr<const RenderPath> renderPath
-)
     : m_config(config),
       m_device(device),
-      m_renderPath(std::move(renderPath)),
       m_resourcePool(config, device),
-      m_drawListEncoder(device, m_resourcePool) {
-    log::expect(bool(m_renderPath), "Renderer requires a render path");
-}
+      m_drawListEncoder(device, m_resourcePool) {}
 
 bool Renderer::tick() {
     if (m_pendingFrames.empty()) {
@@ -77,13 +68,21 @@ void Renderer::flush() {
 }
 
 Result<void> Renderer::submit(const RenderRequest& request) {
+    return submit(request, ForwardRenderPath{});
+}
+
+Result<void> Renderer::submit(
+    const RenderRequest& request, const RenderPath& path
+) {
     if (m_pendingFrames.size() >= m_config.renderer.maxFramesInFlight) {
         return Error::unexpected(
             ErrorCode::tooManyFrameRequests, "Too many frame requests"
         );
     }
 
-    auto frame = m_renderPath->prepare(request);
+    auto frame = path.prepare(request, [this](ShaderHandle shader) {
+        return m_device.getShaderDescription(shader);
+    });
     if (not frame) {
         return Error::unexpected(frame.error());
     }

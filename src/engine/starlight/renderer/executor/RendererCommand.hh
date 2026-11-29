@@ -8,7 +8,7 @@
 #include "starlight/geometry/GeometryData.hh"
 #include "starlight/renderer/core/Primitive.hh"
 #include "starlight/renderer/core/Shader.hh"
-#include "starlight/renderer/frontend/RenderRequest.hh"
+#include "starlight/renderer/frontend/RenderPath.hh"
 #include "starlight/renderer/rhi/RenderSurfaceProvider.hh"
 
 namespace sl {
@@ -27,6 +27,7 @@ struct RendererCreateSurfaceTarget {
 struct RendererSubmit {
     std::promise<Result<void>> completion;
     RenderRequest request;
+    std::shared_ptr<const RenderPath> path;
 };
 
 struct RendererCreateShader {

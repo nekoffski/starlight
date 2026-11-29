@@ -183,13 +183,9 @@ PreparedPass makeShadowPass(
     };
 }
 
-}  // namespace
-
-ForwardRenderPath::ForwardRenderPath(const ForwardShadowSettings& shadows)
-    : m_shadows(shadows) {}
-
-Result<ForwardRenderPath> ForwardRenderPath::create(
-    const ForwardShadowSettings& shadows, const ShaderLookup& lookupShader
+Result<void> validateShadowShaders(
+    const ForwardShadowSettings& shadows,
+    const RenderPath::ShaderLookup& lookupShader
 ) {
     if (not lookupShader) {
         return Error::unexpected(
@@ -228,10 +224,17 @@ Result<ForwardRenderPath> ForwardRenderPath::create(
             }
         }
     }
-    return ForwardRenderPath{shadows};
+    return {};
 }
 
-Result<PreparedFrame> ForwardRenderPath::prepare(RenderRequest request) const {
+}  // namespace
+
+ForwardRenderPath::ForwardRenderPath(const ForwardShadowSettings& shadows)
+    : m_shadows(shadows) {}
+
+Result<PreparedFrame> ForwardRenderPath::prepare(
+    RenderRequest request, const ShaderLookup& lookupShader
+) const {
     const auto light = directionalLightValue(request.scene.directionalLights);
     if (not light) {
         return Error::unexpected(light.error());
@@ -260,6 +263,11 @@ Result<PreparedFrame> ForwardRenderPath::prepare(RenderRequest request) const {
             return Error::unexpected(casterItems.error());
         }
         if (not casterItems->empty()) {
+            const auto r = validateShadowShaders(*m_shadows, lookupShader);
+            if (not r) {
+                return Error::unexpected(r.error());
+            }
+
             const bool needsOrdinaryDraws =
                 not std::ranges::all_of(request.views, hasCamera);
             frame.items.reserve(

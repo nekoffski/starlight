@@ -17,6 +17,7 @@
 #include "starlight/platform/Platform.hh"
 #include "starlight/platform/sdl/SDLWindow.hh"
 #include "starlight/renderer/RenderingSystem.hh"
+#include "starlight/renderer/frontend/ForwardRenderPath.hh"
 #include "starlight/scene/RenderRequestBuilder.hh"
 #include "starlight/scene/Scene.hh"
 #include "starlight/window/WindowEvents.hh"
@@ -57,6 +58,10 @@ int main() {
     const auto litShader = kc::unwrap(as.loadShader("shaders/simple.metallib"));
     const auto unlitShader =
         kc::unwrap(as.loadShader("shaders/unlit.metallib"));
+    const auto rigidDepthShader =
+        kc::unwrap(as.loadShader("shaders/shadow_caster.metallib"));
+    const auto shadowedShader =
+        kc::unwrap(as.loadShader("shaders/shadowed.metallib"));
 
     const auto cubeData = ProceduralGeometry::cube();
     const auto geometry = kc::unwrap(as.createGeometry(cubeData));
@@ -66,36 +71,52 @@ int main() {
     const auto sampler = kc::unwrap(as.createSampler({}));
 
     kc::unwrap(as.waitForPending());
-    const auto warmMaterial = kc::unwrap(
+    const auto renderPath =
+        std::make_shared<const ForwardRenderPath>(ForwardShadowSettings{
+            .rigidDepth = kc::unwrap(rigidDepthShader.handle()),
+            .shaders =
+                {
+                    {kc::unwrap(litShader.handle()),
+                     {.receiver = kc::unwrap(shadowedShader.handle())}},
+                    {kc::unwrap(unlitShader.handle()),
+                     {.supportsRigidDepth = true}},
+                },
+            .coverage = {.shadowDistance = 10.0f, .casterReach = 5.0f},
+        });
+
+    const auto floorMaterial = kc::unwrap(
         MaterialBuilder{litShader}
             .withBaseColorTexture(texture, sampler)
-            .withBaseColor({1.0f, 0.30f, 0.15f, 1.0f})
+            .withBaseColor({0.65f, 0.58f, 0.48f, 1.0f})
             .build()
     );
-    const auto coolMaterial = kc::unwrap(
+    const auto cubeMaterial = kc::unwrap(
         MaterialBuilder{unlitShader}
             .withBaseColorTexture(texture, sampler)
             .withBaseColor({0.15f, 0.55f, 1.0f, 1.0f})
+            .withShadowCasting()
             .build()
     );
-    const auto warmMesh = kc::unwrap(
-        Mesh::create({{.geometry = geometry, .material = warmMaterial}})
+    const auto floorMesh = kc::unwrap(
+        Mesh::create({{.geometry = geometry, .material = floorMaterial}})
     );
-    const auto coolMesh = kc::unwrap(
-        Mesh::create({{.geometry = geometry, .material = coolMaterial}})
+    const auto cubeMesh = kc::unwrap(
+        Mesh::create({{.geometry = geometry, .material = cubeMaterial}})
     );
-    const auto warmCube =
-        kc::unwrap(Model::create({{.name = "warm cube", .mesh = warmMesh}}));
-    const auto coolCube =
-        kc::unwrap(Model::create({{.name = "cool cube", .mesh = coolMesh}}));
+    const auto floor =
+        kc::unwrap(Model::create({{.name = "floor", .mesh = floorMesh}}));
+    const auto cube =
+        kc::unwrap(Model::create({{.name = "cube", .mesh = cubeMesh}}));
 
     Scene scene;
     scene.addDirectionalLight(
-        {.directionTo = {0.4f, 0.8f, 1.0f}, .intensity = 0.75f}
+        {.directionTo = {-0.6f, 1.0f, -0.45f}, .intensity = 0.75f}
     );
-    const auto cubeEntity = kc::unwrap(scene.addModel(warmCube));
+    const auto cubeEntity = kc::unwrap(scene.addModel(cube));
+    const auto floorToWorld =
+        glm::translate(Mat4f{1.0f}, Vec3f{0.0f, -1.05f, 0.0f});
     kc::unwrap(scene.addModel(
-        coolCube, glm::translate(Mat4f{1.0f}, Vec3f{0.65f, 0.15f, -0.5f})
+        floor, glm::scale(floorToWorld, Vec3f{5.5f, 0.15f, 5.5f})
     ));
 
     constexpr f32 wheelScaleStep = 0.05f;
@@ -104,7 +125,10 @@ int main() {
     bool rotating = true;
     EulerCamera camera;
     OrbitCameraController cameraController;
-    kc::unwrap(camera.setPose({.position = Vec3f{0.0f, 0.0f, 3.0f}}));
+    kc::unwrap(camera.setPose({
+        .position = {0.0f, 2.5f, 4.5f},
+        .pitchRadians = glm::radians(-29.0f),
+    }));
 
     mainBus.on<KeyPressedEvent>([&](const auto& event) {
         if (event.window == window->id() && event.key == Key::escape &&
@@ -153,7 +177,7 @@ int main() {
         requestBuilder.addView({.target = target, .camera = matrices})
             .setClearColor({0.2f, 0.2f, 0.6f, 1.0f});
         auto modelToWorld =
-            glm::translate(Mat4f{1.0f}, Vec3f{-0.65f, 0.0f, 0.0f});
+            glm::translate(Mat4f{1.0f}, Vec3f{0.0f, 0.35f, 0.0f});
         modelToWorld = glm::rotate(
             modelToWorld, angle, glm::normalize(Vec3f{0.5f, 1.0f, 0.25f})
         );
@@ -162,7 +186,7 @@ int main() {
         requestBuilder.addScene(scene);
 
         const auto request = kc::unwrap(requestBuilder.build());
-        const auto r = proxy.submit(request);
+        const auto r = proxy.submit(request, renderPath);
         if (not r) {
             if (r.error().code() == ErrorCode::tooManyFrameRequests) {
                 log::debug(

@@ -20,6 +20,8 @@ references to the same immutable lights held by their scenes. Each call to
 `addScene()` collects the scene's current light list. Adding a light afterward
 affects later calls to `addScene()`. Submission also copies primitive selections,
 which include a handle and optional index range. Handles identify GPU objects.
+The command also holds a shared reference to its render path through
+preparation. Accepted frames own their prepared passes and draws.
 
 [`RendererCommand`](../src/engine/starlight/renderer/executor/RendererCommand.hh)
 is a variant of payloads and promises.
@@ -68,6 +70,10 @@ Texture creation copies pixels into a Metal texture before replying. The reply
 allows subsequent ordered draw commands to use the handle; it is not a general
 GPU fence. Commands rejected by a closed queue return `rendererCommandRejected`.
 
+Keep the registered shadow shader assets alive through submission acceptance.
+If an asset publishes a replacement handle, create a path with the refreshed
+registrations before submitting draws that use the new handle.
+
 ## Shader, texture, and sampler lifetime
 
 [`RenderRequest::resources`](../src/engine/starlight/renderer/frontend/RenderRequest.hh)
@@ -93,9 +99,10 @@ Materials retain asset references; request handles are non-owning. Preparation d
 not prove GPU resource liveness; render-thread validation remains authoritative.
 
 [`Renderer::submit()`](../src/engine/starlight/renderer/frontend/Renderer.cpp)
-checks queue capacity and asks its configured
+checks queue capacity and asks the submitted
 [`RenderPath`](../src/engine/starlight/renderer/frontend/RenderPath.hh) to
-prepare the request. Before queueing the result it validates pass draw ranges,
+prepare the request with access to live shader reflection. Before queueing the
+result it validates pass draw ranges,
 attachment handles, declared texture/sampler handles, inclusion of item
 dependencies in the frame list, and shader and primitive handles.
 Preparation errors reach the synchronous submission reply. For each item

@@ -1,6 +1,5 @@
 #pragma once
 
-#include <functional>
 #include <unordered_map>
 
 #include "RenderPath.hh"
@@ -23,17 +22,13 @@ struct ForwardShadowSettings {
 class ForwardRenderPath final : public RenderPath {
    public:
     ForwardRenderPath() = default;
-
-    using ShaderLookup = std::function<const ShaderDescription*(ShaderHandle)>;
-    static Result<ForwardRenderPath> create(
-        const ForwardShadowSettings& shadows, const ShaderLookup& lookupShader
-    );
-
-    Result<PreparedFrame> prepare(RenderRequest request) const override;
-
-   private:
     explicit ForwardRenderPath(const ForwardShadowSettings& shadows);
 
+    Result<PreparedFrame> prepare(
+        RenderRequest request, const ShaderLookup& lookupShader
+    ) const override;
+
+   private:
     Opt<ForwardShadowSettings> m_shadows;
 };
 

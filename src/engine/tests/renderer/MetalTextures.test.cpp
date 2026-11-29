@@ -498,14 +498,17 @@ TEST(MetalTextures, DirectionalLightStaysInWorldSpaceWithUnlitCube) {
     const auto litItem = makeItem(-0.5f, {1, 0, 0, 1});
     const auto unlitItem = makeItem(0.5f, {0, 0, 1, 1});
     for (const auto& test : lightingCases) {
-        const auto frame = ForwardRenderPath{}.prepare({
-            .scene =
-                {.items = {litItem, unlitItem},
-                 .directionalLights = test.lights},
-            .views = {
-                {.camera = CameraMatrices{.worldToView = test.worldToView}}
+        const auto frame = ForwardRenderPath{}.prepare(
+            {
+                .scene =
+                    {.items = {litItem, unlitItem},
+                     .directionalLights = test.lights},
+                .views =
+                    {{.camera =
+                          CameraMatrices{.worldToView = test.worldToView}}},
             },
-        });
+            {}
+        );
         ASSERT_TRUE(frame) << frame.error().message();
         ASSERT_EQ(frame->passes.size(), 1);
 

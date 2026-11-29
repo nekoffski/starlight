@@ -1,5 +1,7 @@
 #include "RendererProxy.hh"
 
+#include "frontend/ForwardRenderPath.hh"
+
 namespace sl {
 namespace {
 
@@ -95,8 +97,15 @@ Result<SurfaceHandle> RendererProxy::createRenderTarget(
 }
 
 Result<void> RendererProxy::submit(const RenderRequest& request) {
+    static const auto path = std::make_shared<const ForwardRenderPath>();
+    return submit(request, path);
+}
+
+Result<void> RendererProxy::submit(
+    const RenderRequest& request, std::shared_ptr<const RenderPath> path
+) {
     return waitForReply(enqueueWithReply(
-        RendererSubmit{.request = request},
+        RendererSubmit{.request = request, .path = std::move(path)},
         "Could not submit renderer submit command"
     ));
 }
