@@ -157,7 +157,9 @@ the 16-byte `surface` block. The first two floats hold perceptual roughness
 and metallic in `[0, 1]`. Metallic zero is a dielectric with neutral specular
 reflection. Metallic one uses base-color-tinted specular reflection and has no
 diffuse lobe. Intermediate values mix the two responses. The stock shader
-writes opaque alpha and evaluates a single unshadowed directional light.
+writes opaque alpha and evaluates one directional light. Register its
+[shadowed variant](../assets/shaders/metallic_roughness_shadowed.slang) as the
+receiver in `ForwardShadowSettings` to enable shadowing.
 
 ```cpp
 auto material = MaterialBuilder{}
@@ -341,8 +343,10 @@ from this view. The receiver projects its interpolated world position with the
 same matrix and reads one texel using the table index in the first word of
 `shadowDepth`, the graph's 16-byte depth binding. The comparison uses
 0..1 depth with a fixed bias of 0.001. Positions outside the light's clip volume
-are fully lit, and occlusion suppresses only directional diffuse light.
-The Metal readback test records both shaders through the render graph.
+are fully lit. Both receivers use the [shared depth lookup](../assets/shaders/lighting/shadow_sampling.slangh).
+Occlusion suppresses directional diffuse in the legacy shader. In the
+metallic–roughness shader it suppresses both direct diffuse and specular.
+The Metal readback test records both receiver variants through the render graph.
 [Caster shader](../assets/shaders/shadow_caster.slang) ·
 [Receiver shader](../assets/shaders/shadowed.slang) ·
 [Readback test](../src/engine/tests/renderer/MetalStoredDepth.test.cpp)

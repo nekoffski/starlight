@@ -1,6 +1,8 @@
 #include "ProceduralGeometry.hh"
 
 #include <array>
+#include <cmath>
+#include <glm/gtc/constants.hpp>
 
 #include "GeometryDataBuilder.hh"
 #include "Vertex.hh"
@@ -38,6 +40,44 @@ GeometryData ProceduralGeometry::cube() {
              firstVertex + 2, firstVertex + 3}
         );
         firstVertex += textureCoordinates.size();
+    }
+    return builder.build();
+}
+
+GeometryData ProceduralGeometry::sphere() {
+    constexpr u32 rings = 48;
+    constexpr u32 segments = 64;
+    constexpr u32 stride = segments + 1;
+    GeometryDataBuilder<Vertex3> builder;
+
+    for (u32 ring = 0; ring <= rings; ++ring) {
+        const f32 v = f32(ring) / rings;
+        const f32 latitude = glm::pi<f32>() * v;
+        const f32 radius = std::sin(latitude);
+        const f32 height = std::cos(latitude);
+        for (u32 segment = 0; segment <= segments; ++segment) {
+            const f32 u = f32(segment) / segments;
+            const f32 longitude = glm::two_pi<f32>() * u;
+            const Vec3f normal{
+                radius * std::cos(longitude), height,
+                radius * std::sin(longitude)
+            };
+            builder.addVertex(normal, normal, Vec2f{u, v});
+        }
+    }
+
+    for (u32 ring = 0; ring < rings; ++ring) {
+        for (u32 segment = 0; segment < segments; ++segment) {
+            const u32 top = ring * stride + segment;
+            const u32 bottom = top + stride;
+            // Polar rows share a point, so each wedge needs one cap triangle.
+            if (ring != 0) {
+                builder.addIndex(top).addIndex(top + 1).addIndex(bottom);
+            }
+            if (ring + 1 != rings) {
+                builder.addIndex(top + 1).addIndex(bottom + 1).addIndex(bottom);
+            }
+        }
     }
     return builder.build();
 }

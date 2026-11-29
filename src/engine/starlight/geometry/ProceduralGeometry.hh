@@ -11,6 +11,9 @@ class ProceduralGeometry : public kc::StaticClass {
     // Unit cube centered at the origin, with flat normals and per-face UVs.
     // Each face occupies four vertices and six consecutive indices.
     static GeometryData cube();
+
+    // Unit-radius sphere centered at the origin, with smooth normals and UVs.
+    static GeometryData sphere();
 };
 
 }  // namespace sl

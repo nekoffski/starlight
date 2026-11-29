@@ -364,13 +364,15 @@ limits, independent camera transforms, and nearly vertical lights.
 The implemented backend is Metal. `Platform::createRenderDevice()` selects it
 for Metal builds; the Vulkan branch has no device implementation. The renderer
 has no compute or copy passes or offscreen color outputs. The stock forward path
-supports a single world-space directional light. The sandbox's unlit cube
-casts a hard shadow onto the lit floor.
+supports a single world-space directional light. The sandbox's
+[material demo](../src/sandbox/demo/MaterialDemo.cpp) uses one shared sphere
+upload for three surfaces and casts hard shadows through the forward path.
 Materials are CPU parameter values. The stock
 [metallic–roughness shader](../assets/shaders/metallic_roughness.slang)
-evaluates unshadowed opaque surfaces with the same directional-light block as
-the sandbox's shaders. Materials select a shader and supply its reflected
-parameters through the existing draw preparation path.
+evaluates opaque surfaces with the same directional-light block as the
+legacy lit shader. Materials select a shader and supply its reflected
+parameters through the existing draw preparation path. The forward path
+selects the registered receiver variant when a shadow map is available.
 Uploaded color textures have one mip level and take pixel bytes at creation.
 Metal samples both linear and sRGB RGBA8 uploads.
 See [shader texture sampling](shader-pipeline.md#mixed-resource-binding) for

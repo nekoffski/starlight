@@ -1,4 +1,4 @@
 #include "DemoRunner.hh"
-#include "demo/ShadowDemo.hh"
+#include "demo/MaterialDemo.hh"
 
-int main() { return sl::sandbox::DemoRunner::run<sl::sandbox::ShadowDemo>(); }
+int main() { return sl::sandbox::DemoRunner::run<sl::sandbox::MaterialDemo>(); }

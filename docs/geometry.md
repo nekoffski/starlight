@@ -137,7 +137,7 @@ must stay alive, or have other resource owners, through submission acceptance.
 Frame/view parameters remain request-builder inputs. The renderer receives no
 CPU scene or entity IDs.
 
-## Procedural cube
+## Procedural geometry
 
 [`ProceduralGeometry::cube()`](../src/engine/starlight/geometry/ProceduralGeometry.cpp) returns owned CPU
 `GeometryData` for a unit cube centered at the origin, spanning `-0.5..0.5` on
@@ -146,6 +146,12 @@ with a flat outward normal and UVs covering `0..1`. Each face occupies six
 consecutive `u32` indices (two counterclockwise triangles when viewed from
 outside), giving 36 indices in total. The helper uses the typed builder and has
 no asset-system or renderer dependency beyond shared layout value types.
+
+[`ProceduralGeometry::sphere()`](../src/engine/starlight/geometry/ProceduralGeometry.cpp)
+returns a unit-radius sphere centered at the origin. Its `Vertex3` vertices
+have smooth outward normals and latitude-longitude UVs with a duplicated seam.
+The [material demo](../src/sandbox/demo/MaterialDemo.cpp) uploads it once and
+shares the geometry across its three surfaces.
 
 ## Validation and creation
 
@@ -251,6 +257,8 @@ skips without a Metal device.
 
 [`Cube.test.cpp`](../src/engine/tests/geometry/Cube.test.cpp) checks dimensions,
 counts, face normals, UV coverage, index bounds, and outward triangle winding.
+[`Sphere.test.cpp`](../src/engine/tests/geometry/Sphere.test.cpp) checks radius,
+normals, the UV seam, index bounds, and outward triangle winding.
 
 [`Model.test.cpp`](../src/engine/tests/asset/Model.test.cpp) checks node snapshots,
 grouping nodes, multiple roots, parent ordering and non-finite local matrices.

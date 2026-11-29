@@ -41,6 +41,7 @@ add_starlight_test(starlight-scene-tests
 
 add_starlight_test(starlight-geometry-tests
     "geometry/Cube.test.cpp"
+    "geometry/Sphere.test.cpp"
 )
 
 add_starlight_test(starlight-asset-tests
@@ -72,6 +73,8 @@ if (APPLE)
         STARLIGHT_UNLIT_SHADER="${PROJECT_SOURCE_DIR}/assets/shaders/unlit.metallib"
         STARLIGHT_SHADOW_CASTER_SHADER="${PROJECT_SOURCE_DIR}/assets/shaders/shadow_caster.metallib"
         STARLIGHT_SHADOWED_SHADER="${PROJECT_SOURCE_DIR}/assets/shaders/shadowed.metallib"
+        STARLIGHT_METALLIC_ROUGHNESS_SHADER="${PROJECT_SOURCE_DIR}/assets/shaders/metallic_roughness.metallib"
+        STARLIGHT_METALLIC_ROUGHNESS_SHADOWED_SHADER="${PROJECT_SOURCE_DIR}/assets/shaders/metallic_roughness_shadowed.metallib"
     )
 
     add_starlight_test(starlight-metal-texture-tests

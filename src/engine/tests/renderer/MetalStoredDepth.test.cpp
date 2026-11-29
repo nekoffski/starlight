@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <glm/ext/matrix_clip_space.hpp>
+#include <ostream>
 
 #include "MetalTestPipeline.hh"
 #include "starlight/asset/loaders/ShaderLoader.hh"
@@ -11,6 +12,7 @@
 #include "starlight/renderer/core/TransformParameters.hh"
 #include "starlight/renderer/frontend/DrawListEncoder.hh"
 #include "starlight/renderer/frontend/ForwardRenderPath.hh"
+#include "starlight/renderer/lighting/MetallicRoughnessParameters.hh"
 
 namespace {
 using namespace sl;
@@ -524,17 +526,37 @@ INSTANTIATE_TEST_SUITE_P(
     }
 );
 
-TEST(MetalShadow, PreparedForwardPassesMoveTheShadowWithTheCaster) {
+struct ShadowReceiverCase {
+    const char* name;
+    bool usesMetallicRoughness{true};
+    f32 metallic{0.0f};
+    int lit;
+    int shadowed{0};
+};
+
+std::ostream& operator<<(
+    std::ostream& stream, const ShadowReceiverCase& sample
+) {
+    return stream << sample.name;
+}
+
+class ShadowReceivers : public ::testing::TestWithParam<ShadowReceiverCase> {};
+
+TEST_P(ShadowReceivers, PreparedForwardPassesMoveTheShadowWithTheCaster) {
     auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
     auto available = NS::TransferPtr(MTL::CreateSystemDefaultDevice());
     if (not available || not available->supportsFamily(MTL::GPUFamilyMetal3)) {
         GTEST_SKIP() << "A Metal 3 device is required";
     }
+    const auto& sample = GetParam();
+    const bool usesMetallicRoughness = sample.usesMetallicRoughness;
     const std::array shaderFiles{
         STARLIGHT_SHADOW_CASTER_SHADER,
-        STARLIGHT_SIMPLE_SHADER,
+        usesMetallicRoughness ? STARLIGHT_METALLIC_ROUGHNESS_SHADER
+                              : STARLIGHT_SIMPLE_SHADER,
         STARLIGHT_UNLIT_SHADER,
-        STARLIGHT_SHADOWED_SHADER,
+        usesMetallicRoughness ? STARLIGHT_METALLIC_ROUGHNESS_SHADOWED_SHADER
+                              : STARLIGHT_SHADOWED_SHADER,
     };
     const kc::FileSystem files;
     for (const auto* file : shaderFiles) {
@@ -557,16 +579,17 @@ TEST(MetalShadow, PreparedForwardPassesMoveTheShadowWithTheCaster) {
     }
     const auto& [caster, lit, unlit, shadowedLit] = shaders;
 
-    const Vec3f normal{0.0f, 0.0f, -1.0f};
+    const Vec3f lightDirection{0.0f, -0.8f, 0.6f};
+    const auto normal = glm::normalize(lightDirection + Vec3f{0, 0, 1});
     const std::array casterTriangle{
-        Vertex3{{-0.3f, -0.32f, 0.25f}, normal, {}},
-        Vertex3{{0.3f, -0.32f, 0.25f}, normal, {}},
-        Vertex3{{0.0f, 0.32f, 0.25f}, normal, {}},
+        Vertex3{{-0.3f, -0.32f, 0.75f}, normal, {}},
+        Vertex3{{0.3f, -0.32f, 0.75f}, normal, {}},
+        Vertex3{{0.0f, 0.32f, 0.75f}, normal, {}},
     };
     const std::array receiverTriangle{
-        Vertex3{{-1.0f, -1.0f, 0.6f}, normal, {}},
-        Vertex3{{3.0f, -1.0f, 0.6f}, normal, {}},
-        Vertex3{{-1.0f, 3.0f, 0.6f}, normal, {}},
+        Vertex3{{-1.0f, -1.0f, 0.4f}, normal, {}},
+        Vertex3{{3.0f, -1.0f, 0.4f}, normal, {}},
+        Vertex3{{-1.0f, 3.0f, 0.4f}, normal, {}},
     };
     const auto upload = [&](const auto& triangle) {
         Bytes bytes(sizeof(triangle));
@@ -631,14 +654,14 @@ TEST(MetalShadow, PreparedForwardPassesMoveTheShadowWithTheCaster) {
         .viewToClip = glm::orthoRH_ZO(-1.0f, 1.0f, -1.0f, 1.0f, 0.1f, 2.0f),
     };
     const auto light = std::make_shared<const DirectionalLight>(
-        DirectionalLight{.directionTo = normal, .intensity = 0.75f}
+        DirectionalLight{.directionTo = lightDirection, .intensity = 0.75f}
     );
     const ShaderResourceDependencies materialResources{
         .textures = {*white}, .samplers = {*sampler}
     };
     const auto makeItem = [&](PrimitiveHandle primitive, ShaderHandle shader,
                               const Mat4f& transform) {
-        return RenderItem{
+        RenderItem item{
             .primitives = {{.primitive = primitive}},
             .shader = shader,
             .parameters =
@@ -654,14 +677,28 @@ TEST(MetalShadow, PreparedForwardPassesMoveTheShadowWithTheCaster) {
                 },
             .sampledResources = materialResources,
         };
+        if (usesMetallicRoughness && shader == lit) {
+            item.parameters.push_back(
+                ShaderParameterBlock::fromValue(
+                    Str{MetallicRoughnessParameters::blockName},
+                    MetallicRoughnessParameters{
+                        .perceptualRoughness = 0.65f,
+                        .metallic = sample.metallic
+                    }
+                )
+            );
+        }
+        return item;
     };
 
     MetalFrameDepthTextures depthTextures{resources};
     for (const f32 casterX : {-0.47f, 0.47f}) {
-        const auto transform =
-            glm::translate(identity, Vec3f{casterX, 0.47f, 0.0f});
+        // The angled light moves the shadow above the caster in the camera
+        // view.
+        const auto transform = glm::translate(identity, Vec3f{casterX, 0, 0});
         const PrimitiveHandle casterPrimitive{0, 1};
-        auto casterItem = makeItem(casterPrimitive, unlit, transform);
+        const auto casterShader = usesMetallicRoughness ? lit : unlit;
+        auto casterItem = makeItem(casterPrimitive, casterShader, transform);
         casterItem.castsShadows = true;
         const auto frame = path.prepare(
             {
@@ -755,12 +792,32 @@ TEST(MetalShadow, PreparedForwardPassesMoveTheShadowWithTheCaster) {
             return pixels[(y * size + x) * channels];
         };
         const bool casterOnLeft = casterX < 0.0f;
-        EXPECT_NEAR(intensity(8, 8), casterOnLeft ? 64 : 255, 1);
-        EXPECT_NEAR(intensity(23, 8), casterOnLeft ? 255 : 64, 1);
-        EXPECT_EQ(
-            intensity(8, 23), 255
-        );  // Detect vertically mirrored sampling.
+        EXPECT_NEAR(
+            intensity(8, 8), casterOnLeft ? sample.shadowed : sample.lit, 1
+        );
+        EXPECT_NEAR(
+            intensity(23, 8), casterOnLeft ? sample.lit : sample.shadowed, 1
+        );
+        // A second row detects vertically mirrored depth sampling.
+        EXPECT_NEAR(intensity(8, 23), sample.lit, 1);
     }
 }
+
+INSTANTIATE_TEST_SUITE_P(
+    MetalShadow, ShadowReceivers,
+    ::testing::Values(
+        ShadowReceiverCase{
+            .name = "LegacyDiffuse",
+            .usesMetallicRoughness = false,
+            .lit = 235,
+            .shadowed = 64
+        },
+        ShadowReceiverCase{.name = "Dielectric", .lit = 56},
+        ShadowReceiverCase{.name = "Metal", .metallic = 1.0f, .lit = 93}
+    ),
+    [](const ::testing::TestParamInfo<ShadowReceiverCase>& info) {
+        return info.param.name;
+    }
+);
 
 }  // namespace
