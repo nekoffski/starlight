@@ -234,9 +234,13 @@ dependencies; they do not change native resource-table binding.
 [`RenderItem`](../src/engine/starlight/renderer/frontend/RenderScene.hh) holds
 named parameter bytes and declares the texture/sampler handles to bind for
 its draws. The whole frame declares the union, including indirect candidates.
-see [Renderer messaging](renderer-messaging.md) for retention and caller duties.
-Uploaded color textures are immutable, tightly packed linear RGBA8 2D images with one mip level;
-samplers independently select nearest/linear filtering and repeat/clamp addressing.
+See [Renderer messaging](renderer-messaging.md) for retention and caller duties.
+Uploaded color textures are immutable, tightly packed RGBA8 2D images with one mip level.
+[`TextureUploadData`](../src/engine/starlight/renderer/core/Texture.hh) defaults
+to `rgba8unorm` for linear bytes. Choose `rgba8unormSrgb` when RGB bytes are
+sRGB-encoded. Metal decodes RGB before filtering, and alpha stays linear for
+both formats. Samplers independently select nearest/linear filtering and
+repeat/clamp addressing. [Metal upload](../src/engine/starlight/platform/metal/MetalResourcePool.cpp)
 Renderer-owned depth textures can be written by one pass and sampled by a later pass
 using the same table. See [depth attachments](renderer-design.md#depth-attachments-and-draw-state).
 

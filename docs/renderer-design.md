@@ -361,8 +361,10 @@ supports a single world-space directional light. The sandbox's unlit cube
 casts a hard shadow onto the lit floor.
 Materials are CPU parameter values,
 not a surface shading model, GPU material table, or pass-specific shader system.
-Uploaded color textures have one mip
-level, initial upload only, and linear RGBA8 storage (no sRGB conversion).
+Uploaded color textures have one mip level and take pixel bytes at creation.
+Metal samples both linear and sRGB RGBA8 uploads.
+See [shader texture sampling](shader-pipeline.md#mixed-resource-binding) for
+format selection.
 The current `Vertex3` contains position/normal `float3` fields and `float2`
 texture coordinates. Vertex input reflection, geometry uploads, and Metal vertex
 fetching support `float32` vectors of two, three, or four elements. Attributes

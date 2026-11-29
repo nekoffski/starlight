@@ -192,7 +192,9 @@ Result<TextureHandle> MetalResourcePool::createTexture(
 ) {
     auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
     const bool validDimensions = validTextureSize(data.width, data.height);
-    const bool supportedFormat = data.format == TextureFormat::rgba8unorm;
+    const bool srgb = data.format == TextureFormat::rgba8unormSrgb;
+    const bool supportedFormat =
+        srgb || data.format == TextureFormat::rgba8unorm;
     const u64 bytesPerRow = u64(data.width) * rgba8BytesPerPixel;
     const bool tightlyPackedPixels =
         validDimensions && data.pixels.size() == bytesPerRow * data.height;
@@ -204,12 +206,16 @@ Result<TextureHandle> MetalResourcePool::createTexture(
             maxTextureDimension2D, maxTextureDimension2D
         );
     }
+
     const auto handle = availableTextureHandle();
     if (not handle) {
         return Error::unexpected(handle.error());
     }
+
+    const auto format =
+        srgb ? MTL::PixelFormatRGBA8Unorm_sRGB : MTL::PixelFormatRGBA8Unorm;
     auto* descriptor = MTL::TextureDescriptor::texture2DDescriptor(
-        MTL::PixelFormatRGBA8Unorm, data.width, data.height, false
+        format, data.width, data.height, false
     );
     const auto storageMode = m_ctx.device().hasUnifiedMemory()
                                  ? MTL::StorageModeShared

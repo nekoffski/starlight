@@ -4,7 +4,7 @@
 
 namespace sl {
 
-enum class TextureFormat { bgra8unorm, rgba8unorm };
+enum class TextureFormat { bgra8unorm, rgba8unorm, rgba8unormSrgb };
 
 // Texture/sampler handle IDs are stable shader table indices until destruction.
 constexpr u32 resourceTableCapacity = 64;

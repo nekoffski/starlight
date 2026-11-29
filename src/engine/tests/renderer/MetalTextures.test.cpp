@@ -40,6 +40,8 @@ TEST(MetalTextures, SamplesNonzeroIndicesAndRejectsStaleHandles) {
     auto badImage = *image;
     badImage.pixels.pop_back();
     EXPECT_FALSE(resources.createTexture(badImage));
+    badImage.format = sl::TextureFormat::rgba8unormSrgb;
+    EXPECT_FALSE(resources.createTexture(badImage));
 
     badImage = *image;
     badImage.width = sl::maxTextureDimension2D + 1;
@@ -277,6 +279,130 @@ TEST(MetalTextures, SamplesNonzeroIndicesAndRejectsStaleHandles) {
     EXPECT_EQ(replacementSampler->id, sampler->id);
     EXPECT_NE(replacementSampler->generation, sampler->generation);
     EXPECT_EQ(resources.getSampler(*sampler), nullptr);
+}
+
+TEST(MetalTextures, DecodesSrgbBeforeFilteringAndPreservesAlpha) {
+    using namespace sl;
+    auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+    auto available = NS::TransferPtr(MTL::CreateSystemDefaultDevice());
+    if (not available || not available->supportsFamily(MTL::GPUFamilyMetal3)) {
+        GTEST_SKIP() << "A Metal 3 device is required";
+    }
+    MetalContext context;
+    MetalResourcePool resources{{}, context};
+
+    const char* source = R"(
+        #include <metal_stdlib>
+        using namespace metal;
+        struct VertexInput { float2 position [[attribute(0)]]; };
+        struct VertexOutput { float4 position [[position]]; };
+        struct Resources {
+            array<texture2d<float>, 2> textures;
+            array<sampler, 1> samplers;
+        };
+
+        vertex VertexOutput vertexMain(VertexInput input [[stage_in]]) {
+            return {float4(input.position, 0, 1)};
+        }
+        fragment float4 fragmentMain(VertexOutput input [[stage_in]],
+            constant Resources& resources [[buffer(0)]],
+            constant uint4& draw [[buffer(1)]]) {
+            // Pixel 0 samples the gray texel. Pixel 1 straddles black and white.
+            float u = input.position.x < 1.0 ? 0.125 : 0.5;
+            return resources.textures[draw.x].sample(
+                resources.samplers[draw.y], float2(u, 0.5)
+            );
+        }
+    )";
+    auto options = NS::TransferPtr(MTL::CompileOptions::alloc()->init());
+    options->setLanguageVersion(MTL::LanguageVersion3_0);
+    NS::Error* error = nullptr;
+    auto library = NS::TransferPtr(context.device().newLibrary(
+        NS::String::string(source, NS::UTF8StringEncoding), options.get(),
+        &error
+    ));
+    ASSERT_TRUE(library) << parseMetalError(error);
+    const ShaderDescription shader{
+        .entryPoints =
+            {{ShaderStage::vertex, "vertexMain"},
+             {ShaderStage::fragment, "fragmentMain"}},
+        .vertexInputs = ShaderVertexInputs{{0, ValueType::f32_2x1}},
+        .uniforms = {{1, sizeof(Vec4u), "draw"}},
+        .resourceTables = {
+            {"resources",
+             0,
+             24,
+             {{ShaderResourceKind::colorTexture, 2, 0, 8, 0},
+              {ShaderResourceKind::sampler, 1, 16, 8, 0}}}
+        },
+    };
+    const auto pipeline = test::createColorPipeline(resources, library, shader);
+    ASSERT_TRUE(pipeline) << pipeline.error().message();
+    const auto triangle = test::uploadFullscreenTriangle(resources);
+    ASSERT_TRUE(triangle);
+    const auto sampler =
+        resources.createSampler({.filter = TextureFilter::linear});
+    ASSERT_TRUE(sampler);
+
+    auto* description = MTL::TextureDescriptor::texture2DDescriptor(
+        MTL::PixelFormatBGRA8Unorm, 2, 1, false
+    );
+    description->setUsage(MTL::TextureUsageRenderTarget);
+    description->setStorageMode(MTL::StorageModeShared);
+    auto target = NS::TransferPtr(context.device().newTexture(description));
+    ASSERT_TRUE(target);
+    auto* pass = MTL::RenderPassDescriptor::renderPassDescriptor();
+    auto* color = pass->colorAttachments()->object(0);
+    color->setTexture(target.get());
+    color->setStoreAction(MTL::StoreActionStore);
+
+    const std::array cases{
+        std::pair{TextureFormat::rgba8unorm, 128},
+        std::pair{TextureFormat::rgba8unormSrgb, 55},
+    };
+    for (const auto& [format, expectedGray] : cases) {
+        SCOPED_TRACE(expectedGray);
+        const auto texture = resources.createTexture({
+            .width = 4,
+            .height = 1,
+            .format = format,
+            .pixels = {
+                128, 128, 128, 128, 0, 0, 0, 64, 255, 255, 255, 192, 0, 0, 0, 0
+            },
+        });
+        ASSERT_TRUE(texture) << texture.error().message();
+        const std::array blocks{ShaderParameterBlock::fromValue(
+            "draw", Vec4u{texture->id, sampler->id, 0, 0}
+        )};
+
+        auto* commands = context.commandQueue().commandBuffer();
+        auto* native = commands->renderCommandEncoder(pass);
+        ASSERT_NE(native, nullptr);
+        {
+            MetalRenderPassEncoder encoder{resources, native, *pass};
+            ASSERT_TRUE(encoder.setPipeline(*pipeline));
+            ASSERT_TRUE(encoder.setVertexBuffer({.handle = *triangle}));
+            const auto r = encoder.setShaderParameters(
+                blocks, {.textures = {*texture}, .samplers = {*sampler}}
+            );
+            ASSERT_TRUE(r) << r.error().message();
+            ASSERT_TRUE(encoder.draw(3));
+        }
+        commands->commit();
+        commands->waitUntilCompleted();
+        ASSERT_EQ(commands->status(), MTL::CommandBufferStatusCompleted);
+
+        std::array<Byte, 2 * rgba8BytesPerPixel> pixels;
+        target->getBytes(
+            pixels.data(), pixels.size(), MTL::Region(0, 0, 2, 1), 0
+        );
+        for (u32 channel = 0; channel < 3; ++channel) {
+            EXPECT_NEAR(pixels[channel], expectedGray, 1);
+            EXPECT_NEAR(pixels[rgba8BytesPerPixel + channel], 128, 1);
+        }
+        EXPECT_EQ(pixels[3], 128);
+        EXPECT_EQ(pixels[rgba8BytesPerPixel + 3], 128);
+    }
 }
 
 TEST(MetalParameters, RebindsEqualSizeBlocksWhenSwitchingPrograms) {
