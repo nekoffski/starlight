@@ -1,8 +1,9 @@
 # Renderer design
 
-This document describes the renderer as it is implemented now. The sandbox in
-[`src/sandbox/main.cpp`](../src/sandbox/main.cpp) shows the complete path from a
-window, shader, and primitive to a submitted frame.
+This document describes the renderer as it is implemented now. The
+[sandbox runner](../src/sandbox/DemoRunner.hh) opens the window and drives
+the loop. The [shadow demo](../src/sandbox/demo/ShadowDemo.cpp) builds the
+scene and submits its frames.
 
 Follow the [knowledge maintenance policy](README.md#maintaining-knowledge-nodes):
 no ADRs; update this node from code during development, without speculative

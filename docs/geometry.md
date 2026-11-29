@@ -13,9 +13,9 @@ Copies of a reference retain the same geometry. Independent creation calls make
 distinct assets. References expose the shared asset readiness/error/version
 interface; they stay on the asset system's engine thread. Retain a reference
 through draw preparation and submission, then release it before asset shutdown.
-The [sandbox](../src/sandbox/main.cpp) uploads one procedural cube and creates two
-CPU meshes that share the same geometry reference and GPU buffers. Each mesh
-uses the full index range and a different checkerboard material. The scene
+The [sandbox demo](../src/sandbox/demo/ShadowDemo.cpp) uploads one procedural cube
+and creates two CPU meshes that share the geometry reference and GPU buffers.
+Each mesh uses the full index range and a different checkerboard material. The scene
 holds an instance of each single-node model. One spins and the other stays
 fixed. Model preparation generates their per-node transform blocks, and the
 opaque pass depth-tests both cubes.
@@ -105,9 +105,9 @@ node's draws. Supplying another `transform` block causes renderer acceptance to
 reject the duplicate; it does not override the generated matrix. Generic custom
 parameter layouts remain available through mesh and primitive batch draws.
 Keep a model/builder or other resource owners alive through submission acceptance.
-The [sandbox](../src/sandbox/main.cpp) creates its cube and floor with
-`Model::fromGeometry()` and updates the spinning cube before collecting the
-scene with `addScene()`.
+The [sandbox demo](../src/sandbox/demo/ShadowDemo.cpp) creates its cube and floor
+with `Model::fromGeometry()` and updates the spinning cube before passing its
+scene to `Application::draw()`.
 
 ## CPU scene instances
 

@@ -69,3 +69,9 @@ sandbox shows a spinning cube casting a directional shadow onto a floor. The
 cube and floor share one geometry upload and use the Metal 3 indexed
 texture/sampler path. Left-click to pause or resume the cube and use WASD to
 orbit. The Vulkan backend is a stub.
+
+The sandbox entry point selects a demo from [`src/sandbox/demo`](src/sandbox/demo).
+Each demo takes an `Application&` and a `WindowId` at construction and provides
+`update(window, deltaTime)` and `draw(app, renderWindow)`.
+[`DemoRunner`](src/sandbox/DemoRunner.hh) handles startup, common window events,
+frame timing, and pacing.

@@ -42,7 +42,8 @@ checked with `log::expect` in Debug and Release.
 
 [`Application::pump(window)`](../src/engine/starlight/app/Application.cpp)
 publishes asset updates, polls native events, and dispatches notifications
-in that order. The [sandbox](../src/sandbox/main.cpp) then reads held input:
+in that order. The [sandbox runner](../src/sandbox/DemoRunner.hh) pumps events
+before the demo reads held input:
 
 ```cpp
 kc::unwrap(app.pump(window));

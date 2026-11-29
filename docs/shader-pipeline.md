@@ -282,8 +282,9 @@ return an error instead of terminating during native conversion.
 
 [`Vertex3`](../src/engine/starlight/geometry/Vertex.hh) has position and
 normal `float3` fields and a `float2` texture-coordinate field. The
-[sandbox](../src/sandbox/main.cpp) supplies UVs explicitly. The sandbox uploads a
-checkerboard from [`asset/Texture.cpp`](../src/engine/starlight/asset/Texture.cpp).
+[sandbox demo](../src/sandbox/demo/ShadowDemo.cpp) uses the UVs in its cube geometry
+and uploads a checkerboard from
+[`asset/Texture.cpp`](../src/engine/starlight/asset/Texture.cpp).
 Two CPU materials share the texture and sampler and supply warm and cool base
 colors. Both meshes use the same upload from
 [`ProceduralGeometry::cube()`](../src/engine/starlight/geometry/ProceduralGeometry.cpp).
@@ -420,10 +421,10 @@ commands to execute. Successful shutdown is idempotent and rejects subsequent cr
 `update()` after shutdown does nothing. The destructor calls shutdown and
 terminates with an error diagnostic if the lifetime contract is violated or
 cleanup fails. Destroy scene/object references first, then assets, then rendering.
-The [sandbox](../src/sandbox/main.cpp) keeps shader, texture, sampler, and geometry
-references alive alongside its material, calls `waitForPending()` at startup, pumps `update()`
-each frame, and releases these references before the
-renderer is destroyed.
+The [sandbox demo](../src/sandbox/demo/ShadowDemo.cpp) calls `waitForPending()` at
+startup and retains both its scene assets and the extra shader references used
+by its render path. The [host loop](../src/sandbox/DemoRunner.hh) calls
+`Application::pump()` each frame and destroys the demo before the application.
 
 ## Checks
 

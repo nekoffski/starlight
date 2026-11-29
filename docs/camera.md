@@ -34,8 +34,8 @@ are calculated on demand without mutable caches.
 Pose and projection predicates are local camera helpers; matrix finiteness uses
 the shared [`isFinite(Mat4f)`](../src/engine/starlight/math/Math.hh) utility.
 
-The caller supplies the aspect ratio for each view. The
-[sandbox](../src/sandbox/main.cpp) uses
+The caller supplies the aspect ratio for each view.
+[`Application::draw()`](../src/engine/starlight/app/Application.cpp) uses
 [`Window::drawableSize()`](../src/engine/starlight/window/Window.hh), implemented
 with SDL's pixel-size query, and skips zero-sized views. Camera code does not
 subscribe to window events.
