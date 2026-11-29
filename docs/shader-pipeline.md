@@ -138,9 +138,9 @@ the authoritative metadata for the created shader. `ShaderDescription::validateP
 empty or duplicate parameter names; renderer creation calls it before the device.
 
 [`MaterialBuilder`](../src/engine/starlight/asset/MaterialBuilder.hh)
-provides fluent construction from a shader reference. It adds
-named blocks and texture/sampler bindings, then delegates `build()`
-to `Material::create()` to resolve references. Each build copies an independent material
+sets the shader through `withShader(shader)` and collects named blocks and
+texture/sampler bindings. `build()` delegates to `Material::create()` and
+requires a published shader reference. Each build copies an independent material
 value; extending the builder does not change earlier materials. The typed
 `addParameter()` overload uses `ShaderParameterBlock::fromValue()` without
 repacking data.

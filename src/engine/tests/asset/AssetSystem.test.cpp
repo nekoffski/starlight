@@ -462,7 +462,8 @@ TEST_F(Assets, SharedMaterialsRetainAssetsThroughRequestPreparation) {
         publish();
         const auto primitive = geometry->handle();
         ASSERT_TRUE(primitive);
-        auto material = MaterialBuilder{*shader}
+        auto material = MaterialBuilder{}
+                            .withShader(*shader)
                             .withBaseColorTexture(*texture, *sampler)
                             .build();
         ASSERT_TRUE(material);
@@ -523,7 +524,7 @@ TEST_F(Assets, RequestBuilderKeepsDrawCandidatesSeparateFromTheFrameUnion) {
 
     const auto firstHandle = first->handle();
     const auto secondHandle = second->handle();
-    const auto material = MaterialBuilder{*shader}.build();
+    const auto material = MaterialBuilder{}.withShader(*shader).build();
     ASSERT_TRUE(firstHandle);
     ASSERT_TRUE(secondHandle);
     ASSERT_TRUE(material);
@@ -560,17 +561,20 @@ TEST_F(
         ASSERT_FALSE(result);
         EXPECT_EQ(result.error().code(), ErrorCode::assetNotReady);
     };
-    EXPECT_FALSE(MaterialBuilder{ShaderRef{}}.build());
+    const auto missingShader = MaterialBuilder{}.build();
+    ASSERT_FALSE(missingShader);
+    EXPECT_EQ(missingShader.error().code(), kc::ErrorCode::invalidArgument);
     auto shader = assets->loadShader("shader.bin");
     ASSERT_TRUE(shader);
-    expectPending(MaterialBuilder{*shader}.build());
+    expectPending(MaterialBuilder{}.withShader(*shader).build());
     publish();
     auto texture = assets->createTexture(*makeCheckerboard(4, 2));
     auto sampler = assets->createSampler({});
     ASSERT_TRUE(texture);
     ASSERT_TRUE(sampler);
     expectPending(
-        MaterialBuilder{*shader}
+        MaterialBuilder{}
+            .withShader(*shader)
             .withBaseColorTexture(*texture, *sampler)
             .build()
     );
@@ -578,22 +582,26 @@ TEST_F(
     auto pendingSampler = assets->createSampler({});
     ASSERT_TRUE(pendingSampler);
     expectPending(
-        MaterialBuilder{*shader}
+        MaterialBuilder{}
+            .withShader(*shader)
             .withBaseColorTexture(*texture, *pendingSampler)
             .build()
     );
     publish();
     EXPECT_FALSE(
-        MaterialBuilder{*shader}
+        MaterialBuilder{}
+            .withShader(*shader)
             .withBaseColorTexture(TextureRef{}, *sampler)
             .build()
     );
     EXPECT_FALSE(
-        MaterialBuilder{*shader}
+        MaterialBuilder{}
+            .withShader(*shader)
             .withBaseColorTexture(*texture, SamplerRef{})
             .build()
     );
-    MaterialBuilder builder{*shader};
+    MaterialBuilder builder;
+    builder.withShader(*shader);
     builder.withBaseColorTexture(TextureRef{}, SamplerRef{})
         .withBaseColorTexture(*texture, *sampler);
     const auto material = builder.build();
@@ -642,7 +650,8 @@ TEST_F(Assets, BaseColorCanChangeBetweenMaterialBuilds) {
 
     const Vec4f warm{1.0f, 0.30f, 0.15f, 1.0f};
     const Vec4f cool{0.15f, 0.55f, 1.0f, 1.0f};
-    MaterialBuilder builder{*shader};
+    MaterialBuilder builder;
+    builder.withShader(*shader);
     builder.addParameter("custom", u32{9});
     const auto first = builder.withBaseColor(warm).build();
     const auto second = builder.withBaseColor(cool).build();
@@ -671,7 +680,8 @@ TEST_F(Assets, MaterialAndRequestSnapshotsOwnTheirParameterBytes) {
     ASSERT_TRUE(shader);
     publish();
     auto block = ShaderParameterBlock::fromValue("surface", u32{3});
-    MaterialBuilder builder{*shader};
+    MaterialBuilder builder;
+    builder.withShader(*shader);
     builder.addParameter(block);
     const auto first = builder.build();
     ASSERT_TRUE(first);
@@ -715,8 +725,9 @@ TEST_F(Assets, MeshDrawsRetainSharedGeometryAndMaterials) {
         ASSERT_TRUE(shader);
         ASSERT_TRUE(geometry);
         publish();
-        auto left = MaterialBuilder{*shader}.withShadowCasting().build();
-        auto right = MaterialBuilder{*shader}.build();
+        auto left =
+            MaterialBuilder{}.withShader(*shader).withShadowCasting().build();
+        auto right = MaterialBuilder{}.withShader(*shader).build();
         ASSERT_TRUE(left);
         ASSERT_TRUE(right);
         auto mesh = Mesh::create({
@@ -779,7 +790,7 @@ TEST_F(Assets, MeshPreparationCopiesPerInstanceParametersAndResolvesEachPart) {
     ASSERT_TRUE(firstGeometry);
     ASSERT_TRUE(secondGeometry);
     publish();
-    const auto material = MaterialBuilder{*shader}.build();
+    const auto material = MaterialBuilder{}.withShader(*shader).build();
     ASSERT_TRUE(material);
     std::vector<MeshPart> parts{
         {.geometry = *firstGeometry,
@@ -834,7 +845,7 @@ TEST_F(Assets, MeshCreationRejectsEmptyPartsMissingAssetsAndPendingGeometry) {
     auto shader = assets->loadShader("shader.bin");
     ASSERT_TRUE(shader);
     publish();
-    const auto material = MaterialBuilder{*shader}.build();
+    const auto material = MaterialBuilder{}.withShader(*shader).build();
     ASSERT_TRUE(material);
     EXPECT_FALSE(Mesh::create({{.material = *material}}));
     auto geometry = assets->createGeometry(triangleGeometry());
@@ -863,7 +874,7 @@ TEST_F(Assets, CreatesASingleRootModelFromPublishedGeometryAndMaterial) {
     const auto shader = assets->loadShader("shader.bin");
     ASSERT_TRUE(shader);
     publish();
-    const auto material = MaterialBuilder{*shader}.build();
+    const auto material = MaterialBuilder{}.withShader(*shader).build();
     ASSERT_TRUE(material);
     const auto geometry = assets->createGeometry(quadGeometry());
     ASSERT_TRUE(geometry);
@@ -904,7 +915,8 @@ TEST_F(Assets, ModelDrawsComposeHierarchyRetainAssetsAndKeepInstanceSnapshots) {
         ASSERT_TRUE(shader);
         ASSERT_TRUE(geometry);
         publish();
-        auto material = MaterialBuilder{*shader}.withShadowCasting().build();
+        auto material =
+            MaterialBuilder{}.withShader(*shader).withShadowCasting().build();
         ASSERT_TRUE(material);
         auto mesh =
             Mesh::create({{.geometry = *geometry, .material = *material}});
@@ -996,7 +1008,7 @@ TEST_F(Assets, SceneCollectionOwnsSnapshotsThroughEditsAndEntityRemoval) {
         ASSERT_TRUE(shader);
         ASSERT_TRUE(geometry);
         publish();
-        auto material = MaterialBuilder{*shader}.build();
+        auto material = MaterialBuilder{}.withShader(*shader).build();
         ASSERT_TRUE(material);
         auto mesh =
             Mesh::create({{.geometry = *geometry, .material = *material}});

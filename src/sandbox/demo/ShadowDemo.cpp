@@ -45,13 +45,15 @@ ShadowDemo::ShadowDemo(Application& app, WindowId windowId)
         });
 
     const auto floorMaterial = kc::unwrap(
-        MaterialBuilder{litShader}
+        MaterialBuilder{}
+            .withShader(litShader)
             .withBaseColorTexture(texture, sampler)
             .withBaseColor({0.65f, 0.58f, 0.48f, 1.0f})
             .build()
     );
     const auto cubeMaterial = kc::unwrap(
-        MaterialBuilder{unlitShader}
+        MaterialBuilder{}
+            .withShader(unlitShader)
             .withBaseColorTexture(texture, sampler)
             .withBaseColor({0.15f, 0.55f, 1.0f, 1.0f})
             .withShadowCasting()

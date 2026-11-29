@@ -4,6 +4,11 @@
 
 namespace sl {
 
+MaterialBuilder& MaterialBuilder::withShader(ShaderRef shader) {
+    m_description.shader = std::move(shader);
+    return *this;
+}
+
 MaterialBuilder& MaterialBuilder::withBaseColorTexture(
     TextureRef texture, SamplerRef sampler
 ) {

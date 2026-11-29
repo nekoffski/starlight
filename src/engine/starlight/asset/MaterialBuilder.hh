@@ -10,8 +10,7 @@ namespace sl {
 
 class MaterialBuilder {
    public:
-    explicit MaterialBuilder(ShaderRef shader)
-        : m_description{.shader = std::move(shader)} {}
+    MaterialBuilder& withShader(ShaderRef shader);
 
     MaterialBuilder& addParameter(ShaderParameterBlock block) {
         m_description.parameters.push_back(std::move(block));
