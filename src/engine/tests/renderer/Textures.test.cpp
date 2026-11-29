@@ -476,7 +476,8 @@ TEST(ForwardRenderPath, BindsSharedLightingAndPreservesCustomLightBlocks) {
     } device;
     device.shaderDescription.uniforms = {
         {0, sizeof(CameraMatrices), "view"},
-        {1, sizeof(Vec4f), forwardLightingBlock}
+        {1, sizeof(Vec4f), forwardLightingBlock},
+        {2, 32, "forwardPointLight"},
     };
     Renderer renderer{{}, device};
     const auto primitive = renderer.createPrimitive(ProceduralGeometry::cube());
@@ -493,6 +494,16 @@ TEST(ForwardRenderPath, BindsSharedLightingAndPreservesCustomLightBlocks) {
     const auto light = std::make_shared<const DirectionalLight>(
         DirectionalLight{.directionTo = {0, 2, 0}, .intensity = 0.75f}
     );
+    const PointLight pointLight{
+        .position = {1, 2, 3},
+        .color = {0.25f, 0.5f, 0.75f},
+        .intensity = 2.0f,
+        .range = 4.0f,
+    };
+    const auto pointBlock = ShaderParameterBlock::fromValue(
+        "forwardPointLight",
+        std::array{Vec4f{1, 2, 3, 4}, Vec4f{0.25f, 0.5f, 0.75f, 2.0f}}
+    );
     RenderRequest request{
         .scene =
             {.items =
@@ -503,7 +514,8 @@ TEST(ForwardRenderPath, BindsSharedLightingAndPreservesCustomLightBlocks) {
                       .shader = device.customShader,
                       .parameters = {customLight}},
                  },
-             .directionalLights = {light}},
+             .directionalLights = {light},
+             .pointLights = {pointLight}},
         .views = {
             {.target = SurfaceHandle{0}, .camera = first},
             {.target = SurfaceHandle{1}, .camera = second}
@@ -512,6 +524,7 @@ TEST(ForwardRenderPath, BindsSharedLightingAndPreservesCustomLightBlocks) {
     ASSERT_TRUE(renderer.submit(request));
     request.views.clear();
     request.scene.directionalLights.clear();
+    request.scene.pointLights.clear();
     ASSERT_TRUE(renderer.tick());
 
     const auto& bindings = device.frame.bindings;
@@ -523,11 +536,13 @@ TEST(ForwardRenderPath, BindsSharedLightingAndPreservesCustomLightBlocks) {
         const auto& view = viewIndex == 0 ? firstView : secondView;
         const auto& stockBlocks = bindings[2 * viewIndex];
         const auto& customBlocks = bindings[2 * viewIndex + 1];
-        ASSERT_EQ(stockBlocks.size(), 2);
+        ASSERT_EQ(stockBlocks.size(), 3);
         ASSERT_EQ(customBlocks.size(), 2);
         EXPECT_EQ(stockBlocks[0].bytes, view.bytes);
         EXPECT_EQ(stockBlocks[1].name, stockLight.name);
         EXPECT_EQ(stockBlocks[1].bytes, stockLight.bytes);
+        EXPECT_EQ(stockBlocks[2].name, pointBlock.name);
+        EXPECT_EQ(stockBlocks[2].bytes, pointBlock.bytes);
         EXPECT_EQ(customBlocks[0].name, customLight.name);
         EXPECT_EQ(customBlocks[0].bytes, customLight.bytes);
         EXPECT_EQ(customBlocks[1].bytes, view.bytes);
@@ -586,6 +601,40 @@ TEST(ForwardRenderPath, RejectsInvalidTypedInputsBeforeQueueing) {
 
     parameters.clear();
     EXPECT_TRUE(renderer.submit(request));
+}
+
+TEST(ForwardRenderPath, RejectsInvalidPointLightsBeforeQueueing) {
+    using namespace sl;
+    RecordingDevice device;
+    Renderer renderer{{}, device};
+    RenderRequest request;
+    request.views.push_back({.target = SurfaceHandle{0}});
+    const auto infinity = std::numeric_limits<f32>::infinity();
+    const auto nan = std::numeric_limits<f32>::quiet_NaN();
+    for (const auto& light : std::array{
+             PointLight{.position = {0, infinity, 0}},
+             PointLight{.color = {-0.1f, 0, 0}},
+             PointLight{.color = {0, nan, 0}},
+             PointLight{.color = {0, 0, 1.1f}},
+             PointLight{.intensity = -1.0f},
+             PointLight{.intensity = infinity},
+             PointLight{.range = 0.0f},
+             PointLight{.range = -1.0f},
+             PointLight{.range = infinity},
+         }) {
+        request.scene.pointLights = {light};
+        const auto r = renderer.submit(request);
+        ASSERT_FALSE(r);
+        EXPECT_EQ(r.error().code(), kc::ErrorCode::invalidArgument);
+        EXPECT_EQ(r.error().message(), "Invalid point light");
+        EXPECT_FALSE(renderer.tick());
+    }
+
+    request.scene.pointLights = {PointLight{}, PointLight{}};
+    const auto r = renderer.submit(request);
+    ASSERT_FALSE(r);
+    EXPECT_EQ(r.error().message(), "The forward path supports one point light");
+    EXPECT_FALSE(renderer.tick());
 }
 
 TEST(RenderViews, SkipsUnavailableTargetAndRecordsTheNextView) {

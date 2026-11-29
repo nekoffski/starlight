@@ -1,5 +1,6 @@
 #include "../textured.slangh"
 #include "forward_lighting.slangh"
+#include "forward_point_light.slangh"
 
 struct MetallicRoughnessParameters {
     float perceptualRoughness;
@@ -73,21 +74,40 @@ float3 viewDirection(float3 worldPosition) {
     return normalizeLightingDirection(-viewPosition);
 }
 
-float3 shadeMetallicRoughness(VertexOutput input, float3 color, float lightVisibility) {
-    float4 light = forwardLighting.directionToAndIntensity;
-    if (light.w <= 0.0 || lightVisibility <= 0.0) {
-        return float3(0.0);
-    }
-
+float3 shadeMetallicRoughness(VertexOutput input, float3 color, float directionalVisibility) {
     float3 normal = normalizeLightingDirection(
         mul(view.worldToView, float4(input.worldNormal, 0.0)).xyz
     );
-    float3 toLight = normalizeLightingDirection(
-        mul(view.worldToView, float4(light.xyz, 0.0)).xyz
-    );
-    float3 response = evaluateMetallicRoughness(
-        normal, toLight, viewDirection(input.worldPosition), color,
-        surface.perceptualRoughness, surface.metallic
-    );
-    return response * light.w * lightVisibility;
+    float3 toView = viewDirection(input.worldPosition);
+    float3 direct = float3(0.0);
+
+    float4 directional = forwardLighting.directionToAndIntensity;
+    if (directional.w > 0.0 && directionalVisibility > 0.0) {
+        float3 toLight = normalizeLightingDirection(
+            mul(view.worldToView, float4(directional.xyz, 0.0)).xyz
+        );
+        float3 response = evaluateMetallicRoughness(
+            normal, toLight, toView, color,
+            surface.perceptualRoughness, surface.metallic
+        );
+        direct += response * directional.w * directionalVisibility;
+    }
+
+    float4 pointColor = forwardPointLight.colorAndIntensity;
+    if (pointColor.w > 0.0) {
+        float4 pointPosition = forwardPointLight.positionAndRange;
+        float3 displacement = pointPosition.xyz - input.worldPosition;
+        float attenuation = pointLightAttenuation(displacement, pointPosition.w);
+        if (attenuation > 0.0) {
+            float3 toLight = normalizeLightingDirection(
+                mul(view.worldToView, float4(displacement, 0.0)).xyz
+            );
+            float3 response = evaluateMetallicRoughness(
+                normal, toLight, toView, color,
+                surface.perceptualRoughness, surface.metallic
+            );
+            direct += response * pointColor.rgb * pointColor.w * attenuation;
+        }
+    }
+    return direct;
 }

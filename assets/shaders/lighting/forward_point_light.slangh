@@ -1,0 +1,24 @@
+struct ForwardPointLightParameters {
+    float4 positionAndRange;
+    float4 colorAndIntensity;
+};
+
+ConstantBuffer<ForwardPointLightParameters> forwardPointLight;
+
+static const float minimumPointDistanceSquared = 0.0001;
+
+float pointLightAttenuation(float3 toLight, float range) {
+    float distanceSquared = dot(toLight, toLight);
+    if (distanceSquared <= 0.0 || !isfinite(distanceSquared)) {
+        return 0.0;
+    }
+
+    float distance = sqrt(distanceSquared);
+    if (distance >= range) {
+        return 0.0;
+    }
+    float ratio = distance / range;
+    float ratioSquared = ratio * ratio;
+    float fade = saturate(1.0 - ratioSquared * ratioSquared);
+    return fade * fade / max(distanceSquared, minimumPointDistanceSquared);
+}

@@ -12,6 +12,7 @@
 #include "starlight/renderer/core/TransformParameters.hh"
 #include "starlight/renderer/frontend/DrawListEncoder.hh"
 #include "starlight/renderer/frontend/ForwardRenderPath.hh"
+#include "starlight/renderer/lighting/ForwardLightingParameters.hh"
 #include "starlight/renderer/lighting/MetallicRoughnessParameters.hh"
 
 namespace {
@@ -57,6 +58,12 @@ TEST(MetallicRoughness, RendersDirectLightForOpaqueMaterials) {
         std::ranges::find(shader->uniforms, "view", &ShaderUniform::name);
     ASSERT_NE(view, shader->uniforms.end());
     EXPECT_EQ(view->size, sizeof(CameraMatrices));
+    const auto point = std::ranges::find(
+        shader->uniforms, ForwardPointLightParameters::blockName,
+        &ShaderUniform::name
+    );
+    ASSERT_NE(point, shader->uniforms.end());
+    EXPECT_EQ(point->size, sizeof(ForwardPointLightParameters));
 
     const auto handle = resources.createShader(*shader);
     ASSERT_TRUE(handle) << handle.error().message();
@@ -123,6 +130,7 @@ TEST(MetallicRoughness, RendersDirectLightForOpaqueMaterials) {
         f32 intensity{0.5f};
         Vec3f directionTo{0, 0, 1};
         u32 column{1};
+        std::vector<PointLight> pointLights;
     };
     // Expected linear RGB bytes for base color (0.7, 0.3, 0.15).
     const std::array cases{
@@ -186,22 +194,48 @@ TEST(MetallicRoughness, RendersDirectLightForOpaqueMaterials) {
             "view behind surface", {0.65f, 0.0f}, reverseOrtho, {0, 0, 0}
         },
     };
+    const auto pointAt = [&](std::string_view label, f32 distance,
+                             std::array<int, 3> rgb, f32 intensity = 1.0f) {
+        return LightingCase{
+            .label = label,
+            .surface = {0.65f, 1.0f},
+            .camera = ortho,
+            .rgb = rgb,
+            .intensity = 0.0f,
+            .pointLights = {
+                {.position = {0, 0, distance},
+                 .color = {0.5f, 0.25f, 1.0f},
+                 .intensity = intensity,
+                 .range = 4.0f}
+            },
+        };
+    };
+    const std::array pointCases{
+        pointAt("point tint at one unit", 1.0f, {39, 8, 17}),
+        pointAt("point falloff at two units", 2.0f, {9, 2, 4}),
+        pointAt("point at range", 4.0f, {0, 0, 0}),
+        pointAt("point beyond range", 5.0f, {0, 0, 0}),
+        pointAt("coincident point", 0.0f, {0, 0, 0}),
+        pointAt("point inside near floor", 0.005f, {4, 1, 2}, 1e-5f),
+    };
     const ShaderResourceDependencies sampledResources{
         .textures = {*white}, .samplers = {*sampler}
     };
-    for (const auto& sample : cases) {
+    const auto check = [&](const LightingCase& sample) {
         SCOPED_TRACE(sample.label);
-        const auto light =
-            std::make_shared<const DirectionalLight>(DirectionalLight{
-                .directionTo = sample.directionTo, .intensity = sample.intensity
-            });
-        const auto frame = ForwardRenderPath{}.prepare(
-            {
-                .scene = {.directionalLights = {light}},
-                .views = {{.camera = sample.camera}},
-            },
-            {}
-        );
+        RenderRequest request{
+            .scene = {.pointLights = sample.pointLights},
+            .views = {{.camera = sample.camera}},
+        };
+        if (sample.intensity > 0.0f) {
+            request.scene.directionalLights.push_back(
+                std::make_shared<const DirectionalLight>(DirectionalLight{
+                    .directionTo = sample.directionTo,
+                    .intensity = sample.intensity
+                })
+            );
+        }
+        const auto frame = ForwardRenderPath{}.prepare(std::move(request), {});
         ASSERT_TRUE(frame) << frame.error().message();
         const RenderItem item{
             .parameters = {
@@ -248,6 +282,12 @@ TEST(MetallicRoughness, RendersDirectLightForOpaqueMaterials) {
             EXPECT_NEAR(pixels[start + 2 - channel], sample.rgb[channel], 1);
         }
         EXPECT_EQ(pixels[start + 3], 255);
+    };
+    for (const auto& sample : cases) {
+        check(sample);
+    }
+    for (const auto& sample : pointCases) {
+        check(sample);
     }
 }
 

@@ -157,9 +157,9 @@ the 16-byte `surface` block. The first two floats hold perceptual roughness
 and metallic in `[0, 1]`. Metallic zero is a dielectric with neutral specular
 reflection. Metallic one uses base-color-tinted specular reflection and has no
 diffuse lobe. Intermediate values mix the two responses. The stock shader
-writes opaque alpha and evaluates one directional light. Register its
-[shadowed variant](../assets/shaders/metallic_roughness_shadowed.slang) as the
-receiver in `ForwardShadowSettings` to enable shadowing.
+writes opaque alpha and evaluates a directional light and a point light.
+Register its [shadowed variant](../assets/shaders/metallic_roughness_shadowed.slang)
+as the receiver in `ForwardShadowSettings` to enable directional shadowing.
 
 ```cpp
 auto material = MaterialBuilder{}
@@ -345,11 +345,26 @@ same matrix and reads one texel using the table index in the first word of
 0..1 depth with a fixed bias of 0.001. Positions outside the light's clip volume
 are fully lit. Both receivers use the [shared depth lookup](../assets/shaders/lighting/shadow_sampling.slangh).
 Occlusion suppresses directional diffuse in the legacy shader. In the
-metallic–roughness shader it suppresses both direct diffuse and specular.
+metallic–roughness shader it suppresses directional diffuse and specular.
 The Metal readback test records both receiver variants through the render graph.
 [Caster shader](../assets/shaders/shadow_caster.slang) ·
 [Receiver shader](../assets/shaders/shadowed.slang) ·
 [Readback test](../src/engine/tests/renderer/MetalStoredDepth.test.cpp)
+
+### Point light
+
+The stock metallic–roughness shaders read the 32-byte `forwardPointLight`
+block. It packs world position and range in one `float4`, then linear RGB tint
+and intensity in a second `float4`. The forward path supplies the block to
+declaring shaders, with zero intensity for an empty point-light list. A point
+light's intensity is its scene-linear strength at unit distance before the
+range fade. The tint is in `[0, 1]` and range is a positive distance in world
+units. [CPU packing](../src/engine/starlight/renderer/lighting/ForwardLightingParameters.cpp)
+
+The shader uses inverse-square attenuation, with a distance floor of `0.01`
+and a squared quartic fade that reaches zero at range. A coincident light
+contributes zero. Both receiver variants add the point contribution separately
+from the directional shadow term. [Shader attenuation](../assets/shaders/lighting/forward_point_light.slangh)
 
 ## Engine-thread asset ownership
 

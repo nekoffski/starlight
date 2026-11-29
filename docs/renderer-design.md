@@ -150,6 +150,12 @@ opaque pass. Zero lights supply zero direct illumination. Preparation rejects
 multiple light references, missing references, nonfinite inputs, zero
 directions, and negative intensities before queueing.
 
+The forward path also accepts up to one [`PointLight`](../src/engine/starlight/renderer/lighting/PointLight.hh)
+by value in `RenderScene::pointLights`. It validates the descriptor and packs
+the world position, range, color, and intensity into `forwardPointLight` for
+opaque draws. An empty list supplies zero point-light intensity. See the
+[shader pipeline](shader-pipeline.md#point-light) for attenuation and binding.
+
 For each view, the path adds one opaque pass and supplies its depth-test and
 write policy.
 Its attachment uses the request's clear color, `LoadOp::clear`, and
@@ -364,7 +370,7 @@ limits, independent camera transforms, and nearly vertical lights.
 The implemented backend is Metal. `Platform::createRenderDevice()` selects it
 for Metal builds; the Vulkan branch has no device implementation. The renderer
 has no compute or copy passes or offscreen color outputs. The stock forward path
-supports a single world-space directional light. The sandbox's
+supports one world-space directional light and one point light. The sandbox's
 [material scene](../src/sandbox/MaterialScene.cpp) uses one shared sphere
 upload for three surfaces and casts hard shadows through the forward path.
 `MaterialScene` owns the scene, draw options, and shader references for the

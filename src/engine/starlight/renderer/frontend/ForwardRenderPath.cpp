@@ -1,6 +1,7 @@
 #include "ForwardRenderPath.hh"
 
 #include <algorithm>
+#include <array>
 #include <ranges>
 #include <span>
 #include <string_view>
@@ -49,7 +50,7 @@ bool isShadowReceiver(const ShaderDescription& shader) {
 
 Result<PreparedPass> makeOpaquePass(
     RenderView&& view, const Vec4f& clearColor,
-    const ShaderParameterBlock& lighting, DrawRange draws
+    std::span<const ShaderParameterBlock> lighting, DrawRange draws
 ) {
     if (view.camera) {
         const auto& camera = *view.camera;
@@ -64,7 +65,7 @@ Result<PreparedPass> makeOpaquePass(
             ShaderParameterBlock::fromValue("view", camera)
         );
     }
-    view.parameters.push_back(lighting);
+    view.parameters.append_range(lighting);
 
     RenderGraphPassDescription description{
         .label = "Opaque Pass",
@@ -210,9 +211,20 @@ Result<PreparedFrame> ForwardRenderPath::prepare(
     if (not light) {
         return Error::unexpected(light.error());
     }
-    const auto lighting = ShaderParameterBlock::fromValue(
-        Str{ForwardLightingParameters::blockName}, *light
-    );
+    const auto pointLight =
+        ForwardPointLightParameters::fromLights(request.scene.pointLights);
+    if (not pointLight) {
+        return Error::unexpected(pointLight.error());
+    }
+
+    const std::array lighting{
+        ShaderParameterBlock::fromValue(
+            Str{ForwardLightingParameters::blockName}, *light
+        ),
+        ShaderParameterBlock::fromValue(
+            Str{ForwardPointLightParameters::blockName}, *pointLight
+        ),
+    };
 
     PreparedFrame frame{
         .items = std::move(request.scene.items),
