@@ -3,10 +3,10 @@
 #include <vector>
 
 #include "starlight/core/Core.hh"
-#include "starlight/renderer/core/DirectionalLight.hh"
 #include "starlight/renderer/core/Primitive.hh"
 #include "starlight/renderer/core/Shader.hh"
 #include "starlight/renderer/core/Texture.hh"
+#include "starlight/renderer/lighting/DirectionalLight.hh"
 
 namespace sl {
 

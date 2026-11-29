@@ -151,6 +151,35 @@ Explicit parameter blocks remain available for custom shader data.
 replace its pending color. The stock textured shader requires both the texture
 binding and the color block. Use `Vec4f{1.0f}` for the texture's original color.
 
+For the stock [metallic–roughness shader](../assets/shaders/metallic_roughness.slang),
+provide the existing base-color texture, sampler, and linear tint along with
+the 16-byte `surface` block. The first two floats hold perceptual roughness
+and metallic in `[0, 1]`. Metallic zero is a dielectric with neutral specular
+reflection. Metallic one uses base-color-tinted specular reflection and has no
+diffuse lobe. Intermediate values mix the two responses. The stock shader
+writes opaque alpha and evaluates a single unshadowed directional light.
+
+```cpp
+auto material = MaterialBuilder{}
+    .withShader(shader)
+    .withBaseColorTexture(texture, sampler)
+    .withBaseColor(Vec4f{1.0f})
+    .addParameter(Str{MetallicRoughnessParameters::blockName},
+                  MetallicRoughnessParameters{.perceptualRoughness = 0.35f,
+                                              .metallic = 0.0f})
+    .build();
+```
+
+[`MetallicRoughnessParameters`](../src/engine/starlight/renderer/lighting/MetallicRoughnessParameters.hh)
+defines the stock shader's CPU layout in `renderer/lighting`. Materials pass
+it through the existing named parameter interface. The
+[BRDF](../assets/shaders/lighting/metallic_roughness.slangh)
+uses Lambertian diffuse, GGX distribution, height-correlated Smith visibility,
+and Schlick Fresnel, with a minimum evaluated roughness of `0.045`. It evaluates
+in view space using the stock `view` block. Use rigid right-handed view matrices
+with a standard perspective or orthographic projection. This lets perspective
+view directions converge at the eye while orthographic directions stay parallel.
+
 `withShadowCasting()` opts a material into casting shadows. The setting
 defaults to off. The request builder copies the setting from the material into
 each render item alongside the shader handle and parameter blocks. This
@@ -293,16 +322,17 @@ The vertex shader transforms normals by the inverse transpose of the model
 matrix's linear part. This keeps normals perpendicular to tangents under
 non-uniform scale. Lit shading normalizes after interpolation and gives zero
 directional diffuse contribution for a zero-length normal. The sandbox sets an
-immutable `DirectionalLight` on its CPU scene. The forward path supplies it to
-each opaque pass through the reserved `forwardLighting` block. The packed `Vec4f`
-contains a unit world-space vector pointing toward the light in XYZ and diffuse
-intensity in W. With zero scene lights all four components are zero. The stock
+immutable `DirectionalLight` on its CPU scene. The forward path supplies
+[`ForwardLightingParameters`](../src/engine/starlight/renderer/lighting/ForwardLightingParameters.hh)
+to each opaque pass through the reserved `forwardLighting` block. Its first
+three floats hold the unit world-space direction toward the light. The last
+holds intensity. With zero scene lights all four floats are zero. The stock
 lit shader declares the block and applies fixed ambient and directional diffuse
 lighting. The sandbox's floor uses the shadow-receiving variant when the cube
 casts a shadow. The unlit shader displays the cube's tinted texture. Both draw
 in the opaque depth-tested pass.
 [Forward path](../src/engine/starlight/renderer/frontend/ForwardRenderPath.cpp) ·
-[Lighting block](../assets/shaders/forward_lighting.slangh) ·
+[Lighting block](../assets/shaders/lighting/forward_lighting.slangh) ·
 [Lit shader](../assets/shaders/simple.slang) · [Unlit shader](../assets/shaders/unlit.slang)
 
 The stock caster and shadowed lit shaders share the column-major

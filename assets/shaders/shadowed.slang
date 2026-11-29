@@ -1,6 +1,6 @@
 #include "textured.slangh"
-#include "forward_lighting.slangh"
-#include "shadow_view.slangh"
+#include "lighting/forward_lighting.slangh"
+#include "lighting/shadow_view.slangh"
 
 [__AttributeUsage(_AttributeTargets.Var)]
 struct SampledDepthAttribute {};

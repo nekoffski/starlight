@@ -1,5 +1,5 @@
 #include "textured.slangh"
-#include "forward_lighting.slangh"
+#include "lighting/forward_lighting.slangh"
 
 [shader("fragment")]
 float4 fragmentMain(VertexOutput input) : SV_Target {

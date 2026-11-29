@@ -1,13 +1,13 @@
 #include "ForwardRenderPath.hh"
 
 #include <algorithm>
-#include <cmath>
 #include <ranges>
 #include <span>
 #include <string_view>
 #include <utility>
 
 #include "starlight/renderer/core/TransformParameters.hh"
+#include "starlight/renderer/lighting/ForwardLightingParameters.hh"
 
 namespace sl {
 namespace {
@@ -45,40 +45,6 @@ bool isShadowReceiver(const ShaderDescription& shader) {
            shader.entryPoints.contains(ShaderStage::fragment) &&
            hasUniform(shader, shadowViewBlock, sizeof(Mat4f)) &&
            hasUniform(shader, shadowDepthBlock, sizeof(Vec4u)) && hasDepthTable;
-}
-
-Result<Vec4f> directionalLightValue(
-    std::span<const DirectionalLightRef> lights
-) {
-    if (lights.size() > 1) {
-        return Error::unexpected(
-            kc::ErrorCode::invalidArgument,
-            "The forward path supports one directional light"
-        );
-    }
-    if (lights.empty()) {
-        return Vec4f{0.0f};
-    }
-    if (not lights.front()) {
-        return Error::unexpected(
-            kc::ErrorCode::invalidArgument,
-            "Missing directional light reference"
-        );
-    }
-
-    const auto& light = *lights.front();
-    const glm::dvec3 direction{light.directionTo};
-    const auto length = std::hypot(direction.x, direction.y, direction.z);
-    const bool valid = std::isfinite(length) && length > 0.0 &&
-                       std::isfinite(light.intensity) &&
-                       light.intensity >= 0.0f;
-    if (not valid) {
-        return Error::unexpected(
-            kc::ErrorCode::invalidArgument, "Invalid directional light"
-        );
-    }
-
-    return Vec4f{Vec3f{direction / length}, light.intensity};
 }
 
 Result<PreparedPass> makeOpaquePass(
@@ -239,12 +205,14 @@ ForwardRenderPath::ForwardRenderPath(const ForwardShadowSettings& shadows)
 Result<PreparedFrame> ForwardRenderPath::prepare(
     RenderRequest request, const ShaderLookup& lookupShader
 ) const {
-    const auto light = directionalLightValue(request.scene.directionalLights);
+    const auto light =
+        ForwardLightingParameters::fromLights(request.scene.directionalLights);
     if (not light) {
         return Error::unexpected(light.error());
     }
-    const auto lighting =
-        ShaderParameterBlock::fromValue("forwardLighting", *light);
+    const auto lighting = ShaderParameterBlock::fromValue(
+        Str{ForwardLightingParameters::blockName}, *light
+    );
 
     PreparedFrame frame{
         .items = std::move(request.scene.items),
@@ -259,7 +227,7 @@ Result<PreparedFrame> ForwardRenderPath::prepare(
         return view.camera.has_value();
     };
     const bool canPrepareShadows =
-        m_shadows && light->w > 0.0f &&
+        m_shadows && light->intensity > 0.0f &&
         std::ranges::any_of(request.views, hasCamera);
     if (canPrepareShadows) {
         auto casterItems = makeShadowCasters(frame.items, *m_shadows);
@@ -307,7 +275,7 @@ Result<PreparedFrame> ForwardRenderPath::prepare(
         const FrameDepthId id{nextDepthId};
         if (shadowed) {
             const auto projection = DirectionalShadowProjection::fit(
-                *view.camera, Vec3f{*light}, m_shadows->coverage
+                *view.camera, light->directionTo, m_shadows->coverage
             );
             if (not projection) {
                 return Error::unexpected(projection.error());

@@ -1,0 +1,93 @@
+#include "../textured.slangh"
+#include "forward_lighting.slangh"
+
+struct MetallicRoughnessParameters {
+    float perceptualRoughness;
+    float metallic;
+    float2 padding;
+};
+ConstantBuffer<MetallicRoughnessParameters> surface;
+
+static const float inversePi = 0.31830988618;
+static const float minimumPerceptualRoughness = 0.045;
+static const float dielectricReflectance = 0.04;
+
+float ggxDistribution(float3 normal, float3 halfway, float alphaSquared) {
+    float normalDotHalf = saturate(dot(normal, halfway));
+    // The cross product preserves sin² at nearly aligned angles.
+    float3 perpendicular = cross(normal, halfway);
+    float denominator = dot(perpendicular, perpendicular) +
+                        alphaSquared * normalDotHalf * normalDotHalf;
+    return inversePi * alphaSquared / (denominator * denominator);
+}
+
+float smithVisibilityTimesCosine(float noV, float noL, float alphaSquared) {
+    // Cancel the common scale in N·L times correlated Smith visibility.
+    float scale = max(noV, noL);
+    float viewWeight = noV / scale;
+    float lightWeight = noL / scale;
+    float viewRoot = sqrt(lerp(alphaSquared, 1.0, noV * noV));
+    float lightRoot = sqrt(lerp(alphaSquared, 1.0, noL * noL));
+    return 0.5 * lightWeight / (lightWeight * viewRoot + viewWeight * lightRoot);
+}
+
+float3 evaluateMetallicRoughness(
+    float3 normal, float3 toLight, float3 toView, float3 color,
+    float perceptualRoughness, float metallic
+) {
+    float noL = saturate(dot(normal, toLight));
+    float noV = saturate(dot(normal, toView));
+    if (noL <= 0.0 || noV <= 0.0) {
+        return float3(0.0);
+    }
+
+    float3 halfway = normalizeLightingDirection(toLight + toView);
+    if (all(halfway == 0.0)) {
+        return float3(0.0);
+    }
+    float roughness = clamp(perceptualRoughness, minimumPerceptualRoughness, 1.0);
+    float alpha = roughness * roughness;
+    float alphaSquared = alpha * alpha;
+
+    float grazing = 1.0 - saturate(dot(toView, halfway));
+    float grazingSquared = grazing * grazing;
+    float schlick = grazingSquared * grazingSquared * grazing;
+    float dielectricFresnel = lerp(dielectricReflectance, 1.0, schlick);
+    float3 metalFresnel = lerp(color, float3(1.0), schlick);
+    float metalness = saturate(metallic);
+
+    float3 diffuse = color * (1.0 - metalness) * (1.0 - dielectricFresnel) * inversePi;
+    float3 fresnel = lerp(float3(dielectricFresnel), metalFresnel, metalness);
+    float distribution = ggxDistribution(normal, halfway, alphaSquared);
+    float visibility = smithVisibilityTimesCosine(noV, noL, alphaSquared);
+    return diffuse * noL + fresnel * distribution * visibility;
+}
+
+float3 viewDirection(float3 worldPosition) {
+    // Perspective clip W depends on view Z. Orthographic rays are parallel.
+    float clipWPerViewZ = mul(view.viewToClip, float4(0.0, 0.0, 1.0, 0.0)).w;
+    if (clipWPerViewZ == 0.0) {
+        return float3(0.0, 0.0, 1.0);
+    }
+    float3 viewPosition = mul(view.worldToView, float4(worldPosition, 1.0)).xyz;
+    return normalizeLightingDirection(-viewPosition);
+}
+
+float3 shadeMetallicRoughness(VertexOutput input, float3 color, float lightVisibility) {
+    float4 light = forwardLighting.directionToAndIntensity;
+    if (light.w <= 0.0 || lightVisibility <= 0.0) {
+        return float3(0.0);
+    }
+
+    float3 normal = normalizeLightingDirection(
+        mul(view.worldToView, float4(input.worldNormal, 0.0)).xyz
+    );
+    float3 toLight = normalizeLightingDirection(
+        mul(view.worldToView, float4(light.xyz, 0.0)).xyz
+    );
+    float3 response = evaluateMetallicRoughness(
+        normal, toLight, viewDirection(input.worldPosition), color,
+        surface.perceptualRoughness, surface.metallic
+    );
+    return response * light.w * lightVisibility;
+}

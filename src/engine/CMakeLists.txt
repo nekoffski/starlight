@@ -41,6 +41,7 @@ add_library(starlight STATIC
     "starlight/renderer/frontend/RendererResourcePool.cpp"
     "starlight/renderer/frontend/RenderGraph.cpp"
     "starlight/renderer/lighting/DirectionalShadowProjection.cpp"
+    "starlight/renderer/lighting/ForwardLightingParameters.cpp"
     "starlight/renderer/executor/RenderExecutor.cpp"
     "starlight/renderer/executor/RendererCommandDispatcher.cpp"
     "starlight/renderer/executor/RendererCommandSubmitter.cpp"

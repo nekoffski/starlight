@@ -1,0 +1,22 @@
+struct ForwardLightingParameters {
+    float4 directionToAndIntensity;
+};
+
+ConstantBuffer<ForwardLightingParameters> forwardLighting;
+
+float3 normalizeLightingDirection(float3 direction) {
+    float3 magnitude = abs(direction);
+    float largest = max(magnitude.x, max(magnitude.y, magnitude.z));
+    // Rescale so normalization can square very large or small finite normals.
+    if (largest <= 0.0 || !isfinite(largest)) {
+        return float3(0.0);
+    }
+    return normalize(direction / largest);
+}
+
+float forwardLightFactor(float3 worldNormal, float visibility) {
+    float4 light = forwardLighting.directionToAndIntensity;
+    float3 normal = normalizeLightingDirection(worldNormal);
+    float diffuse = saturate(dot(normal, light.xyz));
+    return 0.25 + light.w * diffuse * visibility;
+}

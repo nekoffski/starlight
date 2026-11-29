@@ -4,7 +4,7 @@
 #include <vector>
 
 #include "starlight/asset/Model.hh"
-#include "starlight/renderer/core/DirectionalLight.hh"
+#include "starlight/renderer/lighting/DirectionalLight.hh"
 
 namespace sl {
 

@@ -1,0 +1,254 @@
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <glm/ext/matrix_clip_space.hpp>
+#include <kcore/io/FileSystem.hh>
+
+#include "starlight/asset/loaders/ShaderLoader.hh"
+#include "starlight/geometry/Vertex.hh"
+#include "starlight/platform/metal/MetalRenderPass.hh"
+#include "starlight/renderer/core/TransformParameters.hh"
+#include "starlight/renderer/frontend/DrawListEncoder.hh"
+#include "starlight/renderer/frontend/ForwardRenderPath.hh"
+#include "starlight/renderer/lighting/MetallicRoughnessParameters.hh"
+
+namespace {
+using namespace sl;
+
+Result<DeviceBufferHandle> uploadTestSurface(MetalResourcePool& resources) {
+    const Vec3f normal{0, 0, 1};
+    const std::array vertices{
+        Vertex3{{-4, -4, 0}, normal, {}},
+        Vertex3{{8, -4, 0}, normal, {}},
+        Vertex3{{-4, 8, 0}, normal, {}},
+    };
+    Bytes bytes(sizeof(vertices));
+    std::memcpy(bytes.data(), vertices.data(), bytes.size());
+    return resources.createBuffer(
+        {.usage = DeviceBufferUsage::vertexBuffer, .bytes = std::move(bytes)}
+    );
+}
+
+TEST(MetallicRoughness, RendersDirectLightForOpaqueMaterials) {
+    auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+    auto available = NS::TransferPtr(MTL::CreateSystemDefaultDevice());
+    if (not available || not available->supportsFamily(MTL::GPUFamilyMetal3)) {
+        GTEST_SKIP() << "A Metal 3 device is required";
+    }
+    if (not kc::FileSystem{}.isFile(STARLIGHT_METALLIC_ROUGHNESS_SHADER)) {
+        GTEST_SKIP() << "Compile the stock metallic–roughness shader";
+    }
+
+    MetalContext context;
+    MetalResourcePool resources{{}, context};
+    const auto shader = ShaderLoader::loadShaderDescription(
+        STARLIGHT_METALLIC_ROUGHNESS_SHADER
+    );
+    ASSERT_TRUE(shader) << shader.error().message();
+    const auto surface = std::ranges::find(
+        shader->uniforms, MetallicRoughnessParameters::blockName,
+        &ShaderUniform::name
+    );
+    ASSERT_NE(surface, shader->uniforms.end());
+    EXPECT_EQ(surface->size, sizeof(MetallicRoughnessParameters));
+    const auto view =
+        std::ranges::find(shader->uniforms, "view", &ShaderUniform::name);
+    ASSERT_NE(view, shader->uniforms.end());
+    EXPECT_EQ(view->size, sizeof(CameraMatrices));
+
+    const auto handle = resources.createShader(*shader);
+    ASSERT_TRUE(handle) << handle.error().message();
+    const auto pipeline = resources.createGraphicsPipeline({
+        .attachmentFormats = {.color = TextureFormat::bgra8unorm},
+        .shader = *handle,
+        .vertexLayout = Vertex3::layout(),
+    });
+    ASSERT_TRUE(pipeline) << pipeline.error().message();
+    const auto vertices = uploadTestSurface(resources);
+    const auto white = resources.createTexture(
+        {.width = 1, .height = 1, .pixels = {255, 255, 255, 128}}
+    );
+    const auto sampler = resources.createSampler({});
+    ASSERT_TRUE(vertices);
+    ASSERT_TRUE(white);
+    ASSERT_TRUE(sampler);
+
+    constexpr u32 width = 3;
+    auto* description = MTL::TextureDescriptor::texture2DDescriptor(
+        MTL::PixelFormatBGRA8Unorm, width, 1, false
+    );
+    description->setUsage(MTL::TextureUsageRenderTarget);
+    description->setStorageMode(MTL::StorageModeShared);
+    auto target = NS::TransferPtr(context.device().newTexture(description));
+    ASSERT_TRUE(target);
+    auto* pass = MTL::RenderPassDescriptor::renderPassDescriptor();
+    auto* color = pass->colorAttachments()->object(0);
+    color->setTexture(target.get());
+    color->setLoadAction(MTL::LoadActionClear);
+    color->setStoreAction(MTL::StoreActionStore);
+
+    const Mat4f identity{1.0f};
+    const auto straight = glm::translate(identity, Vec3f{0, 0, -2});
+    const auto turned = [&](f32 radians) {
+        return straight * glm::rotate(identity, radians, Vec3f{0, 1, 0});
+    };
+    const CameraMatrices ortho{
+        .worldToView = straight,
+        .viewToClip = glm::orthoRH_ZO(-1.0f, 1.0f, -1.0f, 1.0f, 0.1f, 20.0f),
+    };
+    const CameraMatrices perspective{
+        .worldToView = glm::translate(identity, Vec3f{-0.5f, 0, -2}),
+        .viewToClip =
+            glm::perspectiveRH_ZO(glm::radians(90.0f), 1.0f, 0.1f, 20.0f),
+    };
+    const CameraMatrices rotatedOrtho{
+        .worldToView = turned(glm::radians(30.0f)),
+        .viewToClip = ortho.viewToClip
+    };
+    const CameraMatrices grazingOrtho{
+        .worldToView = turned(std::acos(0.01f)), .viewToClip = ortho.viewToClip
+    };
+    const CameraMatrices reverseOrtho{
+        .worldToView = turned(glm::radians(180.0f)),
+        .viewToClip = ortho.viewToClip
+    };
+    const Vec3f headOn{0, 0, 1};
+    struct LightingCase {
+        std::string_view label;
+        MetallicRoughnessParameters surface;
+        const CameraMatrices& camera;
+        std::array<int, 3> rgb;
+        f32 intensity{0.5f};
+        Vec3f directionTo{0, 0, 1};
+        u32 column{1};
+    };
+    // Expected linear RGB bytes for base color (0.7, 0.3, 0.15).
+    const std::array cases{
+        LightingCase{"dielectric", {0.65f, 0.0f}, ortho, {30, 14, 8}},
+        LightingCase{"half metal", {0.65f, 0.5f}, ortho, {35, 16, 8}},
+        LightingCase{"metal", {0.65f, 1.0f}, ortho, {40, 17, 9}},
+        LightingCase{
+            "tight highlight", {0.35f, 1.0f}, ortho, {142, 61, 30}, 0.15f
+        },
+        LightingCase{
+            "broad highlight", {0.65f, 1.0f}, ortho, {12, 5, 3}, 0.15f
+        },
+        LightingCase{
+            "tight falloff",
+            {0.35f, 1.0f},
+            perspective,
+            {13, 6, 3},
+            0.5f,
+            headOn,
+            2
+        },
+        LightingCase{
+            "broad falloff",
+            {0.65f, 1.0f},
+            perspective,
+            {24, 10, 5},
+            0.5f,
+            headOn,
+            2
+        },
+        LightingCase{
+            "rotated parallel rays",
+            {0.35f, 1.0f},
+            rotatedOrtho,
+            {19, 8, 4},
+            0.5f,
+            headOn,
+            2
+        },
+        LightingCase{
+            "roughness floor", {0.0f, 1.0f}, ortho, {35, 15, 7}, 1e-5f
+        },
+        LightingCase{
+            "grazing mirror",
+            {0.0f, 1.0f},
+            grazingOrtho,
+            {96, 94, 93},
+            2e-7f,
+            {std::sqrt(0.9999f), 0, 0.01f}
+        },
+        LightingCase{"no light", {0.65f, 0.0f}, ortho, {0, 0, 0}, 0.0f},
+        LightingCase{
+            "light behind surface",
+            {0.65f, 0.0f},
+            ortho,
+            {0, 0, 0},
+            0.5f,
+            -headOn
+        },
+        LightingCase{
+            "view behind surface", {0.65f, 0.0f}, reverseOrtho, {0, 0, 0}
+        },
+    };
+    const ShaderResourceDependencies sampledResources{
+        .textures = {*white}, .samplers = {*sampler}
+    };
+    for (const auto& sample : cases) {
+        SCOPED_TRACE(sample.label);
+        const auto light =
+            std::make_shared<const DirectionalLight>(DirectionalLight{
+                .directionTo = sample.directionTo, .intensity = sample.intensity
+            });
+        const auto frame = ForwardRenderPath{}.prepare(
+            {
+                .scene = {.directionalLights = {light}},
+                .views = {{.camera = sample.camera}},
+            },
+            {}
+        );
+        ASSERT_TRUE(frame) << frame.error().message();
+        const RenderItem item{
+            .parameters = {
+                ShaderParameterBlock::fromValue(
+                    "transform", TransformParameters{}
+                ),
+                ShaderParameterBlock::fromValue(
+                    "draw", Vec4u{white->id, sampler->id, 0, 0}
+                ),
+                ShaderParameterBlock::fromValue(
+                    "baseColor", Vec4f{0.7f, 0.3f, 0.15f, 0.2f}
+                ),
+                ShaderParameterBlock::fromValue(
+                    Str{MetallicRoughnessParameters::blockName}, sample.surface
+                ),
+            },
+        };
+        const auto blocks = DrawListEncoder::resolveParameters(
+            *shader, item, frame->passes.front().parameters
+        );
+
+        auto* commands = context.commandQueue().commandBuffer();
+        auto* native = commands->renderCommandEncoder(pass);
+        ASSERT_NE(native, nullptr);
+        {
+            MetalRenderPassEncoder encoder{resources, native, *pass};
+            ASSERT_TRUE(encoder.setPipeline(*pipeline));
+            ASSERT_TRUE(encoder.setVertexBuffer({.handle = *vertices}));
+            const auto r =
+                encoder.setShaderParameters(blocks, sampledResources);
+            ASSERT_TRUE(r) << r.error().message();
+            ASSERT_TRUE(encoder.draw(3));
+        }
+        commands->commit();
+        commands->waitUntilCompleted();
+        ASSERT_EQ(commands->status(), MTL::CommandBufferStatusCompleted);
+
+        std::array<Byte, width * rgba8BytesPerPixel> pixels;
+        target->getBytes(
+            pixels.data(), pixels.size(), MTL::Region(0, 0, width, 1), 0
+        );
+        const auto start = sample.column * rgba8BytesPerPixel;
+        for (u32 channel = 0; channel < 3; ++channel) {
+            EXPECT_NEAR(pixels[start + 2 - channel], sample.rgb[channel], 1);
+        }
+        EXPECT_EQ(pixels[start + 3], 255);
+    }
+}
+
+}  // namespace

@@ -140,12 +140,15 @@ from the frame's draw items. The renderer validates and queues this plan. The
 graph resolves depth dependencies and records the prepared passes.
 
 `ForwardRenderPath` packs finite typed camera matrices into each view's `view`
-block. It packs a normalized direction and intensity into the reserved
-`forwardLighting` block shared by the draws in each opaque pass.
-A scene with zero lights supplies zero direct illumination. The path rejects
+block and schedules color and shadow passes. The scene and the render request
+share immutable [`DirectionalLight`](../src/engine/starlight/renderer/lighting/DirectionalLight.hh)
+values. The renderer's lighting module prepares
+[`ForwardLightingParameters`](../src/engine/starlight/renderer/lighting/ForwardLightingParameters.cpp)
+from those values. The path uses its normalized direction for shadow projection
+and binds its direction and intensity as the `forwardLighting` block in each
+opaque pass. Zero lights supply zero direct illumination. Preparation rejects
 multiple light references, missing references, nonfinite inputs, zero
-directions, and negative intensities before queueing. A custom draw can still
-supply its own data in a block named `light`.
+directions, and negative intensities before queueing.
 
 For each view, the path adds one opaque pass and supplies its depth-test and
 write policy.
@@ -363,8 +366,11 @@ for Metal builds; the Vulkan branch has no device implementation. The renderer
 has no compute or copy passes or offscreen color outputs. The stock forward path
 supports a single world-space directional light. The sandbox's unlit cube
 casts a hard shadow onto the lit floor.
-Materials are CPU parameter values,
-not a surface shading model, GPU material table, or pass-specific shader system.
+Materials are CPU parameter values. The stock
+[metallic–roughness shader](../assets/shaders/metallic_roughness.slang)
+evaluates unshadowed opaque surfaces with the same directional-light block as
+the sandbox's shaders. Materials select a shader and supply its reflected
+parameters through the existing draw preparation path.
 Uploaded color textures have one mip level and take pixel bytes at creation.
 Metal samples both linear and sRGB RGBA8 uploads.
 See [shader texture sampling](shader-pipeline.md#mixed-resource-binding) for

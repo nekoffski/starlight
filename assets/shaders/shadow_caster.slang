@@ -1,5 +1,5 @@
 #include "transform.slangh"
-#include "shadow_view.slangh"
+#include "lighting/shadow_view.slangh"
 
 [shader("vertex")]
 float4 vertexMain(float3 position) : SV_Position {
