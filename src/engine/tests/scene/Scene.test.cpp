@@ -55,6 +55,71 @@ TEST(Scene, RequestAssemblyRetainsLightsFromEachScene) {
     );
 }
 
+TEST(Scene, PointLightRequestsCapturePositionsWhenScenesAreCollected) {
+    Scene scene;
+    const PointLight light{
+        .position = {1, 2, 3},
+        .color = {0.25f, 0.5f, 1},
+        .intensity = 2.0f,
+        .range = 5.0f,
+    };
+    const Vec3f movedPosition{3, 2, 1};
+    const auto entity = scene.addPointLight(light);
+    ASSERT_TRUE(entity);
+
+    RenderRequestBuilder beforeMove;
+    beforeMove.addScene(scene);
+    ASSERT_TRUE(scene.setPointLightPosition(*entity, movedPosition));
+    RenderRequestBuilder afterMove;
+    afterMove.addScene(scene);
+    ASSERT_TRUE(scene.remove(*entity));
+
+    const auto original = beforeMove.build();
+    ASSERT_TRUE(original);
+    ASSERT_EQ(original->scene.pointLights.size(), 1);
+    EXPECT_EQ(original->scene.pointLights.front().position, light.position);
+    const auto moved = afterMove.build();
+    ASSERT_TRUE(moved);
+    ASSERT_EQ(moved->scene.pointLights.size(), 1);
+    const auto& snapshot = moved->scene.pointLights.front();
+    EXPECT_EQ(snapshot.position, movedPosition);
+    EXPECT_EQ(snapshot.color, light.color);
+    EXPECT_EQ(snapshot.intensity, light.intensity);
+    EXPECT_EQ(snapshot.range, light.range);
+
+    const auto removed = RenderRequestBuilder{}.addScene(scene).build();
+    ASSERT_TRUE(removed);
+    EXPECT_TRUE(removed->scene.pointLights.empty());
+}
+
+TEST(Scene, PointLightsShareEntityIdsAndRejectInvalidEdits) {
+    Scene scene;
+    const auto model = Model::create({{}});
+    ASSERT_TRUE(model);
+    const auto modelEntity = scene.addModel(*model);
+    ASSERT_TRUE(modelEntity);
+    EXPECT_FALSE(scene.addPointLight({.range = 0.0f}));
+    EXPECT_TRUE(scene.pointLights().empty());
+
+    const Vec3f position{1, 2, 3};
+    const auto entity = scene.addPointLight({.position = position});
+    ASSERT_TRUE(entity);
+    EXPECT_NE(*entity, *modelEntity);
+    const auto infinity = std::numeric_limits<f32>::infinity();
+    EXPECT_FALSE(scene.setPointLightPosition(*entity, {0, infinity, 0}));
+    EXPECT_FALSE(scene.setPointLightPosition(*modelEntity, {0, 0, 0}));
+    EXPECT_FALSE(scene.setTransform(*entity, Mat4f{1.0f}));
+    ASSERT_EQ(scene.pointLights().size(), 1);
+    EXPECT_EQ(scene.pointLights().front().light.position, position);
+
+    ASSERT_TRUE(scene.remove(*entity));
+    const auto replacement = scene.addPointLight({});
+    ASSERT_TRUE(replacement);
+    EXPECT_NE(*replacement, *entity);
+    EXPECT_FALSE(scene.setPointLightPosition(*entity, {0, 0, 0}));
+    EXPECT_FALSE(scene.remove(*entity));
+}
+
 TEST(Scene, KeepsStableIdsAcrossRemovalAndNeverReusesThem) {
     const auto model = Model::create({{}});
     ASSERT_TRUE(model);

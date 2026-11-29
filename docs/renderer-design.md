@@ -37,7 +37,7 @@ shaders may access, including indirect accesses. Each view names an attached
 surface through a `SurfaceHandle` and owns its own shader parameter blocks.
 The sandbox supplies each view's camera matrices as a typed snapshot. The
 render scene retains references to the directional lights supplied by its CPU
-scenes.
+scenes and owns point-light values copied when those scenes are collected.
 See [Cameras](camera.md) and [Scene](../src/engine/starlight/scene/Scene.hh).
 The renderer queues an owned frame plan after preparation and validation.
 `RendererProxy::submit()` waits for acceptance.

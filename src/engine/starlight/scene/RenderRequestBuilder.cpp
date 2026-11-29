@@ -1,6 +1,7 @@
 #include "RenderRequestBuilder.hh"
 
 #include <iterator>
+#include <ranges>
 
 #include "starlight/renderer/core/TransformParameters.hh"
 
@@ -117,10 +118,9 @@ Result<RenderItem> prepareDraw(const PrimitiveBatchDraw& draw) {
 }  // namespace
 
 RenderRequestBuilder& RenderRequestBuilder::addScene(const Scene& scene) {
-    const auto lights = scene.directionalLights();
-    auto& directionalLights = m_request.scene.directionalLights;
-    directionalLights.insert(
-        directionalLights.end(), lights.begin(), lights.end()
+    m_request.scene.directionalLights.append_range(scene.directionalLights());
+    m_request.scene.pointLights.append_range(
+        scene.pointLights() | std::views::transform(&PointLightInstance::light)
     );
 
     for (auto& instance : scene.modelInstances()) {

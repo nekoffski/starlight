@@ -122,20 +122,27 @@ matrix, and `remove()` releases the scene's reference. Different instances can
 share the same immutable model. Asset access and lifetimes remain engine-thread
 confined. Authored node parenting remains inside the model.
 
-IDs are scene-local: use an ID only with the scene that issued it. Zero is
-reserved; successful additions issue increasing IDs and removals never reuse
-them. Unknown/removed IDs and non-finite matrices are rejected without modifying
-stored instances. The current storage is a vector with linear ID lookup and
-order-preserving removal. `modelInstances()` returns an owned snapshot of the
-IDs, model references and matrices, retaining models independently of the scene.
+IDs are scene-local. Models and point lights share one increasing sequence.
+Zero is reserved and IDs stay retired after removal. Unknown or removed IDs
+and non-finite matrices are rejected without modifying stored instances.
+Model instances are stored in a vector with linear ID lookup and order-preserving
+removal. `modelInstances()` returns an owned snapshot of the IDs, model
+references, and matrices, retaining models independently of the scene.
+
+`addPointLight()` stores a validated [`PointLight`](../src/engine/starlight/renderer/lighting/PointLight.hh)
+by value and returns its entity ID. `setPointLightPosition()` edits a light
+identified by that ID and rejects invalid positions. `remove()` removes a
+point light or model by ID.
 
 [`RenderRequestBuilder::addScene()`](../src/engine/starlight/scene/RenderRequestBuilder.cpp)
 copies that snapshot into model draws in scene insertion order. Later scene
 edits/removals do not affect collected inputs; collecting the scene again captures
 its updated state. Builders retain the model references through preparation and
 must stay alive, or have other resource owners, through submission acceptance.
-Frame/view parameters remain request-builder inputs. The renderer receives no
-CPU scene or entity IDs.
+The same call copies current point-light values into the request builder. A
+light moved or removed after collection leaves earlier builders and requests
+with their captured values. Frame and view parameters remain request-builder
+inputs. The renderer receives the draw and light values without entity IDs.
 
 ## Procedural geometry
 
