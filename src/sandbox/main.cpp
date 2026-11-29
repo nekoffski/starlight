@@ -97,16 +97,10 @@ int main() {
             .withShadowCasting()
             .build()
     );
-    const auto floorMesh = kc::unwrap(
-        Mesh::create({{.geometry = geometry, .material = floorMaterial}})
-    );
-    const auto cubeMesh = kc::unwrap(
-        Mesh::create({{.geometry = geometry, .material = cubeMaterial}})
-    );
     const auto floor =
-        kc::unwrap(Model::create({{.name = "floor", .mesh = floorMesh}}));
+        kc::unwrap(Model::fromGeometry(geometry, floorMaterial, "floor"));
     const auto cube =
-        kc::unwrap(Model::create({{.name = "cube", .mesh = cubeMesh}}));
+        kc::unwrap(Model::fromGeometry(geometry, cubeMaterial, "cube"));
 
     Scene scene;
     scene.addDirectionalLight(

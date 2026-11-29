@@ -859,6 +859,36 @@ TEST_F(Assets, MeshCreationRejectsEmptyPartsMissingAssetsAndPendingGeometry) {
     EXPECT_EQ(r.error().code(), kc::ErrorCode::invalidArgument);
 }
 
+TEST_F(Assets, CreatesASingleRootModelFromPublishedGeometryAndMaterial) {
+    const auto shader = assets->loadShader("shader.bin");
+    ASSERT_TRUE(shader);
+    publish();
+    const auto material = MaterialBuilder{*shader}.build();
+    ASSERT_TRUE(material);
+    const auto geometry = assets->createGeometry(quadGeometry());
+    ASSERT_TRUE(geometry);
+
+    const auto pending = Model::fromGeometry(*geometry, *material);
+    ASSERT_FALSE(pending);
+    EXPECT_EQ(pending.error().code(), ErrorCode::assetNotReady);
+
+    publish();
+    EXPECT_FALSE(Model::fromGeometry(*geometry, {}));
+    const auto model = Model::fromGeometry(*geometry, *material, "floor");
+    ASSERT_TRUE(model);
+    ASSERT_EQ((*model)->nodes().size(), 1);
+    const auto& root = (*model)->nodes().front();
+    EXPECT_EQ(root.name, "floor");
+    EXPECT_FALSE(root.parent);
+    EXPECT_EQ(root.localToParent, Mat4f{1.0f});
+    ASSERT_TRUE(root.mesh);
+    ASSERT_EQ(root.mesh->parts().size(), 1);
+    const auto& part = root.mesh->parts().front();
+    EXPECT_EQ(part.geometry, *geometry);
+    EXPECT_EQ(part.material, *material);
+    EXPECT_FALSE(part.indexRange);
+}
+
 TEST_F(Assets, ModelDrawsComposeHierarchyRetainAssetsAndKeepInstanceSnapshots) {
     std::ofstream(directory / "shader.bin.json") << R"({
         "entryPoints": [{"stage": "vertex", "name": "vertexMain", "parameters": []}],

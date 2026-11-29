@@ -86,6 +86,11 @@ It copies/moves the node array; source edits do not change the model. Meshes
 retain the geometry and materials. Models are CPU compositions, not records
 in `AssetSystem`.
 
+`Model::fromGeometry(geometry, material, name)` creates one root at the
+identity transform with a single mesh part covering the whole geometry.
+It uses the same validation as `Mesh::create()` and `Model::create()`.
+The name is optional.
+
 [`RenderRequestBuilder::addModel()`](../src/engine/starlight/scene/RenderRequestBuilder.cpp)
 collects a `ModelDraw` containing a strong `ModelRef`, a copied `modelToWorld`
 matrix and extra shader parameters. Build computes each node's world matrix as
@@ -100,8 +105,9 @@ node's draws. Supplying another `transform` block causes renderer acceptance to
 reject the duplicate; it does not override the generated matrix. Generic custom
 parameter layouts remain available through mesh and primitive batch draws.
 Keep a model/builder or other resource owners alive through submission acceptance.
-The [sandbox](../src/sandbox/main.cpp) wraps its cube mesh in a single-node model
-and updates its spinning scene instance before collecting it with `addScene()`.
+The [sandbox](../src/sandbox/main.cpp) creates its cube and floor with
+`Model::fromGeometry()` and updates the spinning cube before collecting the
+scene with `addScene()`.
 
 ## CPU scene instances
 

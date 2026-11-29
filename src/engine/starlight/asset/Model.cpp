@@ -28,4 +28,15 @@ Result<ModelRef> Model::create(std::vector<ModelNode> nodes) {
     return std::make_shared<const Model>(std::move(nodes), Guard{});
 }
 
+Result<ModelRef> Model::fromGeometry(
+    const GeometryRef& geometry, const MaterialRef& material, Str name
+) {
+    auto mesh = Mesh::create({{.geometry = geometry, .material = material}});
+    if (not mesh) {
+        return Error::unexpected(mesh.error());
+    }
+
+    return create({{.name = std::move(name), .mesh = std::move(*mesh)}});
+}
+
 }  // namespace sl

@@ -24,6 +24,10 @@ class Model {
    public:
     static Result<ModelRef> create(std::vector<ModelNode> nodes);
 
+    static Result<ModelRef> fromGeometry(
+        const GeometryRef& geometry, const MaterialRef& material, Str name = {}
+    );
+
     explicit Model(std::vector<ModelNode> nodes, Guard);
 
     const std::vector<ModelNode>& nodes() const { return m_nodes; }
