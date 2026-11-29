@@ -365,8 +365,11 @@ The implemented backend is Metal. `Platform::createRenderDevice()` selects it
 for Metal builds; the Vulkan branch has no device implementation. The renderer
 has no compute or copy passes or offscreen color outputs. The stock forward path
 supports a single world-space directional light. The sandbox's
-[material demo](../src/sandbox/demo/MaterialDemo.cpp) uses one shared sphere
+[material scene](../src/sandbox/MaterialScene.cpp) uses one shared sphere
 upload for three surfaces and casts hard shadows through the forward path.
+`MaterialScene` owns the scene, draw options, and shader references for the
+shadow path. [MaterialDemo](../src/sandbox/demo/MaterialDemo.cpp) owns the
+camera and forwards the scene and options to `Application::draw()`.
 Materials are CPU parameter values. The stock
 [metallic–roughness shader](../assets/shaders/metallic_roughness.slang)
 evaluates opaque surfaces with the same directional-light block as the

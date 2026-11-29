@@ -150,8 +150,8 @@ no asset-system or renderer dependency beyond shared layout value types.
 [`ProceduralGeometry::sphere()`](../src/engine/starlight/geometry/ProceduralGeometry.cpp)
 returns a unit-radius sphere centered at the origin. Its `Vertex3` vertices
 have smooth outward normals and latitude-longitude UVs with a duplicated seam.
-The [material demo](../src/sandbox/demo/MaterialDemo.cpp) uploads it once and
-shares the geometry across its three surfaces.
+The sandbox's [material scene](../src/sandbox/MaterialScene.cpp) uploads it
+once and shares the geometry across its three surfaces.
 
 ## Validation and creation
 
