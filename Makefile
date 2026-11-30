@@ -2,6 +2,12 @@
 
 CLANG_FORMAT ?= clang-format
 BOOTSTRAP_PROFILE := .starlight/bootstrap.profile
+CONAN_INSTALL := conan install
+
+ifeq ($(shell uname -s),Darwin)
+# metal-cpp queries xcrun during dependency resolution, before CMake runs.
+CONAN_INSTALL := SDKROOT="$${SDKROOT:-macosx}" $(CONAN_INSTALL)
+endif
 
 all: build
 
@@ -14,12 +20,12 @@ require-bootstrap:
 	@test -f $(BOOTSTRAP_PROFILE) || { echo "Run make bootstrap first (or CXX=/path/to/compiler make bootstrap)" >&2; exit 1; }
 
 build-release: require-bootstrap
-	conan install . --build=missing -pr:a $(BOOTSTRAP_PROFILE) -s build_type=Release
+	$(CONAN_INSTALL) . --build=missing -pr:a $(BOOTSTRAP_PROFILE) -s build_type=Release
 	cmake --preset conan-release
 	cmake --build --preset conan-release
 
 build-debug: require-bootstrap
-	conan install . --build=missing -pr:a $(BOOTSTRAP_PROFILE) -s build_type=Debug
+	$(CONAN_INSTALL) . --build=missing -pr:a $(BOOTSTRAP_PROFILE) -s build_type=Debug
 	cmake --preset conan-debug
 	cmake --build --preset conan-debug
 

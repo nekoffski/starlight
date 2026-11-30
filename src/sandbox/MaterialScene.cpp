@@ -111,9 +111,9 @@ MaterialScene::MaterialScene(AssetSystem& assets, PointShadows pointShadows) {
         post, glm::scale(postToWorld, Vec3f{0.32f, 2.6f, 0.32f})
     ));
 
-    m_scene.addDirectionalLight(
-        {.directionTo = {-0.72f, 0.9f, 0.8f}, .intensity = 1.55f}
-    );
+    // m_scene.addDirectionalLight(
+    //     {.directionTo = {-0.72f, 0.9f, 0.8f}, .intensity = 1.55f}
+    // );
 }
 
 }  // namespace sl::sandbox
