@@ -241,7 +241,9 @@ texture shape, and a reflected parameter block. A cube read requires six
 distinct face stores in the current recording. A skipped face remains
 unavailable even if the GPU frame slot reused the same handle. Every face
 write to a frame-local cube uses that cube's ID. The graph resolves the read
-to a 16-byte block containing the texture table index and three zero words.
+to a 16-byte block containing the texture table index, an availability word
+set to one, and two zero words. A zeroed block describes an unavailable
+shadow map. Texture index zero remains usable with availability set.
 The draw encoder adds the resolved texture to the sampled dependencies of
 draws whose shader declares that block.
 [Graph declarations](../src/engine/starlight/renderer/frontend/RenderGraph.hh) ·
@@ -309,6 +311,15 @@ depth arrays can share one parameter block. The encoder rejects a draw that
 declares its active depth target as a sampling dependency.
 [Metal allocation](../src/engine/starlight/platform/metal/MetalResourcePool.cpp) ·
 [Metal shader bindings](../src/engine/starlight/platform/metal/MetalRenderPass.cpp)
+
+[PointShadowProjection](../src/engine/starlight/renderer/lighting/PointShadowProjection.cpp)
+builds six right-handed 90-degree projections from a point light's position
+and range. The point-shadow readback test records those faces using the
+rigid caster and compares receiver depth with the selected face's stored depth.
+The receiver uses the dominant component of the light-to-receiver vector for
+projection depth. Range and receiver bias use world-space distance.
+[Point shadow sampling](../assets/shaders/lighting/point_shadow_sampling.slangh) ·
+[GPU readback](../src/engine/tests/renderer/MetalStoredDepth.test.cpp)
 
 During frame recording, the caller can use
 [`RenderPassRecorder::acquireSampledDepthTexture()`](../src/engine/starlight/renderer/rhi/RenderPassRecorder.hh)

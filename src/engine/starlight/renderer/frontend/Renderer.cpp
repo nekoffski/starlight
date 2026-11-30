@@ -223,7 +223,7 @@ Result<void> Renderer::validateItemParameters(
             if (m_drawListEncoder.usesParameter(shader, read.parameterName)) {
                 // The index is resolved during recording. Validation needs the
                 // block's name and size.
-                blocks.push_back(read.parameterBlock(0));
+                blocks.push_back(read.parameterBlock());
             }
         }
         const auto r =

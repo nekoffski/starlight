@@ -1,0 +1,51 @@
+#pragma once
+
+#include "../sampled_depth.slangh"
+#include "shadow_depth_index.slangh"
+
+struct PointShadowResources {
+    // Capacity matches renderer/core/Texture.hh.
+    [SampledDepth] DepthTextureCube textures[64];
+    SamplerState samplers[64];
+};
+ParameterBlock<PointShadowResources> pointShadowResources;
+
+struct PointShadowParameters {
+    float nearPlane;
+    float receiverBias;
+    uint samplerIndex;
+    uint padding;
+};
+ConstantBuffer<PointShadowParameters> pointShadowParameters;
+ConstantBuffer<ShadowDepthIndex> pointShadowDepth;
+
+float pointShadowVisibility(float3 lightToReceiver, float range) {
+    if (pointShadowDepth.available == 0) {
+        return 1.0;
+    }
+
+    float distanceSquared = dot(lightToReceiver, lightToReceiver);
+    if (distanceSquared <= 0.0 || !isfinite(distanceSquared)) {
+        return 1.0;
+    }
+    float distance = sqrt(distanceSquared);
+    float3 axes = abs(lightToReceiver);
+    float major = max(axes.x, max(axes.y, axes.z));
+    float nearPlane = pointShadowParameters.nearPlane;
+    if (distance >= range || major < nearPlane) {
+        return 1.0;
+    }
+
+    // Hardware depth uses the face-axis distance. Apply receiver bias along the ray.
+    float bias = pointShadowParameters.receiverBias * (major / distance);
+    float biasedMajor = max(nearPlane, major - bias);
+    float reference = saturate(
+        (range / (range - nearPlane)) * ((biasedMajor - nearPlane) / biasedMajor)
+    );
+    float3 direction = lightToReceiver * float3(1.0, 1.0, -1.0);
+    float storedDepth = pointShadowResources.textures[pointShadowDepth.textureIndex].SampleLevel(
+        pointShadowResources.samplers[pointShadowParameters.samplerIndex],
+        direction, 0.0
+    );
+    return reference <= storedDepth ? 1.0 : 0.0;
+}

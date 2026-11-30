@@ -33,6 +33,7 @@ add_starlight_test(starlight-renderer-tests
     "renderer/Textures.test.cpp"
     "renderer/Depth.test.cpp"
     "renderer/DirectionalShadowProjection.test.cpp"
+    "renderer/PointShadowProjection.test.cpp"
 )
 
 add_starlight_test(starlight-scene-tests
@@ -74,6 +75,7 @@ if (APPLE)
         STARLIGHT_SHADOW_CASTER_SHADER="${PROJECT_SOURCE_DIR}/assets/shaders/shadow_caster.metallib"
         STARLIGHT_SHADOWED_SHADER="${PROJECT_SOURCE_DIR}/assets/shaders/shadowed.metallib"
         STARLIGHT_INDEXED_DEPTH_CUBE_SHADER="${PROJECT_SOURCE_DIR}/assets/shaders/tests/indexed_depth_cube.metallib"
+        STARLIGHT_POINT_SHADOW_VISIBILITY_SHADER="${PROJECT_SOURCE_DIR}/assets/shaders/tests/point_shadow_visibility.metallib"
         STARLIGHT_METALLIC_ROUGHNESS_SHADER="${PROJECT_SOURCE_DIR}/assets/shaders/metallic_roughness.metallib"
         STARLIGHT_METALLIC_ROUGHNESS_SHADOWED_SHADER="${PROJECT_SOURCE_DIR}/assets/shaders/metallic_roughness_shadowed.metallib"
     )

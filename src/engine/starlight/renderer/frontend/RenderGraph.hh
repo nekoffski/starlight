@@ -29,6 +29,14 @@ struct FrameDepthOutput {
     ) const;
 };
 
+struct FrameDepthTextureIndex {
+    u32 textureIndex{0};
+    u32 available{0};
+    u32 padding[2]{};
+};
+
+static_assert(sizeof(FrameDepthTextureIndex) == 16);
+
 struct FrameDepthRead {
     FrameDepthId id;
     Str parameterName;
@@ -37,7 +45,9 @@ struct FrameDepthRead {
     Result<void> validate(
         std::span<const DepthTextureDescription> depthTextures
     ) const;
-    ShaderParameterBlock parameterBlock(u32 textureIndex) const;
+    ShaderParameterBlock parameterBlock(
+        FrameDepthTextureIndex index = {}
+    ) const;
 };
 
 struct FrameDepthBinding {

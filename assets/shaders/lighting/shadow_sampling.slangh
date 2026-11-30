@@ -1,4 +1,5 @@
 #include "../sampled_depth.slangh"
+#include "shadow_depth_index.slangh"
 #include "shadow_view.slangh"
 
 struct ShadowResources {
@@ -7,12 +8,12 @@ struct ShadowResources {
 };
 ParameterBlock<ShadowResources> shadowResources;
 
-struct ShadowDepthParameters {
-    uint4 textureIndexAndPadding;
-};
-ConstantBuffer<ShadowDepthParameters> shadowDepth;
+ConstantBuffer<ShadowDepthIndex> shadowDepth;
 
 float shadowVisibility(float3 worldPosition) {
+    if (shadowDepth.available == 0) {
+        return 1.0;
+    }
     float4 clip = mul(shadowView.worldToShadowClip, float4(worldPosition, 1.0));
     float3 ndc = clip.xyz / clip.w;
     if (any(abs(ndc.xy) > 1.0) || ndc.z < 0.0 || ndc.z > 1.0) {
@@ -21,7 +22,7 @@ float shadowVisibility(float3 worldPosition) {
 
     // Clip Y points up while texture rows increase from the top.
     float2 uv = ndc.xy * float2(0.5, -0.5) + 0.5;
-    uint textureIndex = shadowDepth.textureIndexAndPadding.x;
+    uint textureIndex = shadowDepth.textureIndex;
     uint2 dimensions;
     shadowResources.textures[textureIndex].GetDimensions(dimensions.x, dimensions.y);
     uint2 texel = min(uint2(uv * dimensions), dimensions - 1);

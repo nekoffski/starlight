@@ -998,7 +998,9 @@ TEST(RenderGraph, PublishesOneCubeAfterAllFacesStoreInTheCurrentRecording) {
     }
     ASSERT_EQ(received.size(), 1);
     EXPECT_EQ(received.front().texture, frame.frameDepthTexture);
-    const auto parameter = read.parameterBlock(frame.frameDepthTexture.id);
+    const auto parameter = ShaderParameterBlock::fromValue(
+        read.parameterName, Vec4u{frame.frameDepthTexture.id, 1, 0, 0}
+    );
     EXPECT_EQ(received.front().parameter.name, parameter.name);
     EXPECT_EQ(received.front().parameter.bytes, parameter.bytes);
 
@@ -1083,7 +1085,7 @@ TEST(RenderViews, ResolvesFrameDepthAfterABusySlotAndBindsItToTheConsumer) {
     ASSERT_EQ(device.frame.bindings.size(), 1);
     ASSERT_EQ(device.frame.bindings.front().size(), 1);
     const auto expected =
-        ShaderParameterBlock::fromValue("depthIndex", Vec4u{19, 0, 0, 0});
+        ShaderParameterBlock::fromValue("depthIndex", Vec4u{19, 1, 0, 0});
     EXPECT_EQ(device.frame.bindings.front().front().bytes, expected.bytes);
 }
 

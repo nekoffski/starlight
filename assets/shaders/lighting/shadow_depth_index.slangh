@@ -1,0 +1,7 @@
+#pragma once
+
+struct ShadowDepthIndex {
+    uint textureIndex;
+    uint available;
+    uint2 padding;
+};

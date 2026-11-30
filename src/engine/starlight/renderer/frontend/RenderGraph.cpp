@@ -134,9 +134,12 @@ Result<std::vector<FrameDepthBinding>> resolveFrameDepthReads(
                 return Error::unexpected(r.error());
             }
         }
-        bindings.push_back(
-            {.texture = texture, .parameter = read.parameterBlock(texture.id)}
-        );
+        bindings.push_back({
+            .texture = texture,
+            .parameter = read.parameterBlock(
+                {.textureIndex = texture.id, .available = 1}
+            ),
+        });
     }
     return bindings;
 }
@@ -209,10 +212,10 @@ Result<void> FrameDepthRead::validate(
     return {};
 }
 
-ShaderParameterBlock FrameDepthRead::parameterBlock(u32 textureIndex) const {
-    return ShaderParameterBlock::fromValue(
-        parameterName, std::array<u32, 4>{textureIndex, 0, 0, 0}
-    );
+ShaderParameterBlock FrameDepthRead::parameterBlock(
+    FrameDepthTextureIndex index
+) const {
+    return ShaderParameterBlock::fromValue(parameterName, index);
 }
 
 void RenderGraph::addRenderPass(

@@ -13,7 +13,10 @@
 #include "starlight/renderer/core/TransformParameters.hh"
 #include "starlight/renderer/frontend/DrawListEncoder.hh"
 #include "starlight/renderer/frontend/ForwardRenderPath.hh"
+#include "starlight/renderer/lighting/ForwardLightingParameters.hh"
 #include "starlight/renderer/lighting/MetallicRoughnessParameters.hh"
+#include "starlight/renderer/lighting/PointShadowParameters.hh"
+#include "starlight/renderer/lighting/PointShadowProjection.hh"
 
 namespace {
 using namespace sl;
@@ -65,22 +68,29 @@ constexpr std::array readbackDepthTextures{
     DepthTextureDescription{.width = 8, .height = 8}
 };
 
-Result<void> drawTriangle(
-    RenderPassEncoder& encoder, GraphicsPipelineHandle pipeline,
-    DeviceBufferHandle vertices, std::span<const ShaderParameterBlock> blocks,
+struct VertexDraw {
+    GraphicsPipelineHandle pipeline;
+    DeviceBufferHandle vertices;
+    u32 vertexCount{3};
+};
+
+Result<void> drawVertices(
+    RenderPassEncoder& encoder, const VertexDraw& draw,
+    std::span<const ShaderParameterBlock> blocks,
     const ShaderResourceDependencies& dependencies = {}
 ) {
-    if (const auto r = encoder.setPipeline(pipeline); not r) {
+    if (const auto r = encoder.setPipeline(draw.pipeline); not r) {
         return r;
     }
-    if (const auto r = encoder.setVertexBuffer({.handle = vertices}); not r) {
+    if (const auto r = encoder.setVertexBuffer({.handle = draw.vertices});
+        not r) {
         return r;
     }
     if (const auto r = encoder.setShaderParameters(blocks, dependencies);
         not r) {
         return r;
     }
-    return encoder.draw(3);
+    return encoder.draw(draw.vertexCount);
 }
 
 void expectStoredDepth(
@@ -298,8 +308,8 @@ TEST(MetalDepth, BindsAnIndexedDepthCubeAlongside2DTexturesAndASampler) {
         EXPECT_EQ(flat.texture.id, 2u);
         EXPECT_EQ(cube.texture.id, 3u);
         const std::array blocks{draw, flat.parameter, cube.parameter};
-        return drawTriangle(
-            encoder, *pipeline, *triangle, blocks,
+        return drawVertices(
+            encoder, {.pipeline = *pipeline, .vertices = *triangle}, blocks,
             {.textures = {*image, flat.texture, cube.texture},
              .samplers = {*sampler}}
         );
@@ -343,6 +353,291 @@ TEST(MetalDepth, BindsAnIndexedDepthCubeAlongside2DTexturesAndASampler) {
     EXPECT_NEAR(pixel[1], flatClear * 255.0f, 1.0f);
     EXPECT_NEAR(pixel[2], positiveZClear * 255.0f, 1.0f);
     EXPECT_EQ(pixel[3], 255);
+}
+
+struct ShadowProbe {
+    Vec3f offset;
+    bool visible;
+};
+
+struct PointShadowFixture {
+    std::vector<Vec3f> casters;
+    std::vector<ShadowProbe> probes;
+};
+
+PointShadowFixture makePointShadowFixture(f32 range) {
+    struct CubeAxes {
+        Vec3f forward;
+        Vec3f right;
+        Vec3f down;
+    };
+    constexpr std::array axes{
+        CubeAxes{{1, 0, 0}, {0, 0, -1}, {0, -1, 0}},
+        CubeAxes{{-1, 0, 0}, {0, 0, 1}, {0, -1, 0}},
+        CubeAxes{{0, 1, 0}, {1, 0, 0}, {0, 0, 1}},
+        CubeAxes{{0, -1, 0}, {1, 0, 0}, {0, 0, -1}},
+        CubeAxes{{0, 0, 1}, {1, 0, 0}, {0, -1, 0}},
+        CubeAxes{{0, 0, -1}, {-1, 0, 0}, {0, -1, 0}},
+    };
+    const auto world = [](Vec3f direction) {
+        return direction * Vec3f{1.0f, 1.0f, -1.0f};
+    };
+
+    PointShadowFixture fixture;
+    for (const auto& face : axes) {
+        const auto ray = [&](f32 s, f32 t) {
+            return world(face.forward + s * face.right + t * face.down);
+        };
+        fixture.casters.append_range(
+            std::array{
+                2.0f * ray(-0.8f, 0.1f),
+                2.0f * ray(-0.2f, 0.1f),
+                2.0f * ray(-0.5f, 0.75f),
+            }
+        );
+        const auto mark = ray(-0.5f, 0.35f);
+        fixture.probes.push_back({mark, true});
+        fixture.probes.push_back({3.0f * mark, false});
+        fixture.probes.push_back({3.0f * ray(0.5f, 0.35f), true});
+    }
+
+    // This triangle crosses the +X/+Z cube edge. Neither ray hits the tie.
+    fixture.casters.append_range(
+        std::array{
+            world({2.6f, -0.8f, 1.4f}),
+            world({1.4f, -0.8f, 2.6f}),
+            world({2.0f, 0.8f, 2.0f}),
+        }
+    );
+    fixture.probes.push_back({world({3.0f, 0.0f, 2.85f}), false});
+    fixture.probes.push_back({world({2.85f, 0.0f, 3.0f}), false});
+
+    const auto oblique = world({1.0f, -0.35f, 0.5f});
+    fixture.probes.push_back({2.03f * oblique, true});
+    fixture.probes.push_back({2.048f * oblique, false});
+    // Dominant depth is inside the far plane while radial distance is outside.
+    fixture.probes.push_back({(range - 0.25f) * oblique, true});
+
+    fixture.casters.append_range(
+        std::array{
+            Vec3f{2.0f, -0.2f, -0.25f},
+            Vec3f{2.0f, 0.2f, -0.25f},
+            Vec3f{2.0f, 0.0f, 0.25f},
+        }
+    );
+    fixture.probes.push_back({Vec3f{0.0f}, true});
+    fixture.probes.push_back({{0.25f, 0.0f, 0.0f}, true});
+    fixture.probes.push_back({{range - 0.25f, 0.0f, 0.0f}, false});
+    fixture.probes.push_back({{range, 0.0f, 0.0f}, true});
+    return fixture;
+}
+
+TEST(MetalDepth, ComparesPointShadowDepthAcrossFacesAndEdges) {
+    auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+    auto available = NS::TransferPtr(MTL::CreateSystemDefaultDevice());
+    if (not available || not available->supportsFamily(MTL::GPUFamilyMetal3)) {
+        GTEST_SKIP() << "A Metal 3 device is required";
+    }
+    const kc::FileSystem files;
+    if (not files.isFile(STARLIGHT_SHADOW_CASTER_SHADER) ||
+        not files.isFile(STARLIGHT_POINT_SHADOW_VISIBILITY_SHADER)) {
+        GTEST_SKIP()
+            << "Compile assets/shaders to test point shadow visibility";
+    }
+
+    const PointLight light{.position = {5.0f, -3.0f, 9.0f}, .range = 6.0f};
+    constexpr f32 nearPlane = 0.5f;
+    const auto faces = PointShadowProjection::make(light, nearPlane);
+    ASSERT_TRUE(faces) << faces.error().message();
+    const auto fixture = makePointShadowFixture(light.range);
+
+    struct ProbeVertex {
+        Vec2f position;
+        Vec3f worldProbe;
+    };
+    const u32 width = u32(fixture.probes.size());
+    std::vector<ProbeVertex> vertices;
+    for (u32 i = 0; i < width; ++i) {
+        const f32 left = -1.0f + 2.0f * f32(i) / f32(width);
+        const f32 right = -1.0f + 2.0f * f32(i + 1) / f32(width);
+        const auto worldProbe = light.position + fixture.probes[i].offset;
+        vertices.append_range(
+            std::array{
+                ProbeVertex{{left, -1.0f}, worldProbe},
+                ProbeVertex{{right, -1.0f}, worldProbe},
+                ProbeVertex{{left, 3.0f}, worldProbe},
+            }
+        );
+    }
+
+    MetalContext context;
+    MetalResourcePool resources{{}, context};
+    const auto upload = [&](const auto& values) {
+        const auto source = std::as_bytes(std::span(values));
+        Bytes bytes(source.size());
+        std::memcpy(bytes.data(), source.data(), source.size());
+        return resources.createBuffer(
+            {.usage = DeviceBufferUsage::vertexBuffer,
+             .bytes = std::move(bytes)}
+        );
+    };
+    const auto casterVertices = upload(fixture.casters);
+    const auto probeVertices = upload(vertices);
+    ASSERT_TRUE(casterVertices) << casterVertices.error().message();
+    ASSERT_TRUE(probeVertices) << probeVertices.error().message();
+    const auto sampler = resources.createSampler({
+        .filter = TextureFilter::nearest,
+        .addressMode = TextureAddressMode::clampToEdge,
+    });
+    ASSERT_TRUE(sampler) << sampler.error().message();
+
+    const auto casterDescription =
+        ShaderLoader::loadShaderDescription(STARLIGHT_SHADOW_CASTER_SHADER);
+    const auto probeDescription = ShaderLoader::loadShaderDescription(
+        STARLIGHT_POINT_SHADOW_VISIBILITY_SHADER
+    );
+    ASSERT_TRUE(casterDescription) << casterDescription.error().message();
+    ASSERT_TRUE(probeDescription) << probeDescription.error().message();
+    const auto caster = resources.createShader(*casterDescription);
+    const auto probe = resources.createShader(*probeDescription);
+    ASSERT_TRUE(caster) << caster.error().message();
+    ASSERT_TRUE(probe) << probe.error().message();
+    const auto casterPipeline = resources.createGraphicsPipeline({
+        .attachmentFormats = {.depth = DepthFormat::depth32float},
+        .shader = *caster,
+        .vertexLayout =
+            {.stride = sizeof(Vec3f),
+             .attributes = {{0, ValueType::f32_3x1, 0}}},
+        .depth = {.compare = DepthCompare::less, .writeEnabled = true},
+    });
+    const auto probePipeline = resources.createGraphicsPipeline({
+        .attachmentFormats = {.color = TextureFormat::bgra8unorm},
+        .shader = *probe,
+        .vertexLayout = {
+            .stride = sizeof(ProbeVertex),
+            .attributes = {
+                {0, ValueType::f32_2x1, offsetof(ProbeVertex, position)},
+                {1, ValueType::f32_3x1, offsetof(ProbeVertex, worldProbe)}
+            },
+        },
+    });
+    ASSERT_TRUE(casterPipeline) << casterPipeline.error().message();
+    ASSERT_TRUE(probePipeline) << probePipeline.error().message();
+    const VertexDraw casterDraw{
+        *casterPipeline, *casterVertices, u32(fixture.casters.size())
+    };
+    const VertexDraw probeDraw{
+        *probePipeline, *probeVertices, u32(vertices.size())
+    };
+
+    const auto transform = ShaderParameterBlock::fromValue(
+        "transform",
+        TransformParameters{
+            .modelToWorld = glm::translate(Mat4f{1.0f}, light.position)
+        }
+    );
+    const auto pointLight =
+        ForwardPointLightParameters::fromLights(std::span{&light, 1});
+    ASSERT_TRUE(pointLight) << pointLight.error().message();
+    const auto lightBlock = ShaderParameterBlock::fromValue(
+        Str{ForwardPointLightParameters::blockName}, *pointLight
+    );
+    const auto pointShadow = ShaderParameterBlock::fromValue(
+        Str{PointShadowParameters::blockName}, PointShadowParameters{
+                                                   .nearPlane = nearPlane,
+                                                   .receiverBias = 0.05f,
+                                                   .samplerIndex = sampler->id
+                                               }
+    );
+    constexpr std::array textures{DepthTextureDescription{
+        .width = 64, .height = 64, .shape = TextureShape::cube
+    }};
+    const FrameDepthRead read{{0}, "pointShadowDepth", TextureShape::cube};
+
+    auto* outputDescription = MTL::TextureDescriptor::texture2DDescriptor(
+        MTL::PixelFormatBGRA8Unorm, width, 1, false
+    );
+    outputDescription->setStorageMode(MTL::StorageModeShared);
+    outputDescription->setUsage(MTL::TextureUsageRenderTarget);
+    auto output =
+        NS::TransferPtr(context.device().newTexture(outputDescription));
+    ASSERT_TRUE(output);
+    auto* outputPass = MTL::RenderPassDescriptor::renderPassDescriptor();
+    auto* color = outputPass->colorAttachments()->object(0);
+    color->setTexture(output.get());
+    color->setStoreAction(MTL::StoreActionStore);
+
+    for (const bool withShadow : {false, true}) {
+        SCOPED_TRACE(withShadow);
+        RenderGraph graph;
+        if (withShadow) {
+            for (const auto& face : *faces) {
+                const auto view = ShaderParameterBlock::fromValue(
+                    "shadowView", face.worldToClip
+                );
+                graph.addRenderPass(
+                    {.frameDepthOutput =
+                         FrameDepthOutput{.id = read.id, .target = face.face}},
+                    [&, view](
+                        RenderPassEncoder& encoder,
+                        std::span<const FrameDepthBinding>
+                    ) {
+                        const std::array blocks{transform, view};
+                        return drawVertices(encoder, casterDraw, blocks);
+                    }
+                );
+            }
+        }
+
+        RenderGraphPassDescription receiver{
+            .colorAttachments = {{.target = SurfaceHandle{0}}}
+        };
+        if (withShadow) {
+            receiver.frameDepthReads.push_back(read);
+        }
+        graph.addRenderPass(
+            std::move(receiver),
+            [&](RenderPassEncoder& encoder,
+                std::span<const FrameDepthBinding> bindings) {
+                const auto depth = bindings.empty()
+                                       ? read.parameterBlock()
+                                       : bindings.front().parameter;
+                const std::array blocks{lightBlock, pointShadow, depth};
+                if (bindings.empty()) {
+                    return drawVertices(encoder, probeDraw, blocks);
+                }
+                return drawVertices(
+                    encoder, probeDraw, blocks,
+                    {.textures = {bindings.front().texture},
+                     .samplers = {*sampler}}
+                );
+            }
+        );
+
+        auto* commands = context.commandQueue().commandBuffer();
+        MetalFrameDepthTextures depthCache{resources};
+        MetalRenderPassRecorder recorder{resources, commands, depthCache};
+        ReadbackPassRecorder readback{
+            recorder, resources, *commands, *outputPass
+        };
+        const auto r = graph.record(readback, textures);
+        ASSERT_TRUE(r) << r.error().message();
+        commands->commit();
+        commands->waitUntilCompleted();
+        ASSERT_EQ(commands->status(), MTL::CommandBufferStatusCompleted)
+            << parseMetalError(commands->error());
+
+        std::vector<u8> pixels(width * rgba8BytesPerPixel);
+        output->getBytes(
+            pixels.data(), pixels.size(), MTL::Region(0, 0, width, 1), 0
+        );
+        for (u32 i = 0; i < width; ++i) {
+            const bool visible = not withShadow || fixture.probes[i].visible;
+            EXPECT_EQ(pixels[i * rgba8BytesPerPixel], visible ? 255 : 0)
+                << "Probe " << i;
+            EXPECT_EQ(pixels[i * rgba8BytesPerPixel + 3], 255) << "Probe " << i;
+        }
+    }
 }
 
 TEST(MetalAttachments, MatchesTheActualPassFormatsBeforeBinding) {
@@ -513,7 +808,9 @@ TEST(MetalAttachments, EncodesLinearClearAndFragmentRgbForSrgbTargets) {
             ASSERT_TRUE(pipeline) << pipeline.error().message();
             // Leave the first pixel at its clear value and draw to the second.
             native->setScissorRect(MTL::ScissorRect{1, 0, 1, 1});
-            const auto r = drawTriangle(encoder, *pipeline, *triangle, {});
+            const auto r = drawVertices(
+                encoder, {.pipeline = *pipeline, .vertices = *triangle}, {}
+            );
             ASSERT_TRUE(r) << r.error().message();
         }
         commands->commit();
@@ -909,8 +1206,10 @@ TEST_P(ShadowReceivers, PreparedForwardPassesMoveTheShadowWithTheCaster) {
                             item.primitives.front().primitive == casterPrimitive
                                 ? *casterVertices
                                 : *receiverVertices;
-                        if (const auto r = drawTriangle(
-                                encoder, *pipeline, vertices, blocks, sampled
+                        if (const auto r = drawVertices(
+                                encoder,
+                                {.pipeline = *pipeline, .vertices = vertices},
+                                blocks, sampled
                             );
                             not r) {
                             return r;
