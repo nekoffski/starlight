@@ -96,7 +96,7 @@ Result<void> Renderer::submit(
 
 Result<void> Renderer::validateFrame(const PreparedFrame& frame) {
     for (const auto& pass : frame.passes) {
-        if (const auto r = validatePass(pass, frame.items.size()); not r) {
+        if (const auto r = validatePass(pass, frame); not r) {
             return r;
         }
     }
@@ -114,8 +114,9 @@ Result<void> Renderer::validateFrame(const PreparedFrame& frame) {
 }
 
 Result<void> Renderer::validatePass(
-    const PreparedPass& pass, u64 itemCount
+    const PreparedPass& pass, const PreparedFrame& frame
 ) const {
+    const u64 itemCount = frame.items.size();
     const bool validRange = pass.firstItem <= itemCount &&
                             pass.itemCount <= itemCount - pass.firstItem;
     if (not validRange) {
@@ -139,8 +140,18 @@ Result<void> Renderer::validatePass(
                 "Render pass requires a single depth attachment"
             );
         }
-        if (const auto r = description.frameDepthOutput->validate(); not r) {
+        const auto r =
+            description.frameDepthOutput->validate(frame.depthTextures);
+        if (not r) {
             return r;
+        }
+    }
+    for (const auto& read : description.frameDepthReads) {
+        if (read.id.value >= frame.depthTextures.size()) {
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument,
+                "Undeclared frame depth texture: {}", read.id.value
+            );
         }
     }
     for (const auto& attachment : description.colorAttachments) {

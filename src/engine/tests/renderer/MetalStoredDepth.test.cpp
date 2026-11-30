@@ -60,7 +60,10 @@ class ReadbackPassRecorder : public RenderPassRecorder {
     MTL::RenderPassDescriptor& m_outputPass;
 };
 
-constexpr FrameDepthId readbackDepth{5};
+constexpr FrameDepthId readbackDepth{0};
+constexpr std::array readbackDepthTextures{
+    DepthTextureDescription{.width = 8, .height = 8}
+};
 
 Result<void> drawTriangle(
     RenderPassEncoder& encoder, GraphicsPipelineHandle pipeline,
@@ -179,7 +182,7 @@ void expectStoredDepth(
     ReadbackPassRecorder readbackRecorder{
         recorder, resources, *commands, *reader
     };
-    const auto r = graph.record(readbackRecorder);
+    const auto r = graph.record(readbackRecorder, readbackDepthTextures);
     ASSERT_TRUE(r) << r.error().message();
 
     auto readback = NS::TransferPtr(
@@ -500,7 +503,6 @@ TEST_P(StoredDepth, SamplesDepthInALaterPass) {
         {.frameDepthOutput =
              FrameDepthOutput{
                  .id = readbackDepth,
-                 .texture = {.width = 8, .height = 8},
                  .clearDepth = 0.75f,
              }},
         [&](RenderPassEncoder& encoder, std::span<const FrameDepthBinding>) {
@@ -783,7 +785,7 @@ TEST_P(ShadowReceivers, PreparedForwardPassesMoveTheShadowWithTheCaster) {
         auto* commands = context.commandQueue().commandBuffer();
         MetalRenderPassRecorder recorder{resources, commands, depthTextures};
         ReadbackPassRecorder readback{recorder, resources, *commands, *pass};
-        const auto r = graph.record(readback);
+        const auto r = graph.record(readback, frame->depthTextures);
         ASSERT_TRUE(r) << r.error().message();
         depthTextures.finishRecording();
         commands->commit();

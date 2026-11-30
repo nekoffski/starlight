@@ -53,7 +53,9 @@ class Renderer : public kc::NonCopyable, public kc::NonMovable {
 
    private:
     Result<void> validateFrame(const PreparedFrame& frame);
-    Result<void> validatePass(const PreparedPass& pass, u64 itemCount) const;
+    Result<void> validatePass(
+        const PreparedPass& pass, const PreparedFrame& frame
+    ) const;
     Result<void> validateItem(const PreparedFrame& frame, u64 itemIndex);
     Result<void> validateItemParameters(
         const ShaderDescription& shader, const RenderItem& item,

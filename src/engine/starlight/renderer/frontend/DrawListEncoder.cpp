@@ -34,7 +34,7 @@ Result<void> DrawListEncoder::encode(
         graph.addRenderPass(pass.description, std::move(recordPass));
     }
 
-    return graph.record(recorder);
+    return graph.record(recorder, frame.depthTextures);
 }
 
 void DrawListEncoder::destroyPipelinesForShader(ShaderHandle handle) {

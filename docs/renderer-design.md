@@ -232,11 +232,13 @@ without an available producer. These declarations cover ordering. Draws still
 declare sampled texture handles in their shader resource dependencies for
 binding and residency.
 
-A prepared graph pass can also declare a frame-local depth output with an ID,
-extent, format, and clear value. During recording, the graph acquires one
-sampled texture for that ID and uses it as a stored depth attachment. A later
-pass can name the same ID and a reflected parameter block. The graph resolves
-it to a 16-byte block containing the texture table index and three zero words.
+The prepared frame owns an ordered list of frame-local 2D depth texture
+descriptions. A `FrameDepthId` is an index into that list. A writing pass
+supplies the ID and its own clear value. During recording, the graph acquires
+one sampled texture when it reaches the writing pass. A description with no
+writer uses no GPU texture slot. A later pass can reference a stored texture
+by the same ID and a reflected parameter block. The graph resolves the read
+to a 16-byte block containing the texture table index and three zero words.
 The draw encoder adds the resolved texture to the sampled dependencies of
 draws whose shader declares that block.
 [Graph declarations](../src/engine/starlight/renderer/frontend/RenderGraph.hh) ·

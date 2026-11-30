@@ -132,10 +132,11 @@ the callback. The Metal device owns their lifetime through GPU completion and
 reuses matching allocations when it next acquires the same frame slot.
 [Frame depth texture ownership](../src/engine/starlight/platform/metal/MetalDevice.cpp)
 
-Queued passes can carry frame-local depth IDs. Acceptance checks their output
-descriptions and the expected shader block names and sizes. The graph resolves
-the IDs during recording after a frame slot is available. Resolved handles are
-added to the consuming draws' bindings during recording.
+Queued frames own their frame-local depth texture descriptions. Passes refer to
+them by index. Acceptance checks the indices, written texture descriptions and
+expected shader block names and sizes. During recording after a frame slot is
+available, the graph acquires textures at their writing passes and passes
+successfully stored handles to consuming draws.
 [Prepared frame](../src/engine/starlight/renderer/frontend/RenderPath.hh) ·
 [Graph resolution](../src/engine/starlight/renderer/frontend/RenderGraph.cpp)
 

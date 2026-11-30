@@ -281,10 +281,9 @@ Result<PreparedFrame> ForwardRenderPath::prepare(
         }
     }
 
-    u32 nextDepthId = 0;
     for (auto& view : request.views) {
         const bool shadowed = m_shadows && casters.count > 0 && view.camera;
-        const FrameDepthId id{nextDepthId};
+        const FrameDepthId id{frame.depthTextures.size()};
         if (shadowed) {
             const auto projection = DirectionalShadowProjection::fit(
                 *view.camera, light->directionTo, m_shadows->coverage
@@ -297,18 +296,16 @@ Result<PreparedFrame> ForwardRenderPath::prepare(
                 Str{shadowViewBlock}, *projection
             );
             view.parameters.push_back(shadowView);
-            const FrameDepthOutput output{
-                .id = id,
-                .texture = {
-                    .width = m_shadows->resolution,
-                    .height = m_shadows->resolution
-                },
+            const DepthTextureDescription texture{
+                .width = m_shadows->resolution,
+                .height = m_shadows->resolution,
             };
-            if (const auto r = output.validate(); not r) {
+            if (const auto r = texture.validate(); not r) {
                 return Error::unexpected(r.error());
             }
+            frame.depthTextures.push_back(texture);
+            const FrameDepthOutput output{.id = id};
             frame.passes.push_back(makeShadowPass(output, casters, shadowView));
-            ++nextDepthId;
         }
 
         auto pass = makeOpaquePass(

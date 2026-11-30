@@ -2,7 +2,6 @@
 
 #include <array>
 #include <cmath>
-#include <unordered_map>
 #include <unordered_set>
 
 namespace sl {
@@ -29,21 +28,21 @@ Result<void> validateDepthRead(
 
 Result<std::vector<FrameDepthBinding>> resolveFrameDepthReads(
     std::span<const FrameDepthRead> reads,
-    const std::unordered_map<u32, TextureHandle>& outputs,
+    std::span<const Opt<TextureHandle>> outputs,
     const std::unordered_set<TextureHandle>& storedDepth,
     Opt<TextureHandle> depthTarget
 ) {
     std::vector<FrameDepthBinding> bindings;
     bindings.reserve(reads.size());
     for (const auto& read : reads) {
-        const auto output = outputs.find(read.id.value);
-        if (output == outputs.end()) {
+        const auto index = read.id.value;
+        if (index >= outputs.size() || not outputs[index]) {
             return Error::unexpected(
                 kc::ErrorCode::invalidArgument,
                 "Missing frame depth output: {}", read.id.value
             );
         }
-        const auto texture = output->second;
+        const auto texture = *outputs[index];
         const auto r = validateDepthRead(texture, storedDepth, depthTarget);
         if (not r) {
             return Error::unexpected(r.error());
@@ -57,13 +56,22 @@ Result<std::vector<FrameDepthBinding>> resolveFrameDepthReads(
 
 }  // namespace
 
-Result<void> FrameDepthOutput::validate() const {
+Result<void> FrameDepthOutput::validate(
+    std::span<const DepthTextureDescription> depthTextures
+) const {
+    if (id.value >= depthTextures.size()) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Undeclared frame depth texture: {}", id.value
+        );
+    }
     if (not std::isfinite(clearDepth) || clearDepth < 0.0f ||
         clearDepth > 1.0f) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument, "Invalid depth clear value"
         );
     }
+    const auto& texture = depthTextures[id.value];
     if (texture.shape != TextureShape::texture2D) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument,
@@ -85,9 +93,12 @@ void RenderGraph::addRenderPass(
     m_passes.push_back({std::move(description), std::move(record)});
 }
 
-Result<void> RenderGraph::record(RenderPassRecorder& recorder) {
+Result<void> RenderGraph::record(
+    RenderPassRecorder& recorder,
+    std::span<const DepthTextureDescription> depthTextures
+) {
     std::unordered_set<TextureHandle> storedDepth;
-    std::unordered_map<u32, TextureHandle> frameDepth;
+    std::vector<Opt<TextureHandle>> frameDepth(depthTextures.size());
     for (const auto& pass : m_passes) {
         const auto& graphPass = pass.description;
         RenderPassDescription description{
@@ -96,27 +107,28 @@ Result<void> RenderGraph::record(RenderPassRecorder& recorder) {
             .depthAttachment = graphPass.depthAttachment,
         };
         if (const auto& output = graphPass.frameDepthOutput; output) {
+            if (const auto r = output->validate(depthTextures); not r) {
+                return r;
+            }
+            auto& handle = frameDepth[output->id.value];
             const bool conflictingOutput =
-                description.depthAttachment ||
-                frameDepth.contains(output->id.value);
+                description.depthAttachment || handle;
             if (conflictingOutput) {
                 return Error::unexpected(
                     kc::ErrorCode::invalidArgument,
                     "Conflicting frame depth output: {}", output->id.value
                 );
             }
-            if (const auto r = output->validate(); not r) {
-                return r;
-            }
+            const auto& textureDescription = depthTextures[output->id.value];
             const auto texture =
-                recorder.acquireSampledDepthTexture(output->texture);
+                recorder.acquireSampledDepthTexture(textureDescription);
             if (not texture) {
                 return Error::unexpected(texture.error());
             }
-            frameDepth.emplace(output->id.value, *texture);
+            handle = *texture;
             description.depthAttachment = DepthAttachment{
                 .target = DepthTexture2D{*texture},
-                .format = output->texture.format,
+                .format = textureDescription.format,
                 .clearDepth = output->clearDepth,
                 .storeOp = StoreOp::store,
             };

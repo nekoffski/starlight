@@ -18,6 +18,8 @@ struct PreparedPass {
 struct PreparedFrame {
     std::vector<RenderItem> items;
     std::vector<PreparedPass> passes;
+    // FrameDepthId is an index into this list.
+    std::vector<DepthTextureDescription> depthTextures;
     ShaderResourceDependencies resources;
 };
 

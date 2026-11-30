@@ -907,6 +907,45 @@ TEST(RenderViews, ChecksPreparedDepthReadsBeforeRecordingTheConsumer) {
     );
 }
 
+TEST(RenderViews, RejectsUndeclaredFrameDepthReadsAndWritesBeforeQueueing) {
+    using namespace sl;
+    class DepthPath final : public RenderPath {
+       public:
+        explicit DepthPath(RenderGraphPassDescription pass)
+            : m_pass(std::move(pass)) {}
+
+        Result<PreparedFrame> prepare(
+            RenderRequest, const ShaderLookup&
+        ) const override {
+            return PreparedFrame{
+                .passes = {{.description = m_pass}},
+                .depthTextures = {{.width = 8, .height = 8}},
+            };
+        }
+
+       private:
+        RenderGraphPassDescription m_pass;
+    };
+
+    constexpr FrameDepthId missing{1};
+    const DepthPath writer{
+        {.frameDepthOutput = FrameDepthOutput{.id = missing}}
+    };
+    const DepthPath reader{{
+        .colorAttachments = {{.target = SurfaceHandle{0}}},
+        .frameDepthReads = {{missing, "depthIndex"}},
+    }};
+    RecordingDevice device;
+    Renderer renderer{{}, device};
+    for (const auto* path : {&writer, &reader}) {
+        const auto r = renderer.submit({}, *path);
+        ASSERT_FALSE(r);
+        EXPECT_EQ(r.error().message(), "Undeclared frame depth texture: 1");
+        EXPECT_FALSE(renderer.tick());
+        EXPECT_TRUE(device.frame.depthAcquisitions.empty());
+    }
+}
+
 TEST(RenderViews, ResolvesFrameDepthAfterABusySlotAndBindsItToTheConsumer) {
     using namespace sl;
     class DepthPath final : public RenderPath {
@@ -914,22 +953,19 @@ TEST(RenderViews, ResolvesFrameDepthAfterABusySlotAndBindsItToTheConsumer) {
         Result<PreparedFrame> prepare(
             RenderRequest request, const ShaderLookup&
         ) const override {
-            const FrameDepthOutput output{
-                .id = {5},
-                .texture = {.width = 8, .height = 16},
-                .clearDepth = 0.5f
+            const FrameDepthOutput output{.id = {0}, .clearDepth = 0.5f};
+            const RenderGraphPassDescription reader{
+                .colorAttachments = {{.target = SurfaceHandle{0}}},
+                .frameDepthReads = {{output.id, "depthIndex"}},
             };
             return PreparedFrame{
                 .items = std::move(request.scene.items),
-                .passes = {
-                    {.description = {.frameDepthOutput = output}},
-                    {.description =
-                         {
-                             .colorAttachments = {{.target = SurfaceHandle{0}}},
-                             .frameDepthReads = {{output.id, "depthIndex"}},
-                         },
-                     .itemCount = 1},
-                },
+                .passes =
+                    {
+                        {.description = {.frameDepthOutput = output}},
+                        {.description = reader, .itemCount = 1},
+                    },
+                .depthTextures = {{.width = 8, .height = 16}},
             };
         }
     };
@@ -1115,7 +1151,13 @@ TEST(ForwardShadows, SharesDrawsAndFitsIndependentMapsForTypedViews) {
     ASSERT_TRUE(secondDepth.description.frameDepthOutput);
     const auto firstId = firstDepth.description.frameDepthOutput->id.value;
     const auto secondId = secondDepth.description.frameDepthOutput->id.value;
-    EXPECT_NE(firstId, secondId);
+    EXPECT_EQ(firstId, 0);
+    EXPECT_EQ(secondId, 1);
+    ASSERT_EQ(frame->depthTextures.size(), 2);
+    for (const auto& texture : frame->depthTextures) {
+        EXPECT_EQ(texture.width, testShadowSettings.resolution);
+        EXPECT_EQ(texture.height, testShadowSettings.resolution);
+    }
     ASSERT_EQ(firstOpaque.description.frameDepthReads.size(), 1);
     ASSERT_EQ(secondOpaque.description.frameDepthReads.size(), 1);
     EXPECT_EQ(
@@ -1196,6 +1238,7 @@ TEST(ForwardShadows, OmitsDepthWorkWithoutAConsumerOrContributingCaster) {
         ASSERT_TRUE(frame) << frame.error().message();
         ASSERT_EQ(frame->passes.size(), 1);
         EXPECT_EQ(frame->items.size(), 2);
+        EXPECT_TRUE(frame->depthTextures.empty());
         EXPECT_FALSE(frame->passes.front().description.frameDepthOutput);
         EXPECT_TRUE(frame->passes.front().description.frameDepthReads.empty());
     };

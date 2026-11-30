@@ -1,6 +1,7 @@
 #pragma once
 
 #include <kcore/Concepts.hh>
+#include <span>
 #include <vector>
 
 #include "starlight/core/Core.hh"
@@ -12,15 +13,16 @@ namespace sl {
 enum class UnavailableSurfacePolicy { fail, skipPass };
 
 struct FrameDepthId {
-    u32 value;
+    u64 value;
 };
 
 struct FrameDepthOutput {
     FrameDepthId id;
-    DepthTextureDescription texture;
     f32 clearDepth{1.0f};
 
-    Result<void> validate() const;
+    Result<void> validate(
+        std::span<const DepthTextureDescription> depthTextures
+    ) const;
 };
 
 struct FrameDepthRead {
@@ -60,7 +62,10 @@ class RenderGraph : public kc::NonCopyable, public kc::NonMovable {
         RenderGraphPassDescription description, RenderGraphPassCallback record
     );
 
-    Result<void> record(RenderPassRecorder& recorder);
+    Result<void> record(
+        RenderPassRecorder& recorder,
+        std::span<const DepthTextureDescription> depthTextures = {}
+    );
 
    private:
     std::vector<Pass> m_passes;

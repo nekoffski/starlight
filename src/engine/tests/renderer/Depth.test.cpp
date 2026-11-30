@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 
+#include <array>
+
 #include "starlight/renderer/frontend/RenderGraph.hh"
 #include "starlight/renderer/rhi/GraphicsPipeline.hh"
 
@@ -104,31 +106,83 @@ Result<void> recordEmptyPass(
     return {};
 }
 
+constexpr DepthTextureDescription frameDepthTexture{.width = 8, .height = 8};
+constexpr std::array frameDepthTextures{frameDepthTexture};
+constexpr FrameDepthOutput frameDepthOutput{.id = {0}};
+
 TEST(RenderGraph, RejectsMultipleWritersForTheSameFrameDepthOutput) {
-    const FrameDepthOutput depth{
-        .id = {1}, .texture = {.width = 8, .height = 8}
-    };
     RenderGraph graph;
-    graph.addRenderPass({.frameDepthOutput = depth}, recordEmptyPass);
-    graph.addRenderPass({.frameDepthOutput = depth}, recordEmptyPass);
+    graph.addRenderPass(
+        {.frameDepthOutput = frameDepthOutput}, recordEmptyPass
+    );
+    graph.addRenderPass(
+        {.frameDepthOutput = frameDepthOutput}, recordEmptyPass
+    );
 
     DepthRecorder recorder;
-    const auto r = graph.record(recorder);
+    const auto r = graph.record(recorder, frameDepthTextures);
     ASSERT_FALSE(r);
-    EXPECT_EQ(r.error().message(), "Conflicting frame depth output: 1");
+    EXPECT_EQ(r.error().message(), "Conflicting frame depth output: 0");
     EXPECT_EQ(recorder.depthAcquisitions, 1);
     EXPECT_EQ(recorder.passes.size(), 1);
 }
 
-TEST(RenderGraph, RejectsCubeReadsThroughThe2DDepthPath) {
-    const FrameDepthOutput cube{
-        .id = {1},
-        .texture = {.width = 8, .height = 8, .shape = TextureShape::cube},
+TEST(
+    RenderGraph,
+    AcquiresOnlyWrittenDepthTexturesAndKeepsIdenticalDeclarationsDistinct
+) {
+    constexpr std::array textures{
+        frameDepthTexture, frameDepthTexture, frameDepthTexture
     };
-    RenderGraph frameDepth;
-    frameDepth.addRenderPass({.frameDepthOutput = cube}, recordEmptyPass);
+    constexpr FrameDepthOutput lastOutput{.id = {2}};
+    RenderGraph graph;
+    graph.addRenderPass({.frameDepthOutput = lastOutput}, recordEmptyPass);
+    graph.addRenderPass(
+        {.frameDepthOutput = frameDepthOutput}, recordEmptyPass
+    );
+
     DepthRecorder recorder;
-    EXPECT_FALSE(frameDepth.record(recorder));
+    const auto r = graph.record(recorder, textures);
+    ASSERT_TRUE(r) << r.error().message();
+    EXPECT_EQ(recorder.depthAcquisitions, 2);
+    ASSERT_EQ(recorder.attachments.size(), 2);
+    const auto first =
+        recorder.attachments[0].and_then(&DepthAttachment::textureHandle);
+    const auto second =
+        recorder.attachments[1].and_then(&DepthAttachment::textureHandle);
+    ASSERT_TRUE(first);
+    ASSERT_TRUE(second);
+    EXPECT_NE(*first, *second);
+}
+
+TEST(RenderGraph, RejectsAFrameDepthReadBeforeItsWriter) {
+    RenderGraph graph;
+    graph.addRenderPass(
+        {.frameDepthReads = {{frameDepthOutput.id, "depthIndex"}}},
+        recordEmptyPass
+    );
+    graph.addRenderPass(
+        {.frameDepthOutput = frameDepthOutput}, recordEmptyPass
+    );
+
+    DepthRecorder recorder;
+    const auto r = graph.record(recorder, frameDepthTextures);
+    ASSERT_FALSE(r);
+    EXPECT_EQ(r.error().message(), "Missing frame depth output: 0");
+    EXPECT_EQ(recorder.depthAcquisitions, 0);
+    EXPECT_TRUE(recorder.passes.empty());
+}
+
+TEST(RenderGraph, RejectsCubeReadsThroughThe2DDepthPath) {
+    constexpr std::array cubeTextures{DepthTextureDescription{
+        .width = 8, .height = 8, .shape = TextureShape::cube
+    }};
+    RenderGraph frameDepth;
+    frameDepth.addRenderPass(
+        {.frameDepthOutput = frameDepthOutput}, recordEmptyPass
+    );
+    DepthRecorder recorder;
+    EXPECT_FALSE(frameDepth.record(recorder, cubeTextures));
     EXPECT_EQ(recorder.depthAcquisitions, 0);
 
     const TextureHandle texture{0, 1};
@@ -149,25 +203,23 @@ TEST(RenderGraph, RejectsCubeReadsThroughThe2DDepthPath) {
 }
 
 TEST(RenderGraph, RejectsReadingFrameDepthFromASkippedProducer) {
-    const FrameDepthOutput depth{
-        .id = {1}, .texture = {.width = 8, .height = 8}
-    };
     RenderGraph graph;
     graph.addRenderPass(
         {.label = "producer",
          .colorAttachments = {{.target = SurfaceHandle{0}}},
          .unavailableSurface = UnavailableSurfacePolicy::skipPass,
-         .frameDepthOutput = depth},
+         .frameDepthOutput = frameDepthOutput},
         recordEmptyPass
     );
     graph.addRenderPass(
-        {.frameDepthReads = {{depth.id, "depthIndex"}}}, recordEmptyPass
+        {.frameDepthReads = {{frameDepthOutput.id, "depthIndex"}}},
+        recordEmptyPass
     );
 
     DepthRecorder recorder;
     recorder.failedPass = "producer";
     recorder.failure = ErrorCode::renderSurfaceNotDrawable;
-    const auto r = graph.record(recorder);
+    const auto r = graph.record(recorder, frameDepthTextures);
     ASSERT_FALSE(r);
     EXPECT_EQ(
         r.error().message(),
