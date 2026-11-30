@@ -1,7 +1,5 @@
+#include "../sampled_depth.slangh"
 #include "shadow_view.slangh"
-
-[__AttributeUsage(_AttributeTargets.Var)]
-struct SampledDepthAttribute {};
 
 struct ShadowResources {
     // Capacity matches renderer/core/Texture.hh.

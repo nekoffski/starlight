@@ -206,6 +206,145 @@ void expectStoredDepth(
 
 class StoredDepth : public ::testing::TestWithParam<bool> {};
 
+TEST(MetalDepth, BindsAnIndexedDepthCubeAlongside2DTexturesAndASampler) {
+    auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+    auto available = NS::TransferPtr(MTL::CreateSystemDefaultDevice());
+    if (not available || not available->supportsFamily(MTL::GPUFamilyMetal3)) {
+        GTEST_SKIP() << "A Metal 3 device is required";
+    }
+    if (not kc::FileSystem{}.isFile(STARLIGHT_INDEXED_DEPTH_CUBE_SHADER)) {
+        GTEST_SKIP() << "Compile assets/shaders to test indexed depth cubes";
+    }
+
+    MetalContext context;
+    MetalResourcePool resources{{}, context};
+    const auto shader = ShaderLoader::loadShaderDescription(
+        STARLIGHT_INDEXED_DEPTH_CUBE_SHADER
+    );
+    ASSERT_TRUE(shader) << shader.error().message();
+    const auto handle = resources.createShader(*shader);
+    ASSERT_TRUE(handle) << handle.error().message();
+    const auto pipeline = resources.createGraphicsPipeline({
+        .attachmentFormats = {.color = TextureFormat::bgra8unorm},
+        .shader = *handle,
+        .vertexLayout = test::fullscreenTriangleLayout(),
+    });
+    ASSERT_TRUE(pipeline) << pipeline.error().message();
+    const auto triangle = test::uploadFullscreenTriangle(resources);
+    ASSERT_TRUE(triangle) << triangle.error().message();
+
+    constexpr u8 imageRed = 192;
+    const TextureUploadData colorData{
+        .width = 1, .height = 1, .pixels = {imageRed, 0, 0, 255}
+    };
+    const auto image = resources.createTexture(colorData);
+    ASSERT_TRUE(image) << image.error().message();
+    // Leave slot 1 occupied so both depth texture indices differ from the
+    // sampler.
+    ASSERT_TRUE(resources.createTexture(colorData));
+    ASSERT_TRUE(resources.createSampler({.filter = TextureFilter::linear}));
+    const auto sampler = resources.createSampler({
+        .filter = TextureFilter::nearest,
+        .addressMode = TextureAddressMode::clampToEdge,
+    });
+    ASSERT_TRUE(sampler) << sampler.error().message();
+    ASSERT_EQ(image->id, 0u);
+    ASSERT_EQ(sampler->id, 1u);
+
+    constexpr FrameDepthId flatDepth{0};
+    constexpr FrameDepthId cubeDepth{1};
+    constexpr std::array depthTextures{
+        DepthTextureDescription{.width = 8, .height = 8},
+        DepthTextureDescription{
+            .width = 8, .height = 8, .shape = TextureShape::cube
+        },
+    };
+    constexpr std::array faces{
+        CubeFace::positiveX, CubeFace::negativeX, CubeFace::positiveY,
+        CubeFace::negativeY, CubeFace::positiveZ, CubeFace::negativeZ,
+    };
+    constexpr f32 flatClear = 0.25f;
+    constexpr f32 positiveZClear = 0.625f;
+    const auto clear = [](RenderPassEncoder&,
+                          std::span<const FrameDepthBinding>) -> Result<void> {
+        return {};
+    };
+    RenderGraph graph;
+    const FrameDepthOutput flatOutput{.id = flatDepth, .clearDepth = flatClear};
+    graph.addRenderPass({.frameDepthOutput = flatOutput}, clear);
+    for (const auto face : faces) {
+        const FrameDepthOutput output{
+            .id = cubeDepth,
+            .target = face,
+            .clearDepth = face == CubeFace::positiveZ ? positiveZClear : 1.0f,
+        };
+        graph.addRenderPass({.frameDepthOutput = output}, clear);
+    }
+
+    const auto draw = ShaderParameterBlock::fromValue(
+        "draw", Vec4u{image->id, sampler->id, 0, 0}
+    );
+    const auto recordReadback =
+        [&](RenderPassEncoder& encoder,
+            std::span<const FrameDepthBinding> bindings) -> Result<void> {
+        if (bindings.size() != 2) {
+            return Error::unexpected(
+                ErrorCode::renderEncodingFailed,
+                "Expected a 2D and a cube depth binding"
+            );
+        }
+        const auto& flat = bindings[0];
+        const auto& cube = bindings[1];
+        EXPECT_EQ(flat.texture.id, 2u);
+        EXPECT_EQ(cube.texture.id, 3u);
+        const std::array blocks{draw, flat.parameter, cube.parameter};
+        return drawTriangle(
+            encoder, *pipeline, *triangle, blocks,
+            {.textures = {*image, flat.texture, cube.texture},
+             .samplers = {*sampler}}
+        );
+    };
+    const RenderGraphPassDescription readPass{
+        .colorAttachments = {{.target = SurfaceHandle{0}}},
+        .frameDepthReads = {
+            {flatDepth, "flatDepthIndex"},
+            {cubeDepth, "cubeDepthIndex", TextureShape::cube},
+        },
+    };
+    graph.addRenderPass(readPass, recordReadback);
+
+    auto* outputDescription = MTL::TextureDescriptor::texture2DDescriptor(
+        MTL::PixelFormatBGRA8Unorm, 1, 1, false
+    );
+    outputDescription->setStorageMode(MTL::StorageModeShared);
+    outputDescription->setUsage(MTL::TextureUsageRenderTarget);
+    auto output =
+        NS::TransferPtr(context.device().newTexture(outputDescription));
+    ASSERT_TRUE(output);
+    auto* pass = MTL::RenderPassDescriptor::renderPassDescriptor();
+    auto* color = pass->colorAttachments()->object(0);
+    color->setTexture(output.get());
+    color->setStoreAction(MTL::StoreActionStore);
+
+    auto* commands = context.commandQueue().commandBuffer();
+    MetalFrameDepthTextures depthCache{resources};
+    MetalRenderPassRecorder recorder{resources, commands, depthCache};
+    ReadbackPassRecorder readback{recorder, resources, *commands, *pass};
+    const auto r = graph.record(readback, depthTextures);
+    ASSERT_TRUE(r) << r.error().message();
+    commands->commit();
+    commands->waitUntilCompleted();
+    ASSERT_EQ(commands->status(), MTL::CommandBufferStatusCompleted)
+        << parseMetalError(commands->error());
+
+    std::array<u8, 4> pixel;
+    output->getBytes(pixel.data(), pixel.size(), MTL::Region(0, 0, 1, 1), 0);
+    EXPECT_EQ(pixel[0], imageRed);
+    EXPECT_NEAR(pixel[1], flatClear * 255.0f, 1.0f);
+    EXPECT_NEAR(pixel[2], positiveZClear * 255.0f, 1.0f);
+    EXPECT_EQ(pixel[3], 255);
+}
+
 TEST(MetalAttachments, MatchesTheActualPassFormatsBeforeBinding) {
     auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
     auto available = NS::TransferPtr(MTL::CreateSystemDefaultDevice());

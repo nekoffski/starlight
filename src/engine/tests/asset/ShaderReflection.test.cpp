@@ -244,18 +244,44 @@ TEST(ShaderReflection, IdentifiesAnnotatedDepthTextureArrays) {
     };
     depth["userAttribs"] = Json::array({depthAttribute});
     fields.push_back(depth);
-    layout["sizes"][0]["value"] = 1040;
+    Json cube = depth;
+    cube["name"] = "shadowCubes";
+    cube["binding"]["offset"] = 1040;
+    cube["type"]["elementType"]["baseShape"] = "textureCube";
+    fields.push_back(cube);
+    layout["sizes"][0]["value"] = 1056;
 
     const auto reflection = ShaderReflection::parse(metadataWithBlock(block));
     ASSERT_TRUE(reflection);
     ASSERT_EQ(reflection->resourceTables.size(), 1);
     const auto& arrays = reflection->resourceTables.front().arrays;
-    ASSERT_EQ(arrays.size(), 3);
+    ASSERT_EQ(arrays.size(), 4);
     EXPECT_EQ(arrays[0].kind, sl::ShaderResourceKind::colorTexture);
     EXPECT_EQ(arrays[1].kind, sl::ShaderResourceKind::sampler);
     EXPECT_EQ(arrays[2].kind, sl::ShaderResourceKind::depthTexture);
     EXPECT_EQ(arrays[2].offset, 1024);
     EXPECT_EQ(arrays[2].count, 2);
+    EXPECT_EQ(arrays[3].kind, sl::ShaderResourceKind::depthCube);
+    EXPECT_EQ(arrays[3].offset, 1040);
+    EXPECT_EQ(arrays[3].count, 2);
+
+    auto& cubeField = fields.back();
+    cubeField.erase("userAttribs");
+    expectInvalid(metadataWithBlock(block));
+    cubeField = cube;
+
+    auto& cubeType = cubeField["type"]["elementType"];
+    for (auto flag : {"array", "multisample"}) {
+        cubeType[flag] = true;
+        expectInvalid(metadataWithBlock(block));
+        cubeType.erase(flag);
+    }
+    cubeType["access"] = "readWrite";
+    expectInvalid(metadataWithBlock(block));
+    cubeType.erase("access");
+    cubeType["resultType"]["kind"] = "vector";
+    expectInvalid(metadataWithBlock(block));
+    cubeField = cube;
 
     fields[1]["userAttribs"] = Json::array({depthAttribute});
     expectInvalid(metadataWithBlock(block));

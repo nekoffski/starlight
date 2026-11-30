@@ -59,17 +59,19 @@ not prescribe the geometry's stride or offsets.
 
 Global parameters support constant buffers and parameter blocks containing
 ordinary data, or blocks containing arrays of sampled 2D color textures,
-sampled 2D depth textures, and samplers.
+sampled 2D and cube depth textures, and samplers.
 The loader validates names, counts, and nested layout fields and rejects
 unsupported/malformed resource layouts as `shaderParsingError`. Arrays of
 ordinary uniform values and blocks mixing data with resource arrays are not
 supported by this parser.
 
-Declare `[SampledDepth]` on a Slang `DepthTexture2D` array field. Define
-`SampledDepthAttribute` as a Slang variable attribute with no arguments.
-The loader uses the attribute in the JSON reflection to distinguish depth
-arrays from color arrays. Metal routes textures by their actual format and
-keeps their handle IDs as array indices. [Reflection parser](../src/engine/starlight/asset/loaders/ShaderReflection.cpp) ·
+Include [`sampled_depth.slangh`](../assets/shaders/sampled_depth.slangh) and
+declare `[SampledDepth]` on a Slang array of `DepthTexture2D` or
+`DepthTextureCube` entries. Entries are read-only, single-sampled textures
+with scalar float samples. The loader uses the attribute and the reflected
+texture shape to select the depth array kind. Metal routes textures by their
+native type and pixel format and uses the same handle ID as the array index.
+[Reflection parser](../src/engine/starlight/asset/loaders/ShaderReflection.cpp) ·
 [Metal binding](../src/engine/starlight/platform/metal/MetalRenderPass.cpp)
 
 [`ShaderUniform` and `ShaderResourceTable`](../src/engine/starlight/renderer/core/ShaderDataLayout.hh)
@@ -272,8 +274,10 @@ to `rgba8unorm` for linear bytes. Choose `rgba8unormSrgb` when RGB bytes are
 sRGB-encoded. Metal decodes RGB before filtering, and alpha stays linear for
 both formats. Samplers independently select nearest/linear filtering and
 repeat/clamp addressing. [Metal upload](../src/engine/starlight/platform/metal/MetalResourcePool.cpp)
-Renderer-owned depth textures can be written by one pass and sampled by a later pass
-using the same table. See [depth attachments](renderer-design.md#depth-attachments-and-draw-state).
+Renderer-owned depth textures use the same indexed binding. A depth cube
+can be sampled by direction with an indexed sampler and explicit LOD zero.
+See [depth attachments](renderer-design.md#depth-attachments-and-draw-state)
+and the [Slang readback fixture](../assets/shaders/tests/indexed_depth_cube.slang).
 
 [`MetalRenderPassEncoder`](../src/engine/starlight/platform/metal/MetalRenderPass.cpp)
 coordinates resource validation, uniform binding, and resource-table binding

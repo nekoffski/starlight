@@ -77,7 +77,12 @@ class LayoutHelper {
 
 Str valueTypeToString(ValueType format);
 
-enum class ShaderResourceKind { colorTexture, depthTexture, sampler };
+enum class ShaderResourceKind {
+    colorTexture,
+    depthTexture,
+    sampler,
+    depthCube
+};
 
 struct ShaderResourceArray {
     ShaderResourceKind kind;

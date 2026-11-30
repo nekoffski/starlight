@@ -86,6 +86,22 @@ Result<void> storeResourceId(
     return {};
 }
 
+Result<ShaderResourceKind> textureResourceKind(const MTL::Texture& texture) {
+    const auto shape = texture.textureType();
+    const bool depth = texture.pixelFormat() == MTL::PixelFormatDepth32Float;
+    if (shape == MTL::TextureType2D) {
+        return depth ? ShaderResourceKind::depthTexture
+                     : ShaderResourceKind::colorTexture;
+    }
+    if (shape == MTL::TextureTypeCube && depth) {
+        return ShaderResourceKind::depthCube;
+    }
+    return Error::unexpected(
+        kc::ErrorCode::invalidArgument,
+        "Unsupported indexed texture format or shape"
+    );
+}
+
 Result<void> encodeResourceArray(
     Bytes& bytes, const ShaderResourceArray& array,
     MetalResourcePool& resourcePool,
@@ -107,17 +123,11 @@ Result<void> encodeResourceArray(
 
     for (auto texture : dependencies.textures) {
         auto* resource = resourcePool.getTexture(texture);
-        if (resource->textureType() != MTL::TextureType2D) {
-            return Error::unexpected(
-                kc::ErrorCode::invalidArgument,
-                "Indexed texture bindings require 2D textures"
-            );
+        const auto kind = textureResourceKind(*resource);
+        if (not kind) {
+            return Error::unexpected(kind.error());
         }
-        const auto kind =
-            resource->pixelFormat() == MTL::PixelFormatDepth32Float
-                ? ShaderResourceKind::depthTexture
-                : ShaderResourceKind::colorTexture;
-        if (kind != array.kind) {
+        if (*kind != array.kind) {
             continue;
         }
 

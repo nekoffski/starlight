@@ -120,9 +120,11 @@ Result<ShaderResourceKind> parseResourceKind(const kc::Json& field) {
     const auto& resource = field.at("type").at("elementType");
     const auto kind = resource.at("kind").get<Str>();
     const bool sampledTexture =
-        kind == "resource" &&
-        resource.at("baseShape").get<Str>() == "texture2D" &&
-        resource.value("access", Str("read")) == "read";
+        kind == "resource" && resource.value("access", Str("read")) == "read" &&
+        not resource.value("array", false) &&
+        not resource.value("multisample", false);
+    const auto shape =
+        sampledTexture ? resource.at("baseShape").get<Str>() : Str{};
 
     const bool sampledDepth =
         field.contains("userAttribs") &&
@@ -133,19 +135,20 @@ Result<ShaderResourceKind> parseResourceKind(const kc::Json& field) {
         );
     if (sampledDepth) {
         const bool validDepthType =
-            sampledTexture &&
+            (shape == "texture2D" || shape == "textureCube") &&
             resource.at("resultType").at("kind") == "scalar" &&
             resource.at("resultType").at("scalarType") == "float32";
         if (not validDepthType) {
             return invalidReflection<ShaderResourceKind>(
-                "SampledDepth requires a read-only 2D scalar float texture "
-                "array"
+                "SampledDepth requires an array of read-only 2D or cube "
+                "scalar float textures"
             );
         }
-        return ShaderResourceKind::depthTexture;
+        return shape == "textureCube" ? ShaderResourceKind::depthCube
+                                      : ShaderResourceKind::depthTexture;
     }
 
-    if (sampledTexture) {
+    if (shape == "texture2D") {
         return ShaderResourceKind::colorTexture;
     }
     if (kind == "samplerState") {

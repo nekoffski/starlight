@@ -303,11 +303,10 @@ It accepts a 2D texture or a square cube through the shared
 [`TextureShape`](../src/engine/starlight/renderer/core/Texture.hh) enum.
 The render-thread caller owns its `TextureHandle` and releases it through
 `destroyTexture` after use. RHI passes can write individual cube faces.
-Metal's indexed depth texture bindings support 2D textures. A sampling pass
-declares the handle in its texture dependencies and uses
-an indexed depth texture array. Color and depth arrays can share one
-parameter block. The encoder rejects a draw that declares its active
-depth target as a sampling dependency.
+Metal binds 2D and cube depth textures through separate indexed arrays.
+A sampling pass declares the handle in its texture dependencies. Color and
+depth arrays can share one parameter block. The encoder rejects a draw that
+declares its active depth target as a sampling dependency.
 [Metal allocation](../src/engine/starlight/platform/metal/MetalResourcePool.cpp) ·
 [Metal shader bindings](../src/engine/starlight/platform/metal/MetalRenderPass.cpp)
 
