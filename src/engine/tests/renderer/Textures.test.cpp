@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <filesystem>
@@ -20,6 +21,8 @@
 #include "starlight/renderer/executor/RendererCommandDispatcher.hh"
 #include "starlight/renderer/frontend/ForwardRenderPath.hh"
 #include "starlight/renderer/frontend/Renderer.hh"
+#include "starlight/renderer/lighting/ForwardLightingParameters.hh"
+#include "starlight/renderer/lighting/PointShadowParameters.hh"
 #include "starlight/renderer/rhi/RenderPassRecorder.hh"
 
 namespace {
@@ -1295,6 +1298,108 @@ TEST(ForwardShadows, RejectsIncompatibleReceiverProgramsDuringPreparation) {
     receiver.resourceTables.clear();
     const auto missingDepthTable = prepareShadowFrame(request, programs);
     EXPECT_FALSE(missingDepthTable);
+}
+
+sl::ShaderDescription withPointShadowInputs(sl::ShaderDescription shader) {
+    using namespace sl;
+    const std::array uniforms{
+        ShaderUniform{
+            3, sizeof(ForwardPointLightParameters), "forwardPointLight"
+        },
+        ShaderUniform{
+            4, sizeof(PointShadowParameters), "pointShadowParameters"
+        },
+        ShaderUniform{5, sizeof(FrameDepthTextureIndex), "pointShadowDepth"},
+    };
+    shader.uniforms.append_range(uniforms);
+    shader.resourceTables.push_back({
+        .arrays = {
+            {.kind = ShaderResourceKind::depthCube},
+            {.kind = ShaderResourceKind::sampler}
+        },
+    });
+    return shader;
+}
+
+TEST(ForwardShadows, SuppliesDisabledPointInputsToACombinedReceiver) {
+    using namespace sl;
+    auto programs = makeShadowPrograms();
+    auto& receiver = programs.at(shadowedLitShader);
+    receiver = withPointShadowInputs(receiver);
+    auto request = shadowRequest(PrimitiveHandle{1, 1});
+    request.scene.pointLights.push_back(PointLight{});
+    request.views.push_back({.target = SurfaceHandle{1}});
+
+    const auto frame = prepareShadowFrame(request, programs);
+    ASSERT_TRUE(frame) << frame.error().message();
+    ASSERT_EQ(frame->passes.size(), 3);
+    ASSERT_EQ(frame->depthTextures.size(), 1);
+    const auto& shadowed = frame->passes[1];
+    const auto& ordinary = frame->passes[2];
+    EXPECT_EQ(frame->items[shadowed.firstItem].shader, shadowedLitShader);
+    EXPECT_EQ(frame->items[ordinary.firstItem].shader, litShader);
+    ASSERT_EQ(shadowed.description.frameDepthReads.size(), 1);
+    EXPECT_EQ(
+        shadowed.description.frameDepthReads.front().parameterName,
+        "shadowDepth"
+    );
+
+    const std::array disabled{
+        ShaderParameterBlock::fromValue(
+            "pointShadowDepth", FrameDepthTextureIndex{}
+        ),
+        ShaderParameterBlock::fromValue(
+            "pointShadowParameters", PointShadowParameters{}
+        ),
+    };
+    for (const auto& block : disabled) {
+        const auto found = std::ranges::find(
+            shadowed.parameters, block.name, &ShaderParameterBlock::name
+        );
+        ASSERT_NE(found, shadowed.parameters.end());
+        EXPECT_EQ(found->bytes, block.bytes);
+        EXPECT_FALSE(
+            std::ranges::contains(
+                ordinary.parameters, block.name, &ShaderParameterBlock::name
+            )
+        );
+    }
+    EXPECT_TRUE(frame->resources.samplers.empty());
+}
+
+TEST(ForwardShadows, RejectsIncompletePointShadowReceiverInputs) {
+    using namespace sl;
+    auto programs = makeShadowPrograms();
+    auto& receiver = programs.at(shadowedLitShader);
+    const auto directional = receiver;
+    receiver = withPointShadowInputs(directional);
+    const auto request = shadowRequest(PrimitiveHandle{1, 1});
+    receiver.uniforms.back().size = 4;
+    EXPECT_FALSE(prepareShadowFrame(request, programs));
+
+    receiver = withPointShadowInputs(directional);
+    receiver.uniforms.pop_back();
+    EXPECT_FALSE(prepareShadowFrame(request, programs));
+
+    receiver = withPointShadowInputs(directional);
+    receiver.resourceTables.back().arrays.pop_back();
+    EXPECT_FALSE(prepareShadowFrame(request, programs));
+}
+
+TEST(ForwardShadows, APointOnlyReceiverDoesNotTriggerDirectionalPasses) {
+    using namespace sl;
+    auto programs = makeShadowPrograms();
+    programs.at(shadowedLitShader) =
+        withPointShadowInputs(programs.at(litShader));
+    programs.erase(rigidDepthShader);
+    auto request = shadowRequest(PrimitiveHandle{1, 1});
+    request.scene.items.back().parameters.clear();
+
+    const auto frame = prepareShadowFrame(request, programs);
+    ASSERT_TRUE(frame) << frame.error().message();
+    ASSERT_EQ(frame->passes.size(), 1);
+    EXPECT_EQ(frame->items.front().shader, litShader);
+    EXPECT_TRUE(frame->depthTextures.empty());
 }
 
 TEST(ForwardShadows, OmitsDepthWorkWithoutAConsumerOrContributingCaster) {

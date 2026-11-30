@@ -9,6 +9,7 @@
 
 #include "starlight/renderer/core/TransformParameters.hh"
 #include "starlight/renderer/lighting/ForwardLightingParameters.hh"
+#include "starlight/renderer/lighting/PointShadowParameters.hh"
 
 namespace sl {
 namespace {
@@ -18,6 +19,7 @@ constexpr DepthState depthWrite{
 };
 constexpr std::string_view shadowViewBlock = "shadowView";
 constexpr std::string_view shadowDepthBlock = "shadowDepth";
+constexpr std::string_view pointShadowDepthBlock = "pointShadowDepth";
 
 struct DrawRange {
     u64 first;
@@ -32,20 +34,73 @@ bool hasUniform(
     return uniform != shader.uniforms.end() && uniform->size == size;
 }
 
-bool isShadowReceiver(const ShaderDescription& shader) {
-    const auto hasDepthTable = std::ranges::any_of(
-        shader.resourceTables, [](const ShaderResourceTable& table) {
+bool hasResourceArray(
+    const ShaderDescription& shader, ShaderResourceKind kind
+) {
+    return std::ranges::any_of(
+        shader.resourceTables, [kind](const ShaderResourceTable& table) {
             return std::ranges::contains(
-                table.arrays, ShaderResourceKind::depthTexture,
-                &ShaderResourceArray::kind
+                table.arrays, kind, &ShaderResourceArray::kind
             );
         }
     );
+}
 
-    return shader.entryPoints.contains(ShaderStage::vertex) &&
-           shader.entryPoints.contains(ShaderStage::fragment) &&
-           hasUniform(shader, shadowViewBlock, sizeof(Mat4f)) &&
-           hasUniform(shader, shadowDepthBlock, sizeof(Vec4u)) && hasDepthTable;
+struct ShadowReceiver {
+    ShaderHandle shader;
+    bool directional;
+    bool point;
+};
+
+using ShadowReceivers = std::unordered_map<ShaderHandle, ShadowReceiver>;
+
+Result<ShadowReceiver> reflectShadowReceiver(
+    ShaderHandle handle, const ShaderDescription& shader
+) {
+    const auto declares = [&](std::string_view name) {
+        return std::ranges::contains(
+            shader.uniforms, name, &ShaderUniform::name
+        );
+    };
+    const bool directional =
+        declares(shadowViewBlock) || declares(shadowDepthBlock);
+    const bool point = declares(pointShadowDepthBlock) ||
+                       declares(PointShadowParameters::blockName);
+    const bool validDirectional =
+        not directional ||
+        (hasUniform(shader, shadowViewBlock, sizeof(Mat4f)) &&
+         hasUniform(shader, shadowDepthBlock, sizeof(FrameDepthTextureIndex)) &&
+         hasResourceArray(shader, ShaderResourceKind::depthTexture));
+    const bool pointBlocksMatch =
+        hasUniform(
+            shader, pointShadowDepthBlock, sizeof(FrameDepthTextureIndex)
+        ) &&
+        hasUniform(
+            shader, PointShadowParameters::blockName,
+            sizeof(PointShadowParameters)
+        ) &&
+        hasUniform(
+            shader, ForwardPointLightParameters::blockName,
+            sizeof(ForwardPointLightParameters)
+        );
+    const bool pointTablesMatch =
+        hasResourceArray(shader, ShaderResourceKind::depthCube) &&
+        hasResourceArray(shader, ShaderResourceKind::sampler);
+    const bool validPoint = not point || (pointBlocksMatch && pointTablesMatch);
+    const bool hasGraphicsStages =
+        shader.entryPoints.contains(ShaderStage::vertex) &&
+        shader.entryPoints.contains(ShaderStage::fragment);
+    const bool hasShadowInputs = directional || point;
+    if (not hasGraphicsStages || not hasShadowInputs || not validDirectional ||
+        not validPoint) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Invalid forward shadow receiver shader"
+        );
+    }
+    return ShadowReceiver{
+        .shader = handle, .directional = directional, .point = point
+    };
 }
 
 Result<PreparedPass> makeOpaquePass(
@@ -87,34 +142,40 @@ Result<PreparedPass> makeOpaquePass(
     };
 }
 
-Opt<ShaderHandle> shadowReceiver(
+bool hasConfiguredReceiver(
     const RenderItem& item, const ForwardShadowSettings& shadows
 ) {
     const auto program = shadows.shaders.find(item.shader);
-    if (item.primitives.empty() || program == shadows.shaders.end()) {
-        return {};
-    }
-    return program->second.receiver;
+    return not item.primitives.empty() && program != shadows.shaders.end() &&
+           program->second.receiver.has_value();
+}
+
+bool isRigidShadowCaster(
+    const RenderItem& item, const ForwardShadowSettings& shadows
+) {
+    const auto program = shadows.shaders.find(item.shader);
+    return item.castsShadows && not item.primitives.empty() &&
+           program != shadows.shaders.end() &&
+           program->second.supportsRigidDepth;
+}
+
+bool hasShadowDrawCandidates(
+    std::span<const RenderItem> items, const ForwardShadowSettings& shadows
+) {
+    const bool hasReceiver = std::ranges::any_of(items, [&](const auto& item) {
+        return hasConfiguredReceiver(item, shadows);
+    });
+    return hasReceiver && std::ranges::any_of(items, [&](const auto& item) {
+               return isRigidShadowCaster(item, shadows);
+           });
 }
 
 Result<std::vector<RenderItem>> makeShadowCasters(
     std::span<const RenderItem> items, const ForwardShadowSettings& shadows
 ) {
-    const bool hasReceiver =
-        std::ranges::any_of(items, [&](const RenderItem& item) {
-            return shadowReceiver(item, shadows).has_value();
-        });
-    if (not hasReceiver) {
-        return std::vector<RenderItem>{};
-    }
-
     std::vector<RenderItem> casters;
     for (const auto& item : items) {
-        const auto program = shadows.shaders.find(item.shader);
-        const bool compatible = program != shadows.shaders.end() &&
-                                program->second.supportsRigidDepth;
-        if (not compatible || not item.castsShadows ||
-            item.primitives.empty()) {
+        if (not isRigidShadowCaster(item, shadows)) {
             continue;
         }
 
@@ -152,17 +213,10 @@ PreparedPass makeShadowPass(
     };
 }
 
-Result<void> validateShadowShaders(
-    const ForwardShadowSettings& shadows,
-    const RenderPath::ShaderLookup& lookupShader
+Result<void> validateRigidShadowShader(
+    ShaderHandle handle, const RenderPath::ShaderLookup& lookupShader
 ) {
-    if (not lookupShader) {
-        return Error::unexpected(
-            kc::ErrorCode::invalidArgument, "Missing shadow shader lookup"
-        );
-    }
-
-    const auto* caster = lookupShader(shadows.rigidDepth);
+    const auto* caster = lookupShader(handle);
     const bool validCaster =
         caster && caster->entryPoints.size() == 1 &&
         caster->entryPoints.contains(ShaderStage::vertex) &&
@@ -176,7 +230,19 @@ Result<void> validateShadowShaders(
             kc::ErrorCode::invalidArgument, "Invalid rigid shadow depth shader"
         );
     }
+    return {};
+}
 
+Result<ShadowReceivers> resolveShadowReceivers(
+    const ForwardShadowSettings& shadows,
+    const RenderPath::ShaderLookup& lookupShader
+) {
+    if (not lookupShader) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Missing shadow shader lookup"
+        );
+    }
+    ShadowReceivers receivers;
     for (const auto& [color, roles] : shadows.shaders) {
         if (not lookupShader(color)) {
             return Error::unexpected(
@@ -186,16 +252,20 @@ Result<void> validateShadowShaders(
         }
         if (const auto receiver = roles.receiver; receiver) {
             const auto* shader = lookupShader(*receiver);
-            if (*receiver == color || not shader ||
-                not isShadowReceiver(*shader)) {
+            if (*receiver == color || not shader) {
                 return Error::unexpected(
                     kc::ErrorCode::invalidArgument,
                     "Invalid forward shadow receiver shader"
                 );
             }
+            const auto reflected = reflectShadowReceiver(*receiver, *shader);
+            if (not reflected) {
+                return Error::unexpected(reflected.error());
+            }
+            receivers.emplace(color, *reflected);
         }
     }
-    return {};
+    return receivers;
 }
 
 }  // namespace
@@ -235,21 +305,40 @@ Result<PreparedFrame> ForwardRenderPath::prepare(
     const DrawRange opaque{.first = 0, .count = frame.items.size()};
     DrawRange casters{};
     DrawRange shadowedOpaque = opaque;
+    bool needsPointShadowInputs = false;
     const auto hasCamera = [](const RenderView& view) {
         return view.camera.has_value();
     };
     const bool canPrepareShadows =
         m_shadows && light->intensity > 0.0f &&
-        std::ranges::any_of(request.views, hasCamera);
+        std::ranges::any_of(request.views, hasCamera) &&
+        hasShadowDrawCandidates(frame.items, *m_shadows);
     if (canPrepareShadows) {
-        auto casterItems = makeShadowCasters(frame.items, *m_shadows);
-        if (not casterItems) {
-            return Error::unexpected(casterItems.error());
+        const auto receivers = resolveShadowReceivers(*m_shadows, lookupShader);
+        if (not receivers) {
+            return Error::unexpected(receivers.error());
         }
-        if (not casterItems->empty()) {
-            const auto r = validateShadowShaders(*m_shadows, lookupShader);
+        const auto directionalReceiver =
+            [&](const RenderItem& item) -> const ShadowReceiver* {
+            const auto receiver = receivers->find(item.shader);
+            const bool usesReceiver = not item.primitives.empty() &&
+                                      receiver != receivers->end() &&
+                                      receiver->second.directional;
+            return usesReceiver ? &receiver->second : nullptr;
+        };
+        const bool hasDirectionalReceiver =
+            std::ranges::any_of(frame.items, [&](const RenderItem& item) {
+                return directionalReceiver(item) != nullptr;
+            });
+        if (hasDirectionalReceiver) {
+            const auto r =
+                validateRigidShadowShader(m_shadows->rigidDepth, lookupShader);
             if (not r) {
                 return Error::unexpected(r.error());
+            }
+            auto casterItems = makeShadowCasters(frame.items, *m_shadows);
+            if (not casterItems) {
+                return Error::unexpected(casterItems.error());
             }
 
             const bool needsOrdinaryDraws =
@@ -268,9 +357,9 @@ Result<PreparedFrame> ForwardRenderPath::prepare(
                 std::span(frame.items)
                     .subspan(shadowedOpaque.first, shadowedOpaque.count);
             for (auto& item : colorItems) {
-                const auto shader = shadowReceiver(item, *m_shadows);
-                if (shader) {
-                    item.shader = *shader;
+                if (const auto* receiver = directionalReceiver(item)) {
+                    item.shader = receiver->shader;
+                    needsPointShadowInputs |= receiver->point;
                 }
             }
 
@@ -296,6 +385,19 @@ Result<PreparedFrame> ForwardRenderPath::prepare(
                 Str{shadowViewBlock}, *projection
             );
             view.parameters.push_back(shadowView);
+            if (needsPointShadowInputs) {
+                view.parameters.push_back(
+                    ShaderParameterBlock::fromValue(
+                        Str{PointShadowParameters::blockName},
+                        PointShadowParameters{}
+                    )
+                );
+                view.parameters.push_back(
+                    ShaderParameterBlock::fromValue(
+                        Str{pointShadowDepthBlock}, FrameDepthTextureIndex{}
+                    )
+                );
+            }
             const DepthTextureDescription texture{
                 .width = m_shadows->resolution,
                 .height = m_shadows->resolution,

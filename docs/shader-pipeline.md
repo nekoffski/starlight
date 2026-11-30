@@ -367,8 +367,11 @@ units. [CPU packing](../src/engine/starlight/renderer/lighting/ForwardLightingPa
 
 The shader uses inverse-square attenuation, with a distance floor of `0.01`
 and a squared quartic fade that reaches zero at range. A coincident light
-contributes zero. Both receiver variants add the point contribution separately
-from the directional shadow term. [Shader attenuation](../assets/shaders/lighting/forward_point_light.slangh)
+contributes zero. The stock shadowed variant evaluates point and directional
+visibility independently. During directional shadow rendering the forward
+path supplies a disabled point map, which leaves the point contribution visible.
+[Shader attenuation](../assets/shaders/lighting/forward_point_light.slangh) ·
+[Combined receiver](../assets/shaders/metallic_roughness_shadowed.slang)
 
 ## Engine-thread asset ownership
 

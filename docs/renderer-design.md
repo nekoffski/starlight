@@ -179,13 +179,17 @@ selections and the item-local `transform` block. The path reuses the caster draw
 range across views. Each consuming view fits its own projection and declares a
 separate stored-depth output and read.
 
-The shadowed opaque pass substitutes each registered receiver variant.
+The directional shadowed opaque pass substitutes registered receiver variants
+whose reflection declares the directional shadow interface.
 When every view uses shadows, preparation substitutes the variants in the
 frame's existing color items. Mixed frames keep one ordinary color range and
 one shadowed color range, each shared by the views that use it.
 The writer and reader share the `shadowView` matrix. The reader gets the
 `shadowDepth` table index from the graph. These names are reserved for
-path-supplied blocks in shadowed passes. Views without a typed camera and
+path-supplied blocks in shadowed passes. Receiver variants can declare a point
+shadow interface alongside the directional one. The stock metallic–roughness
+variant supports both, and the directional path supplies disabled point
+shadow inputs when it selects that variant. Views without a typed camera and
 frames without a contributing shadow branch use the original draws.
 [Forward preparation](../src/engine/starlight/renderer/frontend/ForwardRenderPath.cpp)
 

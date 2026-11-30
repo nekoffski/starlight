@@ -74,7 +74,9 @@ float3 viewDirection(float3 worldPosition) {
     return normalizeLightingDirection(-viewPosition);
 }
 
-float3 shadeMetallicRoughness(VertexOutput input, float3 color, float directionalVisibility) {
+float3 shadeMetallicRoughness(
+    VertexOutput input, float3 color, float directionalVisibility, float pointVisibility
+) {
     float3 normal = normalizeLightingDirection(
         mul(view.worldToView, float4(input.worldNormal, 0.0)).xyz
     );
@@ -94,7 +96,7 @@ float3 shadeMetallicRoughness(VertexOutput input, float3 color, float directiona
     }
 
     float4 pointColor = forwardPointLight.colorAndIntensity;
-    if (pointColor.w > 0.0) {
+    if (pointColor.w > 0.0 && pointVisibility > 0.0) {
         float4 pointPosition = forwardPointLight.positionAndRange;
         float3 displacement = pointPosition.xyz - input.worldPosition;
         float attenuation = pointLightAttenuation(displacement, pointPosition.w);
@@ -106,7 +108,7 @@ float3 shadeMetallicRoughness(VertexOutput input, float3 color, float directiona
                 normal, toLight, toView, color,
                 surface.perceptualRoughness, surface.metallic
             );
-            direct += response * pointColor.rgb * pointColor.w * attenuation;
+            direct += response * pointColor.rgb * pointColor.w * attenuation * pointVisibility;
         }
     }
     return direct;
