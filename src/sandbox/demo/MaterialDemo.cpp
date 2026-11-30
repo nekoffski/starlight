@@ -11,7 +11,8 @@ constexpr Vec3f orbitCenter{0.0f, 1.1f, 0.0f};
 }  // namespace
 
 MaterialDemo::MaterialDemo(Application& app, WindowId)
-    : m_materialScene(app.assets()), m_cameraController(orbitCenter) {
+    : m_materialScene(app.assets(), MaterialScene::PointShadows::disabled),
+      m_cameraController(orbitCenter) {
     const Vec3f cameraOffset{0.0f, 2.0f, 8.8f};
     kc::unwrap(m_camera.setPose(
         {.position = orbitCenter + cameraOffset,

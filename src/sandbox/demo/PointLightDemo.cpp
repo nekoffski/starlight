@@ -22,7 +22,8 @@ Vec3f lightPosition(f32 angle) {
 }  // namespace
 
 PointLightDemo::PointLightDemo(Application& app, WindowId)
-    : m_materialScene(app.assets()), m_cameraController(orbitCenter) {
+    : m_materialScene(app.assets(), MaterialScene::PointShadows::enabled),
+      m_cameraController(orbitCenter) {
     m_lightEntity = kc::unwrap(m_materialScene.scene().addPointLight({
         .position = lightPosition(m_lightAngle),
         .color = {0.22f, 0.55f, 1.0f},

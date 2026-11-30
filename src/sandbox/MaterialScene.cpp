@@ -11,7 +11,7 @@
 
 namespace sl::sandbox {
 
-MaterialScene::MaterialScene(AssetSystem& assets) {
+MaterialScene::MaterialScene(AssetSystem& assets, PointShadows pointShadows) {
     const auto shader =
         kc::unwrap(assets.loadShader("shaders/metallic_roughness.metallib"));
     m_shadowedShader = kc::unwrap(
@@ -30,18 +30,29 @@ MaterialScene::MaterialScene(AssetSystem& assets) {
         .pixels = {240, 240, 240, 255},
     }));
     const auto sampler = kc::unwrap(assets.createSampler({}));
+    if (pointShadows == PointShadows::enabled) {
+        m_pointShadowSampler = kc::unwrap(assets.createSampler({
+            .filter = TextureFilter::nearest,
+            .addressMode = TextureAddressMode::clampToEdge,
+        }));
+    }
     kc::unwrap(assets.waitForPending());
 
-    m_drawOptions.path =
-        std::make_shared<const ForwardRenderPath>(ForwardShadowSettings{
-            .rigidDepth = kc::unwrap(m_rigidDepthShader.handle()),
-            .shaders =
-                {{kc::unwrap(shader.handle()),
-                  {.supportsRigidDepth = true,
-                   .receiver = kc::unwrap(m_shadowedShader.handle())}}},
-            .coverage = {.shadowDistance = 16.0f, .casterReach = 5.0f},
-            .resolution = 2048,
-        });
+    ForwardShadowSettings shadows{
+        .rigidDepth = kc::unwrap(m_rigidDepthShader.handle()),
+        .shaders =
+            {{kc::unwrap(shader.handle()),
+              {.supportsRigidDepth = true,
+               .receiver = kc::unwrap(m_shadowedShader.handle())}}},
+        .coverage = {.shadowDistance = 16.0f, .casterReach = 5.0f},
+        .resolution = 2048,
+    };
+    if (pointShadows == PointShadows::enabled) {
+        shadows.point = ForwardPointShadowSettings{
+            .sampler = kc::unwrap(m_pointShadowSampler.handle()),
+        };
+    }
+    m_drawOptions.path = std::make_shared<const ForwardRenderPath>(shadows);
 
     const auto makeMaterial = [&](MetallicRoughnessParameters surface,
                                   Vec4f color, bool castsShadows) {

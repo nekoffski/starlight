@@ -66,8 +66,9 @@ If `xcrun metal --version` reports a missing toolchain, install it using
 installation, run `xcrun --kill-cache` and retry `xcrun metal --version`.
 Shader outputs are ignored and must be regenerated when sources change. The
 sandbox shows a blue point light orbiting matte, glossy, and copper-colored
-spheres. The directional light still casts shadows. Use WASD to orbit the
-camera and Q/E to zoom. The Vulkan backend is a stub.
+spheres. The point light casts moving shadows alongside the directional light's
+fixed shadows. Use WASD to orbit the camera and Q/E to zoom. The Vulkan backend
+is a stub.
 
 To switch to `MaterialDemo` or the spinning-cube `ShadowDemo`, change the
 demo include and the `DemoRunner::run` template argument in

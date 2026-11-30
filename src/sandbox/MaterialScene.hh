@@ -1,6 +1,7 @@
 #pragma once
 
 #include "starlight/app/Application.hh"
+#include "starlight/asset/Sampler.hh"
 #include "starlight/asset/Shader.hh"
 #include "starlight/scene/Scene.hh"
 
@@ -8,7 +9,9 @@ namespace sl::sandbox {
 
 class MaterialScene {
    public:
-    explicit MaterialScene(AssetSystem& assets);
+    enum class PointShadows { disabled, enabled };
+
+    explicit MaterialScene(AssetSystem& assets, PointShadows pointShadows);
 
     Scene& scene() { return m_scene; }
     const Scene& scene() const { return m_scene; }
@@ -16,9 +19,10 @@ class MaterialScene {
 
    private:
     Scene m_scene;
-    // The render path keeps handles for these shader variants.
+    // The render path keeps handles for these resources.
     ShaderRef m_rigidDepthShader;
     ShaderRef m_shadowedShader;
+    SamplerRef m_pointShadowSampler;
     DrawOptions m_drawOptions{.clearColor = {0.025f, 0.035f, 0.06f, 1.0f}};
 };
 
