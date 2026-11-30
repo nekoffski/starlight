@@ -1096,6 +1096,10 @@ constexpr sl::ShaderHandle rigidDepthShader{10, 1};
 constexpr sl::ShaderHandle litShader{11, 1};
 constexpr sl::ShaderHandle unlitShader{12, 1};
 constexpr sl::ShaderHandle shadowedLitShader{13, 1};
+constexpr sl::ForwardPointShadowSettings testPointShadows{
+    .sampler = {4, 1},
+    .resolution = 16,
+};
 
 const sl::ForwardShadowSettings testShadowSettings{
     .rigidDepth = rigidDepthShader,
@@ -1402,6 +1406,170 @@ TEST(ForwardShadows, APointOnlyReceiverDoesNotTriggerDirectionalPasses) {
     EXPECT_TRUE(frame->depthTextures.empty());
 }
 
+TEST(
+    ForwardShadows,
+    SharesOnePointCubeAcrossViewsAndKeepsDirectionalMapsPerCamera
+) {
+    using namespace sl;
+    auto programs = makeShadowPrograms();
+    auto& receiver = programs.at(shadowedLitShader);
+    receiver = withPointShadowInputs(receiver);
+    auto settings = testShadowSettings;
+    settings.point = testPointShadows;
+
+    for (const bool sun : {false, true}) {
+        for (const bool point : {false, true}) {
+            SCOPED_TRACE(
+                ::testing::Message() << "sun=" << sun << ", point=" << point
+            );
+            auto request = shadowRequest(PrimitiveHandle{1, 1});
+            if (not sun) {
+                request.scene.directionalLights.clear();
+            }
+            auto& pointLight = request.scene.pointLights.emplace_back();
+            if (not point) {
+                pointLight.castsShadows = false;
+            }
+            request.views.push_back({.target = SurfaceHandle{1}});
+            const auto frame = prepareShadowFrame(request, programs, settings);
+            ASSERT_TRUE(frame) << frame.error().message();
+            ASSERT_EQ(
+                frame->depthTextures.size(), unsigned(point) + unsigned(sun)
+            );
+            ASSERT_EQ(
+                frame->passes.size(), 2u + 6u * unsigned(point) + unsigned(sun)
+            );
+
+            const auto& cameraView =
+                frame->passes[6u * unsigned(point) + unsigned(sun)];
+            const auto& otherView = frame->passes.back();
+            EXPECT_EQ(
+                frame->items[cameraView.firstItem].shader,
+                sun || point ? shadowedLitShader : litShader
+            );
+            EXPECT_EQ(
+                frame->items[otherView.firstItem].shader,
+                point ? shadowedLitShader : litShader
+            );
+            EXPECT_EQ(frame->resources.samplers.size(), unsigned(point));
+            if (not point) {
+                continue;
+            }
+
+            ASSERT_EQ(frame->depthTextures.front().shape, TextureShape::cube);
+            EXPECT_EQ(
+                frame->depthTextures.front().width, testPointShadows.resolution
+            );
+            for (u32 i = 0; i < 6; ++i) {
+                const auto& faceWriter = frame->passes[i];
+                ASSERT_TRUE(faceWriter.description.frameDepthOutput);
+                const auto& output = *faceWriter.description.frameDepthOutput;
+                EXPECT_EQ(output.id.value, 0u);
+                const auto* face = std::get_if<CubeFace>(&output.target);
+                ASSERT_NE(face, nullptr);
+                EXPECT_EQ(u32(*face), i);
+                EXPECT_EQ(
+                    faceWriter.firstItem, frame->passes.front().firstItem
+                );
+            }
+            const auto checkCubeRead = [](const PreparedPass& pass) {
+                ASSERT_FALSE(pass.description.frameDepthReads.empty());
+                const auto& read = pass.description.frameDepthReads.back();
+                EXPECT_EQ(read.id.value, 0u);
+                EXPECT_EQ(read.expectedShape, TextureShape::cube);
+                EXPECT_EQ(read.parameterName, "pointShadowDepth");
+            };
+            checkCubeRead(cameraView);
+            checkCubeRead(otherView);
+            EXPECT_EQ(cameraView.firstItem, otherView.firstItem);
+            const auto inactiveSun = std::ranges::find(
+                otherView.parameters, "shadowDepth", &ShaderParameterBlock::name
+            );
+            ASSERT_NE(inactiveSun, otherView.parameters.end());
+            EXPECT_EQ(
+                inactiveSun->bytes, ShaderParameterBlock::fromValue(
+                                        "shadowDepth", FrameDepthTextureIndex{}
+                                    )
+                                        .bytes
+            );
+        }
+    }
+}
+
+TEST(ForwardShadows, ValidatesPointSettingsOnlyWhenAReceiverCanUseTheMap) {
+    using namespace sl;
+    auto programs = makeShadowPrograms();
+    auto& receiver = programs.at(shadowedLitShader);
+    const auto directionalOnly = receiver;
+    auto settings = testShadowSettings;
+    settings.point = testPointShadows;
+    auto request = shadowRequest(PrimitiveHandle{1, 1});
+    request.scene.directionalLights.clear();
+    request.scene.pointLights.push_back(PointLight{.castsShadows = true});
+
+    const auto ordinary = prepareShadowFrame(request, programs, settings);
+    ASSERT_TRUE(ordinary) << ordinary.error().message();
+    EXPECT_TRUE(ordinary->depthTextures.empty());
+    receiver = withPointShadowInputs(directionalOnly);
+
+    settings.point->nearPlane = request.scene.pointLights.front().range;
+    EXPECT_FALSE(prepareShadowFrame(request, programs, settings));
+    settings.point = testPointShadows;
+    settings.point->sampler = {};
+    EXPECT_FALSE(prepareShadowFrame(request, programs, settings));
+    settings.point = testPointShadows;
+    settings.point->receiverBias = -1.0f;
+    EXPECT_FALSE(prepareShadowFrame(request, programs, settings));
+    settings.point = testPointShadows;
+    settings.point->resolution = 0;
+    EXPECT_FALSE(prepareShadowFrame(request, programs, settings));
+
+    request.scene.pointLights.front().intensity = 0.0f;
+    const auto dark = prepareShadowFrame(request, programs, settings);
+    ASSERT_TRUE(dark) << dark.error().message();
+    EXPECT_TRUE(dark->depthTextures.empty());
+    request.scene.pointLights.front().intensity = 1.0f;
+    request.scene.items.back().castsShadows = false;
+    const auto withoutCasters = prepareShadowFrame(request, programs, settings);
+    ASSERT_TRUE(withoutCasters) << withoutCasters.error().message();
+    EXPECT_TRUE(withoutCasters->depthTextures.empty());
+}
+
+TEST(ForwardShadows, AddsThePointSamplerOnlyToPointCapableReceivers) {
+    using namespace sl;
+    constexpr ShaderHandle pointColor{20, 1};
+    constexpr ShaderHandle pointReceiver{21, 1};
+    auto programs = makeShadowPrograms();
+    programs.emplace(pointColor, programs.at(litShader));
+    programs.emplace(
+        pointReceiver, withPointShadowInputs(programs.at(litShader))
+    );
+    auto settings = testShadowSettings;
+    settings.shaders[pointColor].receiver = pointReceiver;
+    settings.point = testPointShadows;
+    auto request = shadowRequest(PrimitiveHandle{1, 1});
+    auto pointItem = request.scene.items.front();
+    pointItem.shader = pointColor;
+    request.scene.items.push_back(std::move(pointItem));
+    request.scene.pointLights.push_back(PointLight{.castsShadows = true});
+
+    const auto frame = prepareShadowFrame(request, programs, settings);
+    ASSERT_TRUE(frame) << frame.error().message();
+    ASSERT_EQ(frame->passes.size(), 8);
+    const auto& opaque = frame->passes.back();
+    EXPECT_EQ(opaque.itemCount, 3u);
+    EXPECT_EQ(frame->items[opaque.firstItem].shader, shadowedLitShader);
+    EXPECT_TRUE(
+        frame->items[opaque.firstItem].sampledResources.samplers.empty()
+    );
+    const auto& point = frame->items[opaque.firstItem + 2];
+    EXPECT_EQ(point.shader, pointReceiver);
+    EXPECT_EQ(
+        point.sampledResources.samplers, (std::vector{testPointShadows.sampler})
+    );
+    EXPECT_EQ(frame->resources.samplers, point.sampledResources.samplers);
+}
+
 TEST(ForwardShadows, OmitsDepthWorkWithoutAConsumerOrContributingCaster) {
     using namespace sl;
     const auto request = shadowRequest(PrimitiveHandle{1, 1});
@@ -1470,6 +1638,60 @@ class ShadowDevice final : public RecordingDevice {
         EXPECT_EQ(programs.erase(handle), 1);
     }
 };
+
+TEST(
+    ForwardShadows,
+    AcceptedPointFramesRetainPositionsAndDrainBeforeSamplerRelease
+) {
+    using namespace sl;
+    ShadowDevice device;
+    auto& receiver = device.programs.at(shadowedLitShader);
+    receiver = withPointShadowInputs(receiver);
+    device.busyAttempts = 1;
+    Renderer renderer{{}, device};
+    const auto primitive = renderer.createPrimitive(ProceduralGeometry::cube());
+    ASSERT_TRUE(primitive);
+    auto request = shadowRequest(*primitive);
+    request.scene.directionalLights.clear();
+    request.scene.pointLights.push_back(PointLight{.castsShadows = true});
+    auto settings = testShadowSettings;
+    settings.point = testPointShadows;
+    const ForwardRenderPath path{settings};
+
+    std::vector<Bytes> expected;
+    for (const f32 x : {-1.0f, 2.0f}) {
+        request.scene.pointLights.front().position.x = x;
+        const auto light =
+            ForwardPointLightParameters::fromLights(request.scene.pointLights);
+        ASSERT_TRUE(light);
+        expected.push_back(
+            ShaderParameterBlock::fromValue("forwardPointLight", *light).bytes
+        );
+        const auto queued = renderer.submit(request, path);
+        ASSERT_TRUE(queued) << queued.error().message();
+    }
+    request.scene.pointLights.front().position.x = 9.0f;
+    renderer.destroySampler(testPointShadows.sampler);
+    EXPECT_FALSE(device.recordingError.valid())
+        << device.recordingError.message();
+    EXPECT_EQ(
+        device.events, (std::vector<std::string>{
+                           "busy", "submit", "submit", "idle", "destroy sampler"
+                       })
+    );
+    ASSERT_EQ(device.frame.depthAcquisitions.size(), 2);
+
+    std::vector<Bytes> observed;
+    for (const auto& binding : device.frame.bindings) {
+        const auto light = std::ranges::find(
+            binding, "forwardPointLight", &ShaderParameterBlock::name
+        );
+        if (light != binding.end()) {
+            observed.push_back(light->bytes);
+        }
+    }
+    EXPECT_EQ(observed, expected);
+}
 
 TEST(
     ForwardShadows, CommandsOwnPathsUntilPreparationAndAcceptRefreshedShaders

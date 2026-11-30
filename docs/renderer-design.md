@@ -170,27 +170,30 @@ Settings provide a shared rigid depth shader and registrations keyed by ordinary
 color shader handle. Each registration can enable rigid casting, supply a
 receiver variant, or do both. When preparing a shadowed frame, the path uses
 live shader reflection to validate these registrations and the depth and receiver
-binding contracts. The caller retains the shader assets used by the path.
+binding contracts. Optional point shadow settings supply the cube resolution,
+near plane, world-space receiver bias, and a nearest, clamp-to-edge sampler.
+The caller retains the shader and sampler assets used by the path.
 
 A view with typed camera matrices gets a shadow pass when a directional light
 contributes and the scene has both a registered receiver and an opted-in caster
 using a shader registered for rigid depth. Caster draws use the original primitive
 selections and the item-local `transform` block. The path reuses the caster draw
 range across views. Each consuming view fits its own projection and declares a
-separate stored-depth output and read.
+separate stored-depth output and read. A contributing point light with
+`castsShadows` enabled uses the same caster range when point settings and
+a point-capable receiver are present. The path records six faces into one
+frame-local depth cube and shares its read across views.
 
-The directional shadowed opaque pass substitutes registered receiver variants
-whose reflection declares the directional shadow interface.
-When every view uses shadows, preparation substitutes the variants in the
-frame's existing color items. Mixed frames keep one ordinary color range and
-one shadowed color range, each shared by the views that use it.
-The writer and reader share the `shadowView` matrix. The reader gets the
-`shadowDepth` table index from the graph. These names are reserved for
-path-supplied blocks in shadowed passes. Receiver variants can declare a point
-shadow interface alongside the directional one. The stock metallic–roughness
-variant supports both, and the directional path supplies disabled point
-shadow inputs when it selects that variant. Views without a typed camera and
-frames without a contributing shadow branch use the original draws.
+The shadowed opaque passes use one shared color range with registered
+receivers for the active shadow modes. Views that use neither mode draw
+the ordinary color range. A receiver can be selected in a view where one of
+its reflected shadow maps is unavailable. Receiver shaders check map
+availability before sampling. A camera-less view can consume the point map
+and still supplies any required camera block through its explicit parameters.
+The directional writer and receiver share the `shadowView` matrix. Each receiver
+gets the `shadowDepth` or `pointShadowDepth` table index from the graph. These
+names are reserved for path-supplied blocks in shadowed passes. The point shadow
+sampler is a dependency of the frame and of the draws that can sample it.
 [Forward preparation](../src/engine/starlight/renderer/frontend/ForwardRenderPath.cpp)
 
 For each item, recording selects view blocks the same way as acceptance.
@@ -395,7 +398,8 @@ limits, independent camera transforms, and nearly vertical lights.
 The implemented backend is Metal. `Platform::createRenderDevice()` selects it
 for Metal builds; the Vulkan branch has no device implementation. The renderer
 has no compute or copy passes or offscreen color outputs. The stock forward path
-supports one world-space directional light and one point light. The sandbox's
+supports one world-space directional light and one point light with shadows.
+The sandbox's
 [material scene](../src/sandbox/MaterialScene.cpp) uses one shared sphere
 upload for three surfaces and casts hard shadows through the forward path.
 `MaterialScene` owns the scene, draw options, and shader references for the

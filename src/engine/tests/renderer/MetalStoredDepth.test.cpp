@@ -976,6 +976,7 @@ struct ShadowReceiverCase {
     // Point contribution at the upper left, upper right, and lower left probes.
     std::array<int, 3> pointContribution{};
     std::vector<PointLight> pointLights;
+    bool comparePointShadows{false};
 };
 
 std::ostream& operator<<(
@@ -1077,7 +1078,7 @@ TEST_P(ShadowReceivers, PreparedForwardPassesMoveTheShadowWithTheCaster) {
     depth->setLoadAction(MTL::LoadActionClear);
     depth->setStoreAction(MTL::StoreActionDontCare);
 
-    const ForwardRenderPath path{{
+    ForwardShadowSettings settings{
         .rigidDepth = caster,
         .shaders =
             {
@@ -1086,7 +1087,19 @@ TEST_P(ShadowReceivers, PreparedForwardPassesMoveTheShadowWithTheCaster) {
             },
         .coverage = {.shadowDistance = 0.7f, .casterReach = 0.3f},
         .resolution = size,
-    }};
+    };
+    if (sample.comparePointShadows) {
+        const auto shadowSampler = resources.createSampler({
+            .filter = TextureFilter::nearest,
+            .addressMode = TextureAddressMode::clampToEdge,
+        });
+        ASSERT_TRUE(shadowSampler) << shadowSampler.error().message();
+        settings.point = ForwardPointShadowSettings{
+            .sampler = *shadowSampler,
+            .resolution = 128,
+        };
+    }
+    const ForwardRenderPath path{settings};
     const RenderPath::ShaderLookup lookupShader =
         [&](ShaderHandle handle) -> const ShaderDescription* {
         const auto* shader = resources.getShader(handle);
@@ -1136,7 +1149,15 @@ TEST_P(ShadowReceivers, PreparedForwardPassesMoveTheShadowWithTheCaster) {
     };
 
     MetalFrameDepthTextures depthTextures{resources};
-    for (const f32 casterX : {-0.47f, 0.47f}) {
+    std::array<u8, 3> ordinaryPointPixels{};
+    for (const bool secondFrame : {false, true}) {
+        const f32 casterX =
+            secondFrame && not sample.comparePointShadows ? 0.47f : -0.47f;
+        const bool pointShadows = secondFrame && sample.comparePointShadows;
+        auto pointLights = sample.pointLights;
+        if (sample.comparePointShadows && not pointShadows) {
+            pointLights.front().castsShadows = false;
+        }
         // The angled light moves the shadow above the caster in the camera
         // view.
         const auto transform = glm::translate(identity, Vec3f{casterX, 0, 0});
@@ -1152,7 +1173,7 @@ TEST_P(ShadowReceivers, PreparedForwardPassesMoveTheShadowWithTheCaster) {
                             {makeItem(PrimitiveHandle{1, 1}, lit, identity),
                              std::move(casterItem)},
                         .directionalLights = {light},
-                        .pointLights = sample.pointLights,
+                        .pointLights = std::move(pointLights),
                     },
                 .views = {{.target = SurfaceHandle{0}, .camera = camera}},
                 .resources = materialResources,
@@ -1160,7 +1181,7 @@ TEST_P(ShadowReceivers, PreparedForwardPassesMoveTheShadowWithTheCaster) {
             lookupShader
         );
         ASSERT_TRUE(frame) << frame.error().message();
-        ASSERT_EQ(frame->passes.size(), 2);
+        ASSERT_EQ(frame->passes.size(), pointShadows ? 8 : 2);
 
         RenderGraph graph;
         for (const auto& prepared : frame->passes) {
@@ -1238,6 +1259,24 @@ TEST_P(ShadowReceivers, PreparedForwardPassesMoveTheShadowWithTheCaster) {
         const auto intensity = [&](u32 x, u32 y) {
             return pixels[(y * size + x) * channels];
         };
+        if (sample.comparePointShadows) {
+            const u8 topRed = pixels[(8 * size + 8) * channels + 2];
+            const u8 bottomRed = pixels[(23 * size + 8) * channels + 2];
+            const u8 bottomBlue = intensity(8, 23);
+            EXPECT_LE(intensity(8, 8), 1);
+            EXPECT_GT(topRed, 0);
+            EXPECT_GT(bottomBlue, 0);
+            if (pointShadows) {
+                EXPECT_NEAR(topRed, ordinaryPointPixels[0], 1);
+                EXPECT_NEAR(bottomRed, bottomBlue, 1);
+                EXPECT_LT(bottomRed, ordinaryPointPixels[1]);
+                EXPECT_NEAR(bottomBlue, ordinaryPointPixels[2], 1);
+            } else {
+                EXPECT_GT(bottomRed, bottomBlue);
+                ordinaryPointPixels = {topRed, bottomRed, bottomBlue};
+            }
+            continue;
+        }
         const bool casterOnLeft = casterX < 0.0f;
         const auto left = casterOnLeft ? sample.shadowed : sample.lit;
         const auto right = casterOnLeft ? sample.lit : sample.shadowed;
@@ -1286,6 +1325,15 @@ INSTANTIATE_TEST_SUITE_P(
             .pointContribution = {7, 29, 2},
             .pointLights =
                 {{.position = {0.75f, 0.46875f, 1.4f}, .range = 12.0f}},
+        },
+        ShadowReceiverCase{
+            .name = "PointAndDirectionalShadows",
+            .pointLights =
+                {{.position = {-0.46875f, 0.85f, 1.4f},
+                  .color = {1.0f, 0.0f, 0.0f},
+                  .intensity = 4.0f,
+                  .range = 6.0f}},
+            .comparePointShadows = true,
         }
     ),
     [](const ::testing::TestParamInfo<ShadowReceiverCase>& info) {

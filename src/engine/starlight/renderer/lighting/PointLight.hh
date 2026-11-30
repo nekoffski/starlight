@@ -10,6 +10,7 @@ struct PointLight {
     Vec3f color{1.0f};
     f32 intensity{1.0f};
     f32 range{1.0f};
+    bool castsShadows{true};
 
     Result<void> validate() const;
 };

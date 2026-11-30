@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <ranges>
 #include <span>
 #include <string_view>
@@ -10,6 +11,7 @@
 #include "starlight/renderer/core/TransformParameters.hh"
 #include "starlight/renderer/lighting/ForwardLightingParameters.hh"
 #include "starlight/renderer/lighting/PointShadowParameters.hh"
+#include "starlight/renderer/lighting/PointShadowProjection.hh"
 
 namespace sl {
 namespace {
@@ -50,6 +52,18 @@ struct ShadowReceiver {
     ShaderHandle shader;
     bool directional;
     bool point;
+};
+
+struct ShadowModes {
+    bool directional{false};
+    bool point{false};
+
+    bool any() const { return directional || point; }
+
+    bool uses(const ShadowReceiver& receiver) const {
+        return (directional && receiver.directional) ||
+               (point && receiver.point);
+    }
 };
 
 using ShadowReceivers = std::unordered_map<ShaderHandle, ShadowReceiver>;
@@ -200,17 +214,63 @@ Result<std::vector<RenderItem>> makeShadowCasters(
 }
 
 PreparedPass makeShadowPass(
-    const FrameDepthOutput& output, DrawRange casters,
+    Str label, const FrameDepthOutput& output, DrawRange casters,
     const ShaderParameterBlock& projection
 ) {
     return PreparedPass{
-        .description =
-            {.label = "Directional Shadow Pass", .frameDepthOutput = output},
+        .description = {.label = std::move(label), .frameDepthOutput = output},
         .depth = depthWrite,
         .parameters = {projection},
         .firstItem = casters.first,
         .itemCount = casters.count,
     };
+}
+
+struct PreparedPointShadow {
+    DepthTextureDescription texture;
+    std::vector<PreparedPass> passes;
+};
+
+Result<PreparedPointShadow> makePointShadow(
+    const PointLight& light, const ForwardPointShadowSettings& settings,
+    DrawRange casters, FrameDepthId id
+) {
+    const bool validBias =
+        std::isfinite(settings.receiverBias) && settings.receiverBias >= 0.0f;
+    if (not validBias || not settings.sampler.valid()) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Invalid point shadow bias or sampler"
+        );
+    }
+
+    PreparedPointShadow shadow{
+        .texture = {
+            .width = settings.resolution,
+            .height = settings.resolution,
+            .shape = TextureShape::cube
+        },
+    };
+    if (const auto r = shadow.texture.validate(); not r) {
+        return Error::unexpected(r.error());
+    }
+    const auto projection =
+        PointShadowProjection::make(light, settings.nearPlane);
+    if (not projection) {
+        return Error::unexpected(projection.error());
+    }
+
+    shadow.passes.reserve(projection->size());
+    for (const auto& face : *projection) {
+        const FrameDepthOutput output{.id = id, .target = face.face};
+        const auto view = ShaderParameterBlock::fromValue(
+            Str{shadowViewBlock}, face.worldToClip
+        );
+        shadow.passes.push_back(
+            makeShadowPass("Point Shadow Face", output, casters, view)
+        );
+    }
+    return shadow;
 }
 
 Result<void> validateRigidShadowShader(
@@ -305,32 +365,42 @@ Result<PreparedFrame> ForwardRenderPath::prepare(
     const DrawRange opaque{.first = 0, .count = frame.items.size()};
     DrawRange casters{};
     DrawRange shadowedOpaque = opaque;
-    bool needsPointShadowInputs = false;
+    ShadowModes active;
+    ShadowModes receiverInputs;
     const auto hasCamera = [](const RenderView& view) {
         return view.camera.has_value();
     };
+    const auto& pointLights = request.scene.pointLights;
+    const ShadowModes requested{
+        .directional = light->intensity > 0.0f &&
+                       std::ranges::any_of(request.views, hasCamera),
+        .point = m_shadows && m_shadows->point && not request.views.empty() &&
+                 not pointLights.empty() && pointLights.front().castsShadows &&
+                 pointLights.front().intensity > 0.0f,
+    };
     const bool canPrepareShadows =
-        m_shadows && light->intensity > 0.0f &&
-        std::ranges::any_of(request.views, hasCamera) &&
+        m_shadows && requested.any() &&
         hasShadowDrawCandidates(frame.items, *m_shadows);
     if (canPrepareShadows) {
         const auto receivers = resolveShadowReceivers(*m_shadows, lookupShader);
         if (not receivers) {
             return Error::unexpected(receivers.error());
         }
-        const auto directionalReceiver =
+        const auto receiverFor =
             [&](const RenderItem& item) -> const ShadowReceiver* {
             const auto receiver = receivers->find(item.shader);
-            const bool usesReceiver = not item.primitives.empty() &&
-                                      receiver != receivers->end() &&
-                                      receiver->second.directional;
+            const bool usesReceiver =
+                not item.primitives.empty() && receiver != receivers->end();
             return usesReceiver ? &receiver->second : nullptr;
         };
-        const bool hasDirectionalReceiver =
-            std::ranges::any_of(frame.items, [&](const RenderItem& item) {
-                return directionalReceiver(item) != nullptr;
-            });
-        if (hasDirectionalReceiver) {
+        for (const auto& item : frame.items) {
+            if (const auto* receiver = receiverFor(item)) {
+                active.directional |=
+                    requested.directional && receiver->directional;
+                active.point |= requested.point && receiver->point;
+            }
+        }
+        if (active.any()) {
             const auto r =
                 validateRigidShadowShader(m_shadows->rigidDepth, lookupShader);
             if (not r) {
@@ -342,6 +412,7 @@ Result<PreparedFrame> ForwardRenderPath::prepare(
             }
 
             const bool needsOrdinaryDraws =
+                not active.point &&
                 not std::ranges::all_of(request.views, hasCamera);
             frame.items.reserve(
                 opaque.count + casterItems->size() +
@@ -356,10 +427,20 @@ Result<PreparedFrame> ForwardRenderPath::prepare(
             auto colorItems =
                 std::span(frame.items)
                     .subspan(shadowedOpaque.first, shadowedOpaque.count);
+            ShaderResourceDependencies pointDependencies;
+            if (active.point) {
+                pointDependencies.samplers.push_back(m_shadows->point->sampler);
+                frame.resources.mergeWith(pointDependencies);
+            }
             for (auto& item : colorItems) {
-                if (const auto* receiver = directionalReceiver(item)) {
+                const auto* receiver = receiverFor(item);
+                if (receiver && active.uses(*receiver)) {
+                    receiverInputs.directional |= receiver->directional;
+                    receiverInputs.point |= receiver->point;
+                    if (active.point && receiver->point) {
+                        item.sampledResources.mergeWith(pointDependencies);
+                    }
                     item.shader = receiver->shader;
-                    needsPointShadowInputs |= receiver->point;
                 }
             }
 
@@ -370,10 +451,29 @@ Result<PreparedFrame> ForwardRenderPath::prepare(
         }
     }
 
+    const FrameDepthId pointDepth{frame.depthTextures.size()};
+    PointShadowParameters pointParameters;
+    if (active.point) {
+        const auto& settings = *m_shadows->point;
+        auto shadow =
+            makePointShadow(pointLights.front(), settings, casters, pointDepth);
+        if (not shadow) {
+            return Error::unexpected(shadow.error());
+        }
+        frame.depthTextures.push_back(shadow->texture);
+        frame.passes.append_range(std::views::as_rvalue(shadow->passes));
+        pointParameters = {
+            .nearPlane = settings.nearPlane,
+            .receiverBias = settings.receiverBias,
+            .samplerIndex = settings.sampler.id,
+        };
+    }
+
     for (auto& view : request.views) {
-        const bool shadowed = m_shadows && casters.count > 0 && view.camera;
+        const bool directional = active.directional && view.camera;
+        const bool shadowed = directional || active.point;
         const FrameDepthId id{frame.depthTextures.size()};
-        if (shadowed) {
+        if (directional) {
             const auto projection = DirectionalShadowProjection::fit(
                 *view.camera, light->directionTo, m_shadows->coverage
             );
@@ -385,19 +485,6 @@ Result<PreparedFrame> ForwardRenderPath::prepare(
                 Str{shadowViewBlock}, *projection
             );
             view.parameters.push_back(shadowView);
-            if (needsPointShadowInputs) {
-                view.parameters.push_back(
-                    ShaderParameterBlock::fromValue(
-                        Str{PointShadowParameters::blockName},
-                        PointShadowParameters{}
-                    )
-                );
-                view.parameters.push_back(
-                    ShaderParameterBlock::fromValue(
-                        Str{pointShadowDepthBlock}, FrameDepthTextureIndex{}
-                    )
-                );
-            }
             const DepthTextureDescription texture{
                 .width = m_shadows->resolution,
                 .height = m_shadows->resolution,
@@ -407,7 +494,34 @@ Result<PreparedFrame> ForwardRenderPath::prepare(
             }
             frame.depthTextures.push_back(texture);
             const FrameDepthOutput output{.id = id};
-            frame.passes.push_back(makeShadowPass(output, casters, shadowView));
+            frame.passes.push_back(makeShadowPass(
+                "Directional Shadow Pass", output, casters, shadowView
+            ));
+        } else if (shadowed && receiverInputs.directional) {
+            view.parameters.push_back(
+                ShaderParameterBlock::fromValue(
+                    Str{shadowViewBlock}, Mat4f{1.0f}
+                )
+            );
+            view.parameters.push_back(
+                ShaderParameterBlock::fromValue(
+                    Str{shadowDepthBlock}, FrameDepthTextureIndex{}
+                )
+            );
+        }
+        if (shadowed && receiverInputs.point) {
+            view.parameters.push_back(
+                ShaderParameterBlock::fromValue(
+                    Str{PointShadowParameters::blockName}, pointParameters
+                )
+            );
+            if (not active.point) {
+                view.parameters.push_back(
+                    ShaderParameterBlock::fromValue(
+                        Str{pointShadowDepthBlock}, FrameDepthTextureIndex{}
+                    )
+                );
+            }
         }
 
         auto pass = makeOpaquePass(
@@ -417,9 +531,14 @@ Result<PreparedFrame> ForwardRenderPath::prepare(
         if (not pass) {
             return Error::unexpected(pass.error());
         }
-        if (shadowed) {
+        if (directional) {
             pass->description.frameDepthReads.push_back(
                 {id, Str{shadowDepthBlock}}
+            );
+        }
+        if (active.point) {
+            pass->description.frameDepthReads.push_back(
+                {pointDepth, Str{pointShadowDepthBlock}, TextureShape::cube}
             );
         }
         frame.passes.push_back(std::move(*pass));

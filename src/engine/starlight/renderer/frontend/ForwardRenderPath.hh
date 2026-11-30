@@ -12,11 +12,20 @@ struct ForwardShadowShader {
     Opt<ShaderHandle> receiver;
 };
 
+struct ForwardPointShadowSettings {
+    // The caller supplies a nearest, clamp-to-edge sampler.
+    SamplerHandle sampler;
+    u32 resolution{512};
+    f32 nearPlane{0.05f};
+    f32 receiverBias{0.01f};
+};
+
 struct ForwardShadowSettings {
     ShaderHandle rigidDepth;
     std::unordered_map<ShaderHandle, ForwardShadowShader> shaders;
     DirectionalShadowCoverage coverage;
     u32 resolution{1024};
+    Opt<ForwardPointShadowSettings> point;
 };
 
 class ForwardRenderPath final : public RenderPath {
