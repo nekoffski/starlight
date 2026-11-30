@@ -224,20 +224,23 @@ flowchart TD
 
 [`RenderGraph`](../src/engine/starlight/renderer/frontend/RenderGraph.cpp) owns
 the pass descriptions and records them in insertion order. A pass can declare
-`sampledDepthOutputs` to require stored depth produced earlier in that graph.
-The latest pass targeting each explicit depth texture must record successfully
+`sampledDepthOutputs` to require stored 2D depth produced earlier in that graph.
+The latest pass targeting each 2D depth texture must record successfully
 with `StoreOp::store`. A skipped or discarded rewrite invalidates an older
 write. The graph rejects a read from the active depth attachment or a read
 without an available producer. These declarations cover ordering. Draws still
 declare sampled texture handles in their shader resource dependencies for
 binding and residency.
 
-The prepared frame owns an ordered list of frame-local 2D depth texture
+The prepared frame owns an ordered list of frame-local depth texture
 descriptions. A `FrameDepthId` is an index into that list. A writing pass
-supplies the ID and its own clear value. During recording, the graph acquires
-one sampled texture when it reaches the writing pass. A description with no
-writer uses no GPU texture slot. A later pass can reference a stored texture
-by the same ID and a reflected parameter block. The graph resolves the read
+supplies the ID, a whole 2D or named cube-face target, and a clear value.
+The graph acquires one texture at the first writer. A description with no
+writer uses no GPU texture slot. Later passes refer to the ID, the expected
+texture shape, and a reflected parameter block. A cube read requires six
+distinct face stores in the current recording. A skipped face remains
+unavailable even if the GPU frame slot reused the same handle. Every face
+write to a frame-local cube uses that cube's ID. The graph resolves the read
 to a 16-byte block containing the texture table index and three zero words.
 The draw encoder adds the resolved texture to the sampled dependencies of
 draws whose shader declares that block.
@@ -300,8 +303,8 @@ It accepts a 2D texture or a square cube through the shared
 [`TextureShape`](../src/engine/starlight/renderer/core/Texture.hh) enum.
 The render-thread caller owns its `TextureHandle` and releases it through
 `destroyTexture` after use. RHI passes can write individual cube faces.
-Graph depth reads and indexed shader bindings support 2D depth textures.
-A sampling pass declares the handle in its texture dependencies and uses
+Metal's indexed depth texture bindings support 2D textures. A sampling pass
+declares the handle in its texture dependencies and uses
 an indexed depth texture array. Color and depth arrays can share one
 parameter block. The encoder rejects a draw that declares its active
 depth target as a sampling dependency.

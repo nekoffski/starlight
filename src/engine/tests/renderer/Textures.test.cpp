@@ -946,6 +946,73 @@ TEST(RenderViews, RejectsUndeclaredFrameDepthReadsAndWritesBeforeQueueing) {
     }
 }
 
+TEST(RenderGraph, PublishesOneCubeAfterAllFacesStoreInTheCurrentRecording) {
+    using namespace sl;
+    constexpr std::array faces{
+        CubeFace::positiveX, CubeFace::negativeX, CubeFace::positiveY,
+        CubeFace::negativeY, CubeFace::positiveZ, CubeFace::negativeZ,
+    };
+    constexpr std::array depthTextures{DepthTextureDescription{
+        .width = 8, .height = 8, .shape = TextureShape::cube
+    }};
+    constexpr FrameDepthId cube{0};
+    constexpr SurfaceHandle skippableSurface{3};
+    const FrameDepthRead read{cube, "cubeDepth", TextureShape::cube};
+    const auto recordFace =
+        [](RenderPassEncoder&,
+           std::span<const FrameDepthBinding>) -> Result<void> { return {}; };
+
+    RenderGraph graph;
+    for (const auto face : faces) {
+        RenderGraphPassDescription pass{
+            .frameDepthOutput = FrameDepthOutput{.id = cube, .target = face},
+        };
+        if (face == CubeFace::negativeZ) {
+            pass.colorAttachments.push_back({.target = skippableSurface});
+            pass.unavailableSurface = UnavailableSurfacePolicy::skipPass;
+        }
+        graph.addRenderPass(std::move(pass), recordFace);
+    }
+    std::vector<FrameDepthBinding> received;
+    const auto recordRead =
+        [&](RenderPassEncoder&,
+            std::span<const FrameDepthBinding> bindings) -> Result<void> {
+        received.assign(bindings.begin(), bindings.end());
+        return {};
+    };
+    graph.addRenderPass({.frameDepthReads = {read}}, recordRead);
+
+    CapturedFrame frame;
+    auto r = graph.record(frame, depthTextures);
+    ASSERT_TRUE(r) << r.error().message();
+    ASSERT_EQ(frame.depthAcquisitions.size(), 1);
+    EXPECT_EQ(frame.depthAcquisitions.front(), depthTextures.front());
+    ASSERT_EQ(frame.depthAttachments.size(), faces.size());
+    for (u64 i = 0; i < faces.size(); ++i) {
+        const auto& attachment = frame.depthAttachments[i];
+        const auto* target = std::get_if<DepthCubeFace>(&attachment.target);
+        ASSERT_NE(target, nullptr);
+        EXPECT_EQ(target->texture, frame.frameDepthTexture);
+        EXPECT_EQ(target->face, faces[i]);
+        EXPECT_EQ(attachment.storeOp, StoreOp::store);
+    }
+    ASSERT_EQ(received.size(), 1);
+    EXPECT_EQ(received.front().texture, frame.frameDepthTexture);
+    const auto parameter = read.parameterBlock(frame.frameDepthTexture.id);
+    EXPECT_EQ(received.front().parameter.name, parameter.name);
+    EXPECT_EQ(received.front().parameter.bytes, parameter.bytes);
+
+    received.clear();
+    frame.unavailableTarget = skippableSurface;
+    r = graph.record(frame, depthTextures);
+    ASSERT_FALSE(r);
+    EXPECT_EQ(
+        r.error().message(), "Frame depth cube requires six stored faces: 0"
+    );
+    EXPECT_EQ(frame.depthAcquisitions.size(), 2);
+    EXPECT_TRUE(received.empty());
+}
+
 TEST(RenderViews, ResolvesFrameDepthAfterABusySlotAndBindsItToTheConsumer) {
     using namespace sl;
     class DepthPath final : public RenderPath {

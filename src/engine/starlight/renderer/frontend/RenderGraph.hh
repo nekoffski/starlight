@@ -2,6 +2,7 @@
 
 #include <kcore/Concepts.hh>
 #include <span>
+#include <variant>
 #include <vector>
 
 #include "starlight/core/Core.hh"
@@ -17,7 +18,10 @@ struct FrameDepthId {
 };
 
 struct FrameDepthOutput {
+    struct WholeTexture2D {};
+
     FrameDepthId id;
+    std::variant<WholeTexture2D, CubeFace> target{WholeTexture2D{}};
     f32 clearDepth{1.0f};
 
     Result<void> validate(
@@ -28,7 +32,11 @@ struct FrameDepthOutput {
 struct FrameDepthRead {
     FrameDepthId id;
     Str parameterName;
+    TextureShape expectedShape{TextureShape::texture2D};
 
+    Result<void> validate(
+        std::span<const DepthTextureDescription> depthTextures
+    ) const;
     ShaderParameterBlock parameterBlock(u32 textureIndex) const;
 };
 

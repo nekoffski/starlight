@@ -109,6 +109,12 @@ Result<void> recordEmptyPass(
 constexpr DepthTextureDescription frameDepthTexture{.width = 8, .height = 8};
 constexpr std::array frameDepthTextures{frameDepthTexture};
 constexpr FrameDepthOutput frameDepthOutput{.id = {0}};
+constexpr std::array cubeTextures{DepthTextureDescription{
+    .width = 8, .height = 8, .shape = TextureShape::cube
+}};
+constexpr FrameDepthOutput firstCubeFace{
+    .id = {0}, .target = CubeFace::positiveX
+};
 
 TEST(RenderGraph, RejectsMultipleWritersForTheSameFrameDepthOutput) {
     RenderGraph graph;
@@ -173,10 +179,7 @@ TEST(RenderGraph, RejectsAFrameDepthReadBeforeItsWriter) {
     EXPECT_TRUE(recorder.passes.empty());
 }
 
-TEST(RenderGraph, RejectsCubeReadsThroughThe2DDepthPath) {
-    constexpr std::array cubeTextures{DepthTextureDescription{
-        .width = 8, .height = 8, .shape = TextureShape::cube
-    }};
+TEST(RenderGraph, RejectsMismatchedFrameDepthShapesAndInvalidCubeFaces) {
     RenderGraph frameDepth;
     frameDepth.addRenderPass(
         {.frameDepthOutput = frameDepthOutput}, recordEmptyPass
@@ -185,6 +188,30 @@ TEST(RenderGraph, RejectsCubeReadsThroughThe2DDepthPath) {
     EXPECT_FALSE(frameDepth.record(recorder, cubeTextures));
     EXPECT_EQ(recorder.depthAcquisitions, 0);
 
+    RenderGraph faceWriter;
+    faceWriter.addRenderPass(
+        {.frameDepthOutput = firstCubeFace}, recordEmptyPass
+    );
+    EXPECT_FALSE(faceWriter.record(recorder, frameDepthTextures));
+
+    FrameDepthOutput invalid = firstCubeFace;
+    invalid.target = static_cast<CubeFace>(6);
+    RenderGraph invalidWriter;
+    invalidWriter.addRenderPass({.frameDepthOutput = invalid}, recordEmptyPass);
+    EXPECT_FALSE(invalidWriter.record(recorder, cubeTextures));
+
+    RenderGraph wrongReadShape;
+    wrongReadShape.addRenderPass(
+        {.frameDepthReads = {{firstCubeFace.id, "depthIndex"}}}, recordEmptyPass
+    );
+    const auto r = wrongReadShape.record(recorder, cubeTextures);
+    ASSERT_FALSE(r);
+    EXPECT_EQ(r.error().message(), "Frame depth read shape mismatch: 0");
+    EXPECT_EQ(recorder.depthAcquisitions, 0);
+    EXPECT_TRUE(recorder.passes.empty());
+}
+
+TEST(RenderGraph, RejectsCubeReadsThroughThe2DDepthPath) {
     const TextureHandle texture{0, 1};
     RenderGraph explicitDepth;
     explicitDepth.addRenderPass(
@@ -198,8 +225,109 @@ TEST(RenderGraph, RejectsCubeReadsThroughThe2DDepthPath) {
     explicitDepth.addRenderPass(
         {.sampledDepthOutputs = {texture}}, recordEmptyPass
     );
+    DepthRecorder recorder;
     EXPECT_FALSE(explicitDepth.record(recorder));
     EXPECT_EQ(recorder.passes.size(), 1);
+}
+
+TEST(RenderGraph, RejectsADuplicateCubeFaceEvenAfterASkippedWrite) {
+    RenderGraph graph;
+    graph.addRenderPass(
+        {.label = "skipped face",
+         .colorAttachments = {{.target = SurfaceHandle{0}}},
+         .unavailableSurface = UnavailableSurfacePolicy::skipPass,
+         .frameDepthOutput = firstCubeFace},
+        recordEmptyPass
+    );
+    graph.addRenderPass({.frameDepthOutput = firstCubeFace}, recordEmptyPass);
+
+    DepthRecorder recorder;
+    recorder.failedPass = "skipped face";
+    recorder.failure = ErrorCode::renderSurfaceNotDrawable;
+    const auto r = graph.record(recorder, cubeTextures);
+    ASSERT_FALSE(r);
+    EXPECT_EQ(r.error().message(), "Conflicting frame depth output: 0");
+    EXPECT_EQ(recorder.depthAcquisitions, 1);
+    EXPECT_EQ(recorder.passes.size(), 1);
+}
+
+TEST(RenderGraph, RejectsReadingACubeWhileWritingAnyFace) {
+    RenderGraph graph;
+    const FrameDepthRead read{
+        firstCubeFace.id, "cubeDepth", TextureShape::cube
+    };
+    graph.addRenderPass(
+        {.frameDepthOutput = firstCubeFace, .frameDepthReads = {read}},
+        recordEmptyPass
+    );
+
+    DepthRecorder recorder;
+    const auto r = graph.record(recorder, cubeTextures);
+    ASSERT_FALSE(r);
+    EXPECT_EQ(
+        r.error().message(), "Render pass samples its own depth attachment"
+    );
+    EXPECT_TRUE(recorder.passes.empty());
+}
+
+TEST(RenderGraph, RejectsReadingACubeWithMissingFaceWriters) {
+    RenderGraph graph;
+    graph.addRenderPass({.frameDepthOutput = firstCubeFace}, recordEmptyPass);
+    const FrameDepthRead read{
+        firstCubeFace.id, "cubeDepth", TextureShape::cube
+    };
+    graph.addRenderPass({.frameDepthReads = {read}}, recordEmptyPass);
+
+    DepthRecorder recorder;
+    const auto r = graph.record(recorder, cubeTextures);
+    ASSERT_FALSE(r);
+    EXPECT_EQ(
+        r.error().message(), "Frame depth cube requires six stored faces: 0"
+    );
+    EXPECT_EQ(recorder.passes.size(), 1);
+}
+
+TEST(RenderGraph, RejectsAnExplicitWriteToAnAcquiredFrameDepthCube) {
+    RenderGraph graph;
+    graph.addRenderPass({.frameDepthOutput = firstCubeFace}, recordEmptyPass);
+    const DepthAttachment alias{
+        .target = DepthCubeFace{TextureHandle{0, 1}, CubeFace::negativeX},
+    };
+    graph.addRenderPass({.depthAttachment = alias}, recordEmptyPass);
+
+    DepthRecorder recorder;
+    const auto r = graph.record(recorder, cubeTextures);
+    ASSERT_FALSE(r);
+    EXPECT_EQ(
+        r.error().message(),
+        "Frame depth cube attachments must use their declared ID"
+    );
+    EXPECT_EQ(recorder.depthAcquisitions, 1);
+    EXPECT_EQ(recorder.passes.size(), 1);
+}
+
+TEST(RenderGraph, Explicit2DDiscardInvalidatesAFrameDepthRead) {
+    const DepthAttachment overwrite{
+        .target = DepthTexture2D{TextureHandle{0, 1}}
+    };
+    RenderGraph graph;
+    graph.addRenderPass(
+        {.frameDepthOutput = frameDepthOutput}, recordEmptyPass
+    );
+    graph.addRenderPass({.depthAttachment = overwrite}, recordEmptyPass);
+    graph.addRenderPass(
+        {.frameDepthReads = {{frameDepthOutput.id, "depthIndex"}}},
+        recordEmptyPass
+    );
+
+    DepthRecorder recorder;
+    const auto r = graph.record(recorder, frameDepthTextures);
+    ASSERT_FALSE(r);
+    EXPECT_EQ(
+        r.error().message(),
+        "Sampled depth requires an earlier pass that stored it"
+    );
+    EXPECT_EQ(recorder.passes.size(), 2);
 }
 
 TEST(RenderGraph, RejectsReadingFrameDepthFromASkippedProducer) {

@@ -133,10 +133,11 @@ reuses matching allocations when it next acquires the same frame slot.
 [Frame depth texture ownership](../src/engine/starlight/platform/metal/MetalDevice.cpp)
 
 Queued frames own their frame-local depth texture descriptions. Passes refer to
-them by index. Acceptance checks the indices, written texture descriptions and
-expected shader block names and sizes. During recording after a frame slot is
-available, the graph acquires textures at their writing passes and passes
-successfully stored handles to consuming draws.
+them by index. Acceptance checks the indices, attachment and read shapes,
+written texture descriptions, and expected shader block names and sizes.
+During recording after a frame slot is available, the graph acquires each
+texture at its first writer. It resolves a 2D or cube read after the 2D
+attachment or all six cube faces store successfully in that recording.
 [Prepared frame](../src/engine/starlight/renderer/frontend/RenderPath.hh) ·
 [Graph resolution](../src/engine/starlight/renderer/frontend/RenderGraph.cpp)
 

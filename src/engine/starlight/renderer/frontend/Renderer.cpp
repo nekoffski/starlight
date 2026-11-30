@@ -147,11 +147,8 @@ Result<void> Renderer::validatePass(
         }
     }
     for (const auto& read : description.frameDepthReads) {
-        if (read.id.value >= frame.depthTextures.size()) {
-            return Error::unexpected(
-                kc::ErrorCode::invalidArgument,
-                "Undeclared frame depth texture: {}", read.id.value
-            );
+        if (const auto r = read.validate(frame.depthTextures); not r) {
+            return r;
         }
     }
     for (const auto& attachment : description.colorAttachments) {
