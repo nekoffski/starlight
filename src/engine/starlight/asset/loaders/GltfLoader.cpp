@@ -9,6 +9,7 @@
 #include <string_view>
 #include <unordered_map>
 
+#include "GltfFileReader.hh"
 #include "ImageLoader.hh"
 #include "starlight/geometry/GeometryDataBuilder.hh"
 #include "starlight/geometry/Vertex.hh"
@@ -19,7 +20,6 @@ namespace {
 
 namespace fg = fastgltf;
 
-constexpr u64 maxFileBytes = 64 * 1024 * 1024;
 constexpr u64 maxGeometryBytes = 128 * 1024 * 1024;
 constexpr u64 maxImageBytes = 128 * 1024 * 1024;
 constexpr u64 maxNodes = 16384;
@@ -30,47 +30,20 @@ auto invalidGltf(std::string_view message) {
     return Error::unexpected(kc::ErrorCode::invalidArgument, "{}", message);
 }
 
-Result<Bytes> readGlb(const kc::Path& path) {
-    const kc::FileSystem filesystem;
-    const auto info = filesystem.info(path);
-    if (not info) {
-        return Error::unexpected(info.error());
-    }
-
-    const bool validFile = info->type == kc::FileInfo::Type::regular &&
-                           info->size >= glbHeaderAndChunkHeaderBytes &&
-                           info->size <= maxFileBytes;
-    if (not validFile) {
-        return invalidGltf(
-            "GLB must be a regular file between 20 B and 64 MiB"
-        );
-    }
-
-    auto file = filesystem.openFile(path, kc::FileMode::read);
-    if (not file) {
-        return Error::unexpected(file.error());
-    }
-    Bytes bytes(info->size);
-    for (auto remaining = BytesView{bytes}; not remaining.empty();) {
-        const auto count = (*file)->read(remaining);
-        if (not count) {
-            return Error::unexpected(count.error());
-        }
-        if (*count == 0) {
-            return invalidGltf("Truncated GLB file");
-        }
-        remaining = remaining.subspan(*count);
+Result<void> validateGlbLength(std::span<const std::byte> bytes) {
+    if (bytes.size() < glbHeaderAndChunkHeaderBytes) {
+        return invalidGltf("Truncated GLB header");
     }
 
     // The total container length is a little-endian u32 at byte offset 8.
     u32 declaredSize = 0;
     for (u32 i = 0; i < sizeof(declaredSize); ++i) {
-        declaredSize |= u32(bytes[8 + i]) << (8 * i);
+        declaredSize |= std::to_integer<u32>(bytes[8 + i]) << (8 * i);
     }
     if (declaredSize != bytes.size()) {
         return invalidGltf("GLB container length does not match the file size");
     }
-    return bytes;
+    return {};
 }
 
 Result<void> validateDocument(const fg::Asset& asset) {
@@ -87,15 +60,9 @@ Result<void> validateDocument(const fg::Asset& asset) {
         return invalidGltf("Model import supports static meshes");
     }
     if (asset.nodes.size() > maxNodes || asset.meshes.size() > maxNodes) {
-        return invalidGltf("GLB exceeds the model node or mesh limit");
+        return invalidGltf("glTF exceeds the model node or mesh limit");
     }
 
-    for (const auto& buffer : asset.buffers) {
-        const auto* data = std::get_if<fg::sources::Array>(&buffer.data);
-        if (not data || buffer.byteLength > data->bytes.size()) {
-            return invalidGltf("GLB requires complete embedded buffers");
-        }
-    }
     for (const auto& view : asset.bufferViews) {
         if (view.bufferIndex >= asset.buffers.size()) {
             return invalidGltf("Invalid glTF buffer view");
@@ -116,6 +83,27 @@ Result<void> validateDocument(const fg::Asset& asset) {
         return invalidGltf(fg::getErrorMessage(r));
     }
     return {};
+}
+
+Result<fg::Asset> resolveBuffers(fg::Asset asset, GltfFileReader& files) {
+    for (auto& buffer : asset.buffers) {
+        if (const auto* sidecar = std::get_if<fg::sources::URI>(&buffer.data)) {
+            auto bytes = files.readSidecar(*sidecar->uri, buffer.byteLength);
+            if (not bytes) {
+                return Error::unexpected(
+                    bytes.error().code(), "glTF buffer URI '{}': {}",
+                    sidecar->uri->string(), bytes.error().message()
+                );
+            }
+            buffer.data = fg::sources::Array{std::move(*bytes)};
+        }
+
+        const auto* data = std::get_if<fg::sources::Array>(&buffer.data);
+        if (not data || buffer.byteLength > data->bytes.size()) {
+            return invalidGltf("glTF requires complete buffer data");
+        }
+    }
+    return asset;
 }
 
 const fg::Accessor* attribute(
@@ -219,7 +207,7 @@ Result<GeometryData> decodePrimitive(
     if (vertexCount > byteBudget / sizeof(Vertex3) ||
         indexCount >
             (byteBudget - vertexCount * sizeof(Vertex3)) / sizeof(u32)) {
-        return invalidGltf("GLB exceeds the decoded geometry byte limit");
+        return invalidGltf("glTF exceeds the decoded geometry byte limit");
     }
 
     GeometryDataBuilder<Vertex3> builder;
@@ -276,7 +264,7 @@ Mat4f localTransform(const fg::Node& node) {
 
 Result<std::vector<GltfNode>> decodeNodes(const fg::Asset& asset) {
     if (not asset.defaultScene && asset.scenes.size() != 1) {
-        return invalidGltf("GLB requires a default scene or a single scene");
+        return invalidGltf("glTF requires a default scene or a single scene");
     }
     const auto scene = asset.defaultScene.value_or(0);
     if (scene >= asset.scenes.size()) {
@@ -284,7 +272,7 @@ Result<std::vector<GltfNode>> decodeNodes(const fg::Asset& asset) {
     }
     const auto& roots = asset.scenes[scene].nodeIndices;
     if (roots.size() > maxNodes) {
-        return invalidGltf("GLB exceeds the model node limit");
+        return invalidGltf("glTF exceeds the model node limit");
     }
 
     std::vector<GltfNode> nodes;
@@ -329,7 +317,7 @@ Result<std::vector<GltfNode>> decodeNodes(const fg::Asset& asset) {
         }
         nodes.push_back(std::move(entry));
         if (node.children.size() > maxNodes - pending.size() - nodes.size()) {
-            return invalidGltf("GLB exceeds the model node limit");
+            return invalidGltf("glTF exceeds the model node limit");
         }
         for (const auto child : node.children | std::views::reverse) {
             pending.push_back({child, parentIndex, toModel});
@@ -409,34 +397,60 @@ Result<SamplerDescription> baseColorSampler(const fg::Sampler& sampler) {
     };
 }
 
-Result<TextureUploadData> decodeEmbeddedImage(
-    const fg::Asset& asset, u64 index, u64 byteBudget
+Result<TextureUploadData> decodeImageBytes(
+    std::span<const std::byte> encoded, fg::MimeType mime, u64 byteBudget
 ) {
-    const auto* source =
-        std::get_if<fg::sources::BufferView>(&asset.images[index].data);
-    if (not source || source->bufferViewIndex >= asset.bufferViews.size()) {
-        return invalidGltf("Base-color image requires a GLB buffer view");
+    const CBytesView bytes{
+        reinterpret_cast<const Byte*>(encoded.data()), encoded.size()
+    };
+    switch (mime) {
+        case fg::MimeType::PNG:
+            return ImageLoader::decode(bytes, ImageFormat::png, byteBudget);
+        case fg::MimeType::JPEG:
+            return ImageLoader::decode(bytes, ImageFormat::jpeg, byteBudget);
+        case fg::MimeType::None:
+            return ImageLoader::decode(bytes, byteBudget);
+        default:
+            return invalidGltf(
+                "Base-color image MIME type must be PNG or JPEG"
+            );
     }
-    const bool png = source->mimeType == fg::MimeType::PNG;
-    if (not png && source->mimeType != fg::MimeType::JPEG) {
-        return invalidGltf("Base-color image MIME type must be PNG or JPEG");
+}
+
+Result<TextureUploadData> decodeBaseColorImage(
+    const fg::Asset& asset, u64 index, GltfFileReader& files, u64 byteBudget
+) {
+    const auto& image = asset.images[index].data;
+    if (const auto* source = std::get_if<fg::sources::BufferView>(&image)) {
+        if (source->mimeType == fg::MimeType::None) {
+            return invalidGltf(
+                "Base-color image MIME type must be PNG or JPEG"
+            );
+        }
+
+        const auto encoded =
+            fg::DefaultBufferDataAdapter{}(asset, source->bufferViewIndex);
+        return decodeImageBytes(encoded, source->mimeType, byteBudget);
     }
 
-    const auto& view = asset.bufferViews[source->bufferViewIndex];
-    const auto& buffer =
-        std::get<fg::sources::Array>(asset.buffers[view.bufferIndex].data);
-    const CBytesView bytes{
-        reinterpret_cast<const Byte*>(buffer.bytes.data()), buffer.bytes.size()
-    };
-    return ImageLoader::decode(
-        bytes.subspan(view.byteOffset, view.byteLength),
-        png ? ImageFormat::png : ImageFormat::jpeg, byteBudget
-    );
+    if (const auto* sidecar = std::get_if<fg::sources::URI>(&image)) {
+        const auto bytes = files.readSidecar(*sidecar->uri);
+        if (not bytes) {
+            return Error::unexpected(
+                bytes.error().code(), "glTF image URI '{}': {}",
+                sidecar->uri->string(), bytes.error().message()
+            );
+        }
+        return decodeImageBytes(*bytes, sidecar->mimeType, byteBudget);
+    }
+
+    return invalidGltf("Base-color image requires a buffer view or sidecar");
 }
 
 class MaterialDecoder {
    public:
-    explicit MaterialDecoder(const fg::Asset& asset) : m_asset(asset) {}
+    explicit MaterialDecoder(const fg::Asset& asset, GltfFileReader& files)
+        : m_asset(asset), m_files(files) {}
 
     Result<u64> slotFor(const fg::Primitive& primitive) {
         if (primitive.findAttribute("COLOR_0") != primitive.attributes.end()) {
@@ -548,13 +562,14 @@ class MaterialDecoder {
         }
 
         // The stock shader samples base color even for factor-only materials.
-        auto image = index == m_asset.images.size()
-                         ? Result<TextureUploadData>{TextureUploadData{
-                               .width = 1,
-                               .height = 1,
-                               .pixels = {255, 255, 255, 255},
-                           }}
-                         : decodeEmbeddedImage(m_asset, index, m_imageBudget);
+        auto image =
+            index == m_asset.images.size()
+                ? Result<TextureUploadData>{TextureUploadData{
+                      .width = 1,
+                      .height = 1,
+                      .pixels = {255, 255, 255, 255},
+                  }}
+                : decodeBaseColorImage(m_asset, index, m_files, m_imageBudget);
         if (not image) {
             return Error::unexpected(
                 image.error().code(), "glTF image {}: {}", index,
@@ -571,6 +586,7 @@ class MaterialDecoder {
     }
 
     const fg::Asset& m_asset;
+    GltfFileReader& m_files;
     GltfMaterials m_materials;
     std::unordered_map<u64, u64> m_materialSlots;
     std::unordered_map<u64, u64> m_imageSlots;
@@ -578,7 +594,7 @@ class MaterialDecoder {
 };
 
 Result<GltfModel> decodeModel(
-    const fg::Asset& asset, GltfMaterialMode materialMode
+    const fg::Asset& asset, GltfFileReader& files, GltfMaterialMode materialMode
 ) {
     auto nodes = decodeNodes(asset);
     if (not nodes) {
@@ -586,7 +602,7 @@ Result<GltfModel> decodeModel(
     }
 
     std::vector<GltfMesh> meshes(asset.meshes.size());
-    MaterialDecoder materials{asset};
+    MaterialDecoder materials{asset, files};
     u64 geometryBudget = maxGeometryBytes;
     u64 primitiveBudget = maxPrimitives;
     for (const auto& node : *nodes) {
@@ -595,7 +611,7 @@ Result<GltfModel> decodeModel(
         }
         const auto& primitives = asset.meshes[*node.meshIndex].primitives;
         if (primitives.size() > primitiveBudget) {
-            return invalidGltf("GLB exceeds the instantiated primitive limit");
+            return invalidGltf("glTF exceeds the instantiated primitive limit");
         }
         primitiveBudget -= primitives.size();
 
@@ -624,7 +640,7 @@ Result<GltfModel> decodeModel(
     }
 
     if (primitiveBudget == maxPrimitives) {
-        return invalidGltf("GLB scene contains no meshes");
+        return invalidGltf("glTF scene contains no meshes");
     }
     return GltfModel{
         std::move(*nodes), std::move(meshes), materials.takeMaterials()
@@ -636,26 +652,38 @@ Result<GltfModel> decodeModel(
 Result<GltfModel> GltfLoader::load(
     const kc::Path& path, GltfMaterialMode materialMode
 ) {
-    const auto bytes = readGlb(path);
+    GltfFileReader files{path};
+    const auto bytes = files.readDocument();
     if (not bytes) {
         return Error::unexpected(bytes.error());
     }
-    auto input = fg::GltfDataBuffer::FromBytes(
-        std::as_bytes(CBytesView{*bytes}).data(), bytes->size()
-    );
+
+    const bool json = files.isJson();
+    if (not json) {
+        if (const auto r = validateGlbLength(*bytes); not r) {
+            return Error::unexpected(r.error());
+        }
+    }
+    auto input = fg::GltfDataBuffer::FromBytes(bytes->data(), bytes->size());
     if (input.error() != fg::Error::None) {
         return invalidGltf(fg::getErrorMessage(input.error()));
     }
 
     fg::Parser parser;
-    auto asset = parser.loadGltfBinary(input.get(), {});
+    auto asset = json ? parser.loadGltfJson(input.get(), {})
+                      : parser.loadGltfBinary(input.get(), {});
     if (asset.error() != fg::Error::None) {
         return invalidGltf(fg::getErrorMessage(asset.error()));
     }
     if (const auto r = validateDocument(asset.get()); not r) {
         return Error::unexpected(r.error());
     }
-    return decodeModel(asset.get(), materialMode);
+
+    const auto resolved = resolveBuffers(std::move(asset.get()), files);
+    if (not resolved) {
+        return Error::unexpected(resolved.error());
+    }
+    return decodeModel(*resolved, files, materialMode);
 }
 
 }  // namespace sl

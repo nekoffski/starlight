@@ -116,22 +116,31 @@ scene to `Application::draw()`.
 ### Loading static models from files
 
 [`AssetSystem::loadModel(path, material)`](../src/engine/starlight/asset/AssetSystem.cpp)
-loads a glTF 2.0 GLB with embedded geometry on the engine thread and returns a
-`ModelRef` with published geometry. Paths are absolute or relative to the
-configured assets directory. Every primitive uses the supplied ready material,
-which must support `Vertex3` on the same renderer.
+loads glTF 2.0 on the engine thread and returns a `ModelRef` with published
+geometry. Paths are absolute or relative to the configured assets directory.
+Every primitive uses the supplied ready material, which must support `Vertex3`
+on the same renderer.
+
+GLB uses embedded resources. JSON `.gltf` can reference local buffer and image
+files relative to the document directory. The document and sidecar reads
+share a 64 MiB limit. Sidecar paths are percent-decoded once and checked
+lexically for traversal. Schemes, authorities, absolute paths, queries,
+fragments, and backslashes are rejected. The last component of each file must
+be a regular file. Intermediate directory symlinks follow normal filesystem
+resolution, so these checks assume trusted project directories.
+[File reader](../src/engine/starlight/asset/loaders/GltfFileReader.cpp)
 
 The loader selects the declared default scene or the only scene in the file.
 It preserves local matrices, parent order, and sharing between nodes that
 reference the same mesh. Triangle lists use float positions and normals,
 optional UV0, and 32-bit upload indices. Missing UVs are zero. Non-indexed lists
 receive sequential indices. The loader rejects extensions, animation,
-skinning, morphs, sparse accessors, and external geometry buffers.
+skinning, morphs, and sparse accessors.
 It checks file and geometry sizes, instantiated primitive counts, accessor
 ranges, and drawable transforms before queueing uploads. If upload or final
 material validation fails, the existing asset stores retire the dropped
 geometry references on the next update or drain.
-[GLB loader](../src/engine/starlight/asset/loaders/GltfLoader.cpp)
+[glTF loader](../src/engine/starlight/asset/loaders/GltfLoader.cpp)
 
 The `loadModel(path, metallicRoughnessShader)` overload builds materials from the
 selected scene's opaque base-color, metallic, and roughness factors. Pass a
@@ -139,10 +148,11 @@ published shader that uses the stock metallic–roughness interface. Primitives
 referencing the same source material share a `MaterialRef`. Unassigned parts
 share the glTF default material with white base color and metallic and
 roughness both set to one. Base-color PNG and JPEG images come from embedded
-buffer views and require UV0. The loader decodes RGBA8 rows in source order and
-uploads them as sRGB. It checks dimensions and a 128 MiB decoded-image budget
-before upload. Each referenced image is uploaded once per import. Factor-only
-materials sample a shared white texel. Samplers share by effective settings.
+buffer views or local image sidecars and require UV0. The loader decodes RGBA8
+rows in source order and uploads them as sRGB. It checks dimensions and a
+128 MiB decoded-image budget before upload. Each referenced image is uploaded
+once per import. Factor-only materials sample a shared white texel. Samplers
+share by effective settings.
 With one mip level, the importer uses the filter within the base level and
 defaults unspecified filters to linear. It supports equal min/mag filtering
 with matching repeat or clamp-to-edge on both axes.

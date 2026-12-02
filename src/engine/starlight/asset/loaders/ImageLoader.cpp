@@ -37,6 +37,15 @@ bool matchesFormat(CBytesView bytes, ImageFormat format) {
 }  // namespace
 
 Result<TextureUploadData> ImageLoader::decode(
+    CBytesView bytes, u64 byteBudget
+) {
+    const auto format = matchesFormat(bytes, ImageFormat::png)
+                            ? ImageFormat::png
+                            : ImageFormat::jpeg;
+    return decode(bytes, format, byteBudget);
+}
+
+Result<TextureUploadData> ImageLoader::decode(
     CBytesView bytes, ImageFormat format, u64 byteBudget
 ) {
     const bool validEncoding =

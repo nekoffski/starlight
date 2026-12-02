@@ -19,6 +19,7 @@
 
 #include "EmbeddedImageFixture.hh"
 #include "starlight/asset/MaterialBuilder.hh"
+#include "starlight/asset/loaders/GltfLoader.hh"
 #include "starlight/asset/loaders/ImageLoader.hh"
 #include "starlight/geometry/GeometryDataBuilder.hh"
 #include "starlight/geometry/Vertex.hh"
@@ -964,6 +965,24 @@ class GlbModels : public Assets {
         })");
     }
 
+    static Bytes geometryBytes(u8 lastIndex = 0) {
+        const std::array<f32, 18> vertices{0, 0, 0, 0, 0, 1, 1, 0, 0,
+                                           0, 0, 1, 0, 1, 0, 0, 0, 1};
+        const std::array<Byte, 16> uvAndIndices{
+            0, 0, 0, 0, 255, 0, 0, 0, 0, 255, 0, 0, 2, 1, lastIndex, 0
+        };
+        Bytes bytes;
+        bytes.reserve(sizeof(vertices) + uvAndIndices.size());
+        for (const auto value : vertices) {
+            const auto word = std::bit_cast<u32>(value);
+            for (u32 i = 0; i < sizeof(word); ++i) {
+                bytes.push_back(static_cast<Byte>(word >> (8 * i)));
+            }
+        }
+        bytes.append_range(uvAndIndices);
+        return bytes;
+    }
+
     void writeGlb(
         const kc::Json& doc, u8 lastIndex = 0, bool truncated = false,
         CBytesView images = {}
@@ -978,14 +997,9 @@ class GlbModels : public Assets {
             }
             file.write(bytes.data(), bytes.size());
         };
-        const std::array<f32, 18> vertices{0, 0, 0, 0, 0, 1, 1, 0, 0,
-                                           0, 0, 1, 0, 1, 0, 0, 0, 1};
-        const std::array<Byte, 16> uvAndIndices{
-            0, 0, 0, 0, 255, 0, 0, 0, 0, 255, 0, 0, 2, 1, lastIndex, 0
-        };
+        const auto geometry = geometryBytes(lastIndex);
         const u32 imagePadding = (4 - images.size() % 4) % 4;
-        const u32 binarySize = sizeof(vertices) + sizeof(uvAndIndices) +
-                               images.size() + imagePadding;
+        const u32 binarySize = geometry.size() + images.size() + imagePadding;
         file.write("glTF", 4);
         writeWord(2);
         writeWord(28 + json.size() + binarySize);
@@ -994,12 +1008,9 @@ class GlbModels : public Assets {
         file.write(json.data(), json.size());
         writeWord(binarySize);
         file.write("BIN\0", 4);
-        for (const auto value : vertices) {
-            writeWord(std::bit_cast<u32>(value));
-        }
         file.write(
-            reinterpret_cast<const char*>(uvAndIndices.data()),
-            uvAndIndices.size() - unsigned(truncated)
+            reinterpret_cast<const char*>(geometry.data()),
+            geometry.size() - unsigned(truncated)
         );
         if (not images.empty()) {
             file.write(
@@ -1389,6 +1400,200 @@ TEST(EmbeddedImages, ChecksDecodedSizeBeforeAllocatingPixels) {
     EXPECT_EQ(
         image.error().message(), "Model exceeds the decoded image byte limit"
     );
+}
+
+class GltfSidecars : public GlbModels {
+   protected:
+    static constexpr auto modelPath = "props/sample/model.gltf";
+    static constexpr auto geometryPath = "props/sample/geometry/mesh%20.bin";
+    static constexpr auto pngPath = "props/sample/images/base % ♻.png";
+    static constexpr auto jpegPath = "props/sample/images/detail.jpg";
+
+    static kc::Json separateDocument() {
+        auto doc = texturedDocument();
+        auto& views = doc["bufferViews"];
+        views.erase(views.begin() + 3, views.end());
+        doc["buffers"] = kc::Json::parse(R"([
+            {"uri":"geometry/mesh%2520.bin","byteLength":87}
+        ])");
+        doc["images"] = kc::Json::parse(R"([
+            {"uri":"images/base%20%25%20%E2%99%BB.png"},
+            {"uri":"images/detail.jpg","mimeType":"image/jpeg"}
+        ])");
+        return doc;
+    }
+
+    void writeDocument(const kc::Json& doc) {
+        std::filesystem::create_directories(
+            (directory / modelPath).parent_path()
+        );
+        std::ofstream file(directory / modelPath);
+        file << "\n    " << doc.dump();
+        ASSERT_TRUE(file);
+    }
+
+    void writeSidecar(const char* path, CBytesView bytes) {
+        const auto target = directory / path;
+        std::filesystem::create_directories(target.parent_path());
+        std::ofstream file(target, std::ios::binary);
+        file.write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+        ASSERT_TRUE(file);
+    }
+
+    void writeSidecars() {
+        writeSidecar(geometryPath, geometryBytes());
+        writeSidecar(pngPath, test::baseColorPng);
+        writeSidecar(jpegPath, test::baseColorJpeg);
+    }
+};
+
+TEST_F(GltfSidecars, MatchesGlbWhenLoadedFromNestedDirectory) {
+    writeTexturedGlb(texturedDocument());
+    writeDocument(separateDocument());
+    writeSidecars();
+
+    const auto binary = GltfLoader::load(
+        kc::Path{(directory / "model.glb").string()}, GltfMaterialMode::authored
+    );
+    const auto separate = GltfLoader::load(
+        kc::Path{(directory / modelPath).string()}, GltfMaterialMode::authored
+    );
+    ASSERT_TRUE(binary) << binary.error().message();
+    ASSERT_TRUE(separate) << separate.error().message();
+    ASSERT_EQ(separate->nodes.size(), binary->nodes.size());
+    for (u64 i = 0; i < separate->nodes.size(); ++i) {
+        const auto& expected = binary->nodes[i];
+        const auto& actual = separate->nodes[i];
+        EXPECT_EQ(actual.meshIndex, expected.meshIndex);
+        EXPECT_EQ(actual.node.name, expected.node.name);
+        EXPECT_EQ(actual.node.parent, expected.node.parent);
+        EXPECT_EQ(actual.node.localToParent, expected.node.localToParent);
+    }
+
+    const auto& expectedParts = binary->meshes.front().primitives;
+    const auto& actualParts = separate->meshes.front().primitives;
+    ASSERT_EQ(actualParts.size(), expectedParts.size());
+    for (u64 i = 0; i < actualParts.size(); ++i) {
+        EXPECT_EQ(actualParts[i].materialSlot, expectedParts[i].materialSlot);
+        EXPECT_EQ(
+            actualParts[i].geometry.vertexData,
+            expectedParts[i].geometry.vertexData
+        );
+        EXPECT_EQ(
+            actualParts[i].geometry.indexData,
+            expectedParts[i].geometry.indexData
+        );
+    }
+
+    const auto& expectedImages = binary->materials.textures;
+    const auto& actualImages = separate->materials.textures;
+    ASSERT_EQ(actualImages.size(), expectedImages.size());
+    for (u64 i = 0; i < actualImages.size(); ++i) {
+        EXPECT_EQ(actualImages[i].width, expectedImages[i].width);
+        EXPECT_EQ(actualImages[i].height, expectedImages[i].height);
+        EXPECT_EQ(actualImages[i].format, expectedImages[i].format);
+        EXPECT_EQ(actualImages[i].pixels, expectedImages[i].pixels);
+    }
+
+    const auto shader = assets->loadShader("shader.bin");
+    ASSERT_TRUE(shader);
+    publish();
+    const auto model = assets->loadModel(modelPath, *shader);
+    ASSERT_TRUE(model) << model.error().message();
+    EXPECT_EQ((*model)->nodes()[1].mesh, (*model)->nodes()[2].mesh);
+    EXPECT_EQ(device.buffers.size(), 8);
+    EXPECT_EQ(device.textures.size(), 3);
+    EXPECT_EQ(device.samplers.size(), 2);
+}
+
+TEST_F(GltfSidecars, RejectsInvalidUrisBeforeUploading) {
+    const auto material = makeMaterial();
+    ASSERT_TRUE(material);
+    const std::array invalid{
+        "https://host/mesh.bin",
+        "file:mesh.bin",
+        "//host/mesh.bin",
+        "mesh.bin?",
+        "mesh.bin#part",
+        "/mesh.bin",
+        "%2fmesh.bin",
+        "../mesh.bin",
+        "geometry/%2e%2e/mesh.bin",
+        "..%2fmesh.bin",
+        "C%3a/mesh.bin",
+        "geometry%5cmesh.bin",
+        "mesh%00.bin",
+        "mesh%3F.bin",
+        "mesh%23.bin",
+        "mesh%2.bin",
+        "mesh%.bin",
+    };
+    for (const auto* uri : invalid) {
+        SCOPED_TRACE(uri);
+        auto doc = separateDocument();
+        doc["buffers"][0]["uri"] = uri;
+        writeDocument(doc);
+        const auto model = assets->loadModel(modelPath, *material);
+        ASSERT_FALSE(model);
+        EXPECT_EQ(model.error().code(), kc::ErrorCode::invalidArgument);
+        EXPECT_NE(model.error().message().find("glTF buffer URI"), Str::npos);
+    }
+    EXPECT_EQ(device.bufferAttempts, 0);
+}
+
+TEST_F(GltfSidecars, ReportsMissingTruncatedAndSymlinkedFiles) {
+    const auto shader = assets->loadShader("shader.bin");
+    ASSERT_TRUE(shader);
+    publish();
+    writeDocument(separateDocument());
+    const auto check = [&](std::error_code code, std::string_view message) {
+        const auto model = assets->loadModel(modelPath, *shader);
+        ASSERT_FALSE(model);
+        EXPECT_EQ(model.error().code(), code);
+        EXPECT_NE(model.error().message().find(message), Str::npos)
+            << model.error().message();
+    };
+
+    check(kc::ErrorCode::fileNotFound, "glTF buffer URI");
+    writeSidecars();
+    std::filesystem::resize_file(directory / geometryPath, 86);
+    check(kc::ErrorCode::invalidArgument, "Truncated glTF file");
+
+    writeSidecar(geometryPath, geometryBytes());
+    ASSERT_TRUE(std::filesystem::remove(directory / pngPath));
+    check(kc::ErrorCode::fileNotFound, "glTF image URI");
+
+    const auto material = makeMaterial();
+    ASSERT_TRUE(material);
+    EXPECT_TRUE(assets->loadModel(modelPath, *material));
+    ASSERT_TRUE(assets->waitForPending());
+    const auto bufferAttempts = device.bufferAttempts;
+
+    std::filesystem::create_symlink(directory / jpegPath, directory / pngPath);
+    check(kc::ErrorCode::invalidArgument, "Expected a regular file");
+    ASSERT_TRUE(std::filesystem::remove(directory / pngPath));
+    writeSidecar(pngPath, CBytesView{test::baseColorPng}.first(20));
+    check(kc::ErrorCode::invalidArgument, "Invalid or incomplete PNG/JPEG");
+
+    EXPECT_EQ(device.bufferAttempts, bufferAttempts);
+    EXPECT_TRUE(device.textures.empty());
+}
+
+TEST_F(GltfSidecars, EnforcesCombinedSourceByteBudgetBeforeUploading) {
+    const auto shader = assets->loadShader("shader.bin");
+    ASSERT_TRUE(shader);
+    publish();
+    writeDocument(separateDocument());
+    writeSidecars();
+    std::filesystem::resize_file(directory / pngPath, 64 * 1024 * 1024);
+
+    const auto model = assets->loadModel(modelPath, *shader);
+    ASSERT_FALSE(model);
+    EXPECT_EQ(model.error().code(), kc::ErrorCode::invalidArgument);
+    EXPECT_NE(
+        model.error().message().find("64 MiB source byte limit"), Str::npos
+    );
+    EXPECT_EQ(device.bufferAttempts, 0);
 }
 
 TEST_F(GlbModels, RetiresResourcesWhenAuthoredMaterialUploadsFail) {
