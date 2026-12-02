@@ -17,7 +17,9 @@
 #include <thread>
 #include <type_traits>
 
+#include "EmbeddedImageFixture.hh"
 #include "starlight/asset/MaterialBuilder.hh"
+#include "starlight/asset/loaders/ImageLoader.hh"
 #include "starlight/geometry/GeometryDataBuilder.hh"
 #include "starlight/geometry/Vertex.hh"
 #include "starlight/renderer/core/TransformParameters.hh"
@@ -963,7 +965,8 @@ class GlbModels : public Assets {
     }
 
     void writeGlb(
-        const kc::Json& doc, u8 lastIndex = 0, bool truncated = false
+        const kc::Json& doc, u8 lastIndex = 0, bool truncated = false,
+        CBytesView images = {}
     ) {
         auto json = doc.dump();
         json.resize((json.size() + 3) & ~u64{3}, ' ');
@@ -980,7 +983,9 @@ class GlbModels : public Assets {
         const std::array<Byte, 16> uvAndIndices{
             0, 0, 0, 0, 255, 0, 0, 0, 0, 255, 0, 0, 2, 1, lastIndex, 0
         };
-        constexpr u32 binarySize = sizeof(vertices) + sizeof(uvAndIndices);
+        const u32 imagePadding = (4 - images.size() % 4) % 4;
+        const u32 binarySize = sizeof(vertices) + sizeof(uvAndIndices) +
+                               images.size() + imagePadding;
         file.write("glTF", 4);
         writeWord(2);
         writeWord(28 + json.size() + binarySize);
@@ -996,7 +1001,68 @@ class GlbModels : public Assets {
             reinterpret_cast<const char*>(uvAndIndices.data()),
             uvAndIndices.size() - unsigned(truncated)
         );
+        if (not images.empty()) {
+            file.write(
+                reinterpret_cast<const char*>(images.data()), images.size()
+            );
+            const std::array<char, 3> padding{};
+            file.write(padding.data(), imagePadding);
+        }
         ASSERT_TRUE(file);
+    }
+
+    static kc::Json texturedDocument() {
+        auto doc = document();
+        doc["materials"] = kc::Json::parse(R"([
+            {"pbrMetallicRoughness":{"baseColorTexture":{"index":0}}},
+            {"pbrMetallicRoughness":{"baseColorTexture":{"index":1}}},
+            {"pbrMetallicRoughness":{"baseColorTexture":{"index":2}}}
+        ])");
+        doc["textures"] = kc::Json::parse(R"([
+            {"source":0}, {"source":0,"sampler":0}, {"source":1,"sampler":1}
+        ])");
+        doc["samplers"] = kc::Json::parse(R"([
+            {"magFilter":9728,"minFilter":9984,"wrapS":33071,"wrapT":33071},
+            {"magFilter":9729,"minFilter":9987}
+        ])");
+        doc["images"] = kc::Json::parse(R"([
+            {"bufferView":3,"mimeType":"image/png"},
+            {"bufferView":4,"mimeType":"image/jpeg"}
+        ])");
+        constexpr u32 pngOffset = 88;
+        constexpr u32 pngEnd = pngOffset + test::baseColorPng.size();
+        constexpr u32 jpegOffset = (pngEnd + 3) & ~u32{3};
+        doc["bufferViews"].push_back({
+            {"buffer", 0},
+            {"byteOffset", pngOffset},
+            {"byteLength", test::baseColorPng.size()},
+        });
+        doc["bufferViews"].push_back({
+            {"buffer", 0},
+            {"byteOffset", jpegOffset},
+            {"byteLength", test::baseColorJpeg.size()},
+        });
+        doc["buffers"][0]["byteLength"] =
+            jpegOffset + test::baseColorJpeg.size();
+
+        auto& primitives = doc["meshes"][0]["primitives"];
+        const auto textured = primitives.front();
+        const auto factorOnly = primitives.back();
+        primitives.clear();
+        for (u32 slot = 0; slot < 3; ++slot) {
+            auto part = textured;
+            part["material"] = slot;
+            primitives.push_back(std::move(part));
+        }
+        primitives.push_back(factorOnly);
+        return doc;
+    }
+
+    void writeTexturedGlb(const kc::Json& doc) {
+        Bytes images(test::baseColorPng.begin(), test::baseColorPng.end());
+        images.resize((images.size() + 3) & ~u64{3});
+        images.append_range(test::baseColorJpeg);
+        writeGlb(doc, 0, false, images);
     }
 
     Result<MaterialRef> makeMaterial() {
@@ -1195,7 +1261,7 @@ TEST_F(GlbModels, RejectsUnsupportedAuthoredMaterialsBeforeUploading) {
         doc["materials"] = {kc::Json::parse(material)};
         doc["textures"] = kc::Json::parse(R"([{"source":0}])");
         doc["images"] = kc::Json::parse(R"([{"uri":"external.png"}])");
-        doc["meshes"][0]["primitives"][1]["material"] = 0;
+        doc["meshes"][0]["primitives"][0]["material"] = 0;
         writeGlb(doc);
         const auto model = assets->loadModel("model.glb", *shader);
         ASSERT_FALSE(model);
@@ -1216,11 +1282,120 @@ TEST_F(GlbModels, RejectsUnsupportedAuthoredMaterialsBeforeUploading) {
     EXPECT_TRUE(assets->loadModel("model.glb", *overrideMaterial));
 }
 
+TEST_F(GlbModels, SharesEmbeddedImagesAndEffectiveSamplers) {
+    const auto shader = assets->loadShader("shader.bin");
+    ASSERT_TRUE(shader);
+    publish();
+    writeTexturedGlb(texturedDocument());
+
+    const auto model = assets->loadModel("model.glb", *shader);
+    ASSERT_TRUE(model) << model.error().message();
+    const auto& mesh = (*model)->nodes()[1].mesh;
+    ASSERT_TRUE(mesh);
+    ASSERT_EQ(mesh->parts().size(), 4);
+    ASSERT_EQ(device.textures.size(), 3);
+    ASSERT_EQ(device.samplers.size(), 2);
+
+    const auto& first = mesh->parts()[0].material->parameters().resources;
+    const auto& second = mesh->parts()[1].material->parameters().resources;
+    const auto& third = mesh->parts()[2].material->parameters().resources;
+    const auto& fourth = mesh->parts()[3].material->parameters().resources;
+    EXPECT_EQ(first.textures, second.textures);
+    EXPECT_NE(first.samplers, second.samplers);
+    EXPECT_EQ(first.samplers, third.samplers);
+    EXPECT_EQ(first.samplers, fourth.samplers);
+
+    const auto& linear = device.samplers.at(first.samplers.at(0));
+    const auto& nearest = device.samplers.at(second.samplers.at(0));
+    EXPECT_EQ(linear.filter, TextureFilter::linear);
+    EXPECT_EQ(linear.addressMode, TextureAddressMode::repeat);
+    EXPECT_EQ(nearest.filter, TextureFilter::nearest);
+    EXPECT_EQ(nearest.addressMode, TextureAddressMode::clampToEdge);
+
+    const auto& png = device.textures.at(first.textures.at(0));
+    const auto& jpeg = device.textures.at(third.textures.at(0));
+    const auto& white = device.textures.at(fourth.textures.at(0));
+    EXPECT_EQ(png.width, 4);
+    EXPECT_EQ(png.height, 2);
+    EXPECT_EQ(png.format, TextureFormat::rgba8unormSrgb);
+    EXPECT_TRUE(std::ranges::equal(png.pixels, test::baseColorPngPixels));
+    EXPECT_EQ(jpeg.width, 2);
+    EXPECT_EQ(jpeg.height, 1);
+    EXPECT_EQ(jpeg.format, TextureFormat::rgba8unormSrgb);
+    ASSERT_EQ(jpeg.pixels.size(), 8);
+    for (u32 channel = 0; channel < 3; ++channel) {
+        EXPECT_NEAR(jpeg.pixels[channel], 48, 2);
+        EXPECT_NEAR(jpeg.pixels[channel + 4], 192, 2);
+    }
+    EXPECT_EQ(jpeg.pixels[3], 255);
+    EXPECT_EQ(jpeg.pixels[7], 255);
+    EXPECT_EQ(white.pixels, (Bytes{255, 255, 255, 255}));
+}
+
+TEST_F(GlbModels, RejectsInvalidEmbeddedBaseColorBeforeUploading) {
+    const auto shader = assets->loadShader("shader.bin");
+    ASSERT_TRUE(shader);
+    publish();
+    const auto check = [&](const kc::Json& doc, std::string_view message) {
+        writeTexturedGlb(doc);
+        const auto model = assets->loadModel("model.glb", *shader);
+        ASSERT_FALSE(model);
+        EXPECT_NE(model.error().message().find(message), Str::npos)
+            << model.error().message();
+    };
+
+    auto doc = texturedDocument();
+    doc["images"][0]["mimeType"] = "image/jpeg";
+    check(doc, "Invalid or incomplete PNG/JPEG");
+
+    doc = texturedDocument();
+    doc["bufferViews"][3]["byteLength"] = test::baseColorPng.size() - 8;
+    check(doc, "Invalid or incomplete PNG/JPEG");
+
+    doc = texturedDocument();
+    doc["bufferViews"][4]["byteLength"] = test::baseColorJpeg.size() - 2;
+    check(doc, "Invalid or incomplete PNG/JPEG");
+
+    doc = texturedDocument();
+    auto& second = doc["meshes"][0]["primitives"][1];
+    second["material"] = 0;
+    second["attributes"].erase("TEXCOORD_0");
+    check(doc, "requires TEXCOORD_0");
+
+    doc = texturedDocument();
+    doc["samplers"][0]["magFilter"] = 9729;
+    check(doc, "Unsupported glTF base-color sampler");
+
+    doc = texturedDocument();
+    doc["samplers"][0]["wrapT"] = 10497;
+    check(doc, "Unsupported glTF base-color sampler");
+
+    doc = texturedDocument();
+    doc["samplers"][0]["wrapS"] = 33648;
+    doc["samplers"][0]["wrapT"] = 33648;
+    check(doc, "Unsupported glTF base-color sampler");
+
+    EXPECT_EQ(device.bufferAttempts, 0);
+    EXPECT_TRUE(device.textures.empty());
+    EXPECT_TRUE(device.samplers.empty());
+}
+
+TEST(EmbeddedImages, ChecksDecodedSizeBeforeAllocatingPixels) {
+    const auto image = ImageLoader::decode(
+        test::baseColorPng, ImageFormat::png,
+        test::baseColorPngPixels.size() - 1
+    );
+    ASSERT_FALSE(image);
+    EXPECT_EQ(
+        image.error().message(), "Model exceeds the decoded image byte limit"
+    );
+}
+
 TEST_F(GlbModels, RetiresResourcesWhenAuthoredMaterialUploadsFail) {
     const auto shader = assets->loadShader("shader.bin");
     ASSERT_TRUE(shader);
     publish();
-    writeGlb(document());
+    writeTexturedGlb(texturedDocument());
 
     for (const bool failTexture : {true, false}) {
         device.failTextureCreation = failTexture;

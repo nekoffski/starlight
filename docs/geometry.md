@@ -133,20 +133,27 @@ material validation fails, the existing asset stores retire the dropped
 geometry references on the next update or drain.
 [GLB loader](../src/engine/starlight/asset/loaders/GltfLoader.cpp)
 
-The `loadModel(path, materialShader)` overload builds materials from the
+The `loadModel(path, metallicRoughnessShader)` overload builds materials from the
 selected scene's opaque base-color, metallic, and roughness factors. Pass a
 published shader that uses the stock metallic–roughness interface. Primitives
 referencing the same source material share a `MaterialRef`. Unassigned parts
 share the glTF default material with white base color and metallic and
-roughness both set to one. The stock shader samples one shared white sRGB
-texel through one sampler per import. These resources are published with the
-geometry before returning the model. Imported opaque materials cast shadows
-when the caller's render path supports the shader.
+roughness both set to one. Base-color PNG and JPEG images come from embedded
+buffer views and require UV0. The loader decodes RGBA8 rows in source order and
+uploads them as sRGB. It checks dimensions and a 128 MiB decoded-image budget
+before upload. Each referenced image is uploaded once per import. Factor-only
+materials sample a shared white texel. Samplers share by effective settings.
+With one mip level, the importer uses the filter within the base level and
+defaults unspecified filters to linear. It supports equal min/mag filtering
+with matching repeat or clamp-to-edge on both axes.
 
-The shader overload rejects texture maps, vertex colors, nonzero emission,
-double-sided materials, and non-opaque alpha modes used by the selected scene.
-The material overload applies the supplied material to every part regardless
-of those authored appearance settings.
+The loader publishes geometry, textures, and samplers before returning the
+model. Imported opaque materials cast shadows when the caller's render path
+supports the shader. The shader overload rejects texture maps beyond base
+color, vertex colors, nonzero emission, double-sided materials, and non-opaque
+alpha modes used by the selected scene. The material overload applies the
+supplied material to every part regardless of those authored appearance settings.
+[Image decoder](../src/engine/starlight/asset/loaders/ImageLoader.cpp) ·
 [Material publication](../src/engine/starlight/asset/AssetSystem.cpp) ·
 [Stock material shader](../assets/shaders/metallic_roughness.slang)
 

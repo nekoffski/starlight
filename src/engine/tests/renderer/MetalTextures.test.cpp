@@ -2,9 +2,12 @@
 
 #include <cmath>
 #include <kcore/io/FileSystem.hh>
+#include <tuple>
 
+#include "../asset/EmbeddedImageFixture.hh"
 #include "MetalTestPipeline.hh"
 #include "starlight/asset/Texture.hh"
+#include "starlight/asset/loaders/ImageLoader.hh"
 #include "starlight/asset/loaders/ShaderLoader.hh"
 #include "starlight/camera/Camera.hh"
 #include "starlight/geometry/ProceduralGeometry.hh"
@@ -307,10 +310,17 @@ TEST(MetalTextures, DecodesSrgbBeforeFilteringAndPreservesAlpha) {
         fragment float4 fragmentMain(VertexOutput input [[stage_in]],
             constant Resources& resources [[buffer(0)]],
             constant uint4& draw [[buffer(1)]]) {
+            if (input.position.x >= 3.0) {
+                return resources.textures[draw.z].sample(
+                    resources.samplers[draw.y], float2(0.5)
+                ) * float4(0.25, 0.5, 0.75, 1.0);
+            }
             // Pixel 0 samples the gray texel. Pixel 1 straddles black and white.
-            float u = input.position.x < 1.0 ? 0.125 : 0.5;
+            // Pixel 2 samples the first texel of the second image row.
+            float u = input.position.x < 1.0 || input.position.x >= 2.0 ? 0.125 : 0.5;
+            float v = input.position.x >= 2.0 ? 0.75 : 0.25;
             return resources.textures[draw.x].sample(
-                resources.samplers[draw.y], float2(u, 0.5)
+                resources.samplers[draw.y], float2(u, v)
             );
         }
     )";
@@ -343,9 +353,21 @@ TEST(MetalTextures, DecodesSrgbBeforeFilteringAndPreservesAlpha) {
     const auto sampler =
         resources.createSampler({.filter = TextureFilter::linear});
     ASSERT_TRUE(sampler);
+    const auto white = resources.createTexture({
+        .width = 1,
+        .height = 1,
+        .format = TextureFormat::rgba8unormSrgb,
+        .pixels = {255, 255, 255, 255},
+    });
+    ASSERT_TRUE(white);
+    auto image = ImageLoader::decode(
+        test::baseColorPng, ImageFormat::png, test::baseColorPngPixels.size()
+    );
+    ASSERT_TRUE(image) << image.error().message();
 
+    constexpr u32 width = 4;
     auto* description = MTL::TextureDescriptor::texture2DDescriptor(
-        MTL::PixelFormatBGRA8Unorm, 2, 1, false
+        MTL::PixelFormatBGRA8Unorm, width, 1, false
     );
     description->setUsage(MTL::TextureUsageRenderTarget);
     description->setStorageMode(MTL::StorageModeShared);
@@ -357,22 +379,16 @@ TEST(MetalTextures, DecodesSrgbBeforeFilteringAndPreservesAlpha) {
     color->setStoreAction(MTL::StoreActionStore);
 
     const std::array cases{
-        std::pair{TextureFormat::rgba8unorm, 128},
-        std::pair{TextureFormat::rgba8unormSrgb, 55},
+        std::tuple{TextureFormat::rgba8unorm, 128, std::array{220, 30, 8}},
+        std::tuple{TextureFormat::rgba8unormSrgb, 55, std::array{183, 3, 1}},
     };
-    for (const auto& [format, expectedGray] : cases) {
+    for (const auto& [format, expectedGray, expectedSecondRow] : cases) {
         SCOPED_TRACE(expectedGray);
-        const auto texture = resources.createTexture({
-            .width = 4,
-            .height = 1,
-            .format = format,
-            .pixels = {
-                128, 128, 128, 128, 0, 0, 0, 64, 255, 255, 255, 192, 0, 0, 0, 0
-            },
-        });
+        image->format = format;
+        const auto texture = resources.createTexture(*image);
         ASSERT_TRUE(texture) << texture.error().message();
         const std::array blocks{ShaderParameterBlock::fromValue(
-            "draw", Vec4u{texture->id, sampler->id, 0, 0}
+            "draw", Vec4u{texture->id, sampler->id, white->id, 0}
         )};
 
         auto* commands = context.commandQueue().commandBuffer();
@@ -383,7 +399,7 @@ TEST(MetalTextures, DecodesSrgbBeforeFilteringAndPreservesAlpha) {
             ASSERT_TRUE(encoder.setPipeline(*pipeline));
             ASSERT_TRUE(encoder.setVertexBuffer({.handle = *triangle}));
             const auto r = encoder.setShaderParameters(
-                blocks, {.textures = {*texture}, .samplers = {*sampler}}
+                blocks, {.textures = {*texture, *white}, .samplers = {*sampler}}
             );
             ASSERT_TRUE(r) << r.error().message();
             ASSERT_TRUE(encoder.draw(3));
@@ -392,16 +408,28 @@ TEST(MetalTextures, DecodesSrgbBeforeFilteringAndPreservesAlpha) {
         commands->waitUntilCompleted();
         ASSERT_EQ(commands->status(), MTL::CommandBufferStatusCompleted);
 
-        std::array<Byte, 2 * rgba8BytesPerPixel> pixels;
+        std::array<Byte, width * rgba8BytesPerPixel> pixels;
         target->getBytes(
-            pixels.data(), pixels.size(), MTL::Region(0, 0, 2, 1), 0
+            pixels.data(), pixels.size(), MTL::Region(0, 0, width, 1), 0
         );
+        constexpr std::array expectedFactor{191, 128, 64};
         for (u32 channel = 0; channel < 3; ++channel) {
             EXPECT_NEAR(pixels[channel], expectedGray, 1);
             EXPECT_NEAR(pixels[rgba8BytesPerPixel + channel], 128, 1);
+            EXPECT_NEAR(
+                pixels[2 * rgba8BytesPerPixel + channel],
+                expectedSecondRow[channel], 1
+            );
+            EXPECT_NEAR(
+                pixels[3 * rgba8BytesPerPixel + channel],
+                expectedFactor[channel], 1
+            );
         }
         EXPECT_EQ(pixels[3], 128);
         EXPECT_EQ(pixels[rgba8BytesPerPixel + 3], 128);
+        EXPECT_EQ(pixels[2 * rgba8BytesPerPixel + 3], 50);
+        EXPECT_EQ(pixels[3 * rgba8BytesPerPixel + 3], 255);
+        resources.destroyTexture(*texture);
     }
 }
 

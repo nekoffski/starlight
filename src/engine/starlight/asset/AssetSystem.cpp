@@ -34,29 +34,35 @@ Result<std::vector<MaterialRef>> publishModelMaterials(
 
 Result<std::vector<MaterialRef>> publishModelMaterials(
     AssetSystem& assets, const ShaderRef& shader,
-    std::span<const GltfMaterial> descriptions
+    const GltfMaterials& descriptions
 ) {
-    // The stock shader samples base color even for factor-only materials.
-    const auto white = assets.createTexture({
-        .width = 1,
-        .height = 1,
-        .format = TextureFormat::rgba8unormSrgb,
-        .pixels = {255, 255, 255, 255},
-    });
-    if (not white) {
-        return Error::unexpected(white.error());
+    std::vector<TextureRef> textures;
+    textures.reserve(descriptions.textures.size());
+    for (const auto& upload : descriptions.textures) {
+        auto texture = assets.createTexture(upload);
+        if (not texture) {
+            return Error::unexpected(texture.error());
+        }
+        textures.push_back(std::move(*texture));
     }
-    const auto sampler = assets.createSampler({});
-    if (not sampler) {
-        return Error::unexpected(sampler.error());
+
+    std::vector<SamplerRef> samplers;
+    samplers.reserve(descriptions.samplers.size());
+    for (const auto& description : descriptions.samplers) {
+        auto sampler = assets.createSampler(description);
+        if (not sampler) {
+            return Error::unexpected(sampler.error());
+        }
+        samplers.push_back(std::move(*sampler));
     }
+
     if (const auto r = assets.waitForPending(); not r) {
         return Error::unexpected(r.error());
     }
 
     std::vector<MaterialRef> materials;
-    materials.reserve(descriptions.size());
-    for (const auto& description : descriptions) {
+    materials.reserve(descriptions.entries.size());
+    for (const auto& description : descriptions.entries) {
         const MetallicRoughnessParameters surface{
             .perceptualRoughness = description.roughness,
             .metallic = description.metallic,
@@ -64,7 +70,10 @@ Result<std::vector<MaterialRef>> publishModelMaterials(
         auto material =
             MaterialBuilder{}
                 .withShader(shader)
-                .withBaseColorTexture(*white, *sampler)
+                .withBaseColorTexture(
+                    textures[description.textureSlot],
+                    samplers[description.samplerSlot]
+                )
                 .withBaseColor(description.baseColor)
                 .addParameter(
                     Str{MetallicRoughnessParameters::blockName}, surface

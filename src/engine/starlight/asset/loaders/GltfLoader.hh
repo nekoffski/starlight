@@ -5,6 +5,7 @@
 
 #include "starlight/asset/Model.hh"
 #include "starlight/geometry/GeometryData.hh"
+#include "starlight/renderer/core/Texture.hh"
 
 namespace sl {
 
@@ -17,6 +18,14 @@ struct GltfMaterial {
     Vec4f baseColor{1.0f};
     f32 metallic{1.0f};
     f32 roughness{1.0f};
+    u64 textureSlot{0};
+    u64 samplerSlot{0};
+};
+
+struct GltfMaterials {
+    std::vector<GltfMaterial> entries;
+    std::vector<TextureUploadData> textures;
+    std::vector<SamplerDescription> samplers;
 };
 
 struct GltfPrimitive {
@@ -31,7 +40,7 @@ struct GltfMesh {
 struct GltfModel {
     std::vector<GltfNode> nodes;
     std::vector<GltfMesh> meshes;
-    std::vector<GltfMaterial> materials;
+    GltfMaterials materials;
 };
 
 enum class GltfMaterialMode { override, authored };

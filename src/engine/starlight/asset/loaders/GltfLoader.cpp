@@ -9,6 +9,7 @@
 #include <string_view>
 #include <unordered_map>
 
+#include "ImageLoader.hh"
 #include "starlight/geometry/GeometryDataBuilder.hh"
 #include "starlight/geometry/Vertex.hh"
 #include "starlight/renderer/core/TransformParameters.hh"
@@ -20,6 +21,7 @@ namespace fg = fastgltf;
 
 constexpr u64 maxFileBytes = 64 * 1024 * 1024;
 constexpr u64 maxGeometryBytes = 128 * 1024 * 1024;
+constexpr u64 maxImageBytes = 128 * 1024 * 1024;
 constexpr u64 maxNodes = 16384;
 constexpr u64 maxPrimitives = 16384;
 constexpr u64 glbHeaderAndChunkHeaderBytes = 20;
@@ -343,18 +345,18 @@ Result<GltfMaterial> decodeMaterial(const fg::Asset& asset, u64 index) {
 
     const auto& material = asset.materials[index];
     const auto& pbr = material.pbrData;
-    const bool usesTextures =
-        pbr.baseColorTexture || pbr.metallicRoughnessTexture ||
-        material.normalTexture || material.occlusionTexture ||
-        material.emissiveTexture;
+    const bool usesOtherMaps =
+        pbr.metallicRoughnessTexture || material.normalTexture ||
+        material.occlusionTexture || material.emissiveTexture;
     const bool emitsLight = material.emissiveFactor != fg::math::nvec3{0.0f};
     const bool supportedAppearance =
         material.alphaMode == fg::AlphaMode::Opaque &&
-        not material.doubleSided && not usesTextures && not emitsLight;
+        not material.doubleSided && not usesOtherMaps && not emitsLight;
     if (not supportedAppearance) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument,
-            "glTF material {} ('{}') must use opaque single-sided factors only",
+            "glTF material {} ('{}') must be opaque and single-sided, with "
+            "only a base-color texture and no emission",
             index, material.name
         );
     }
@@ -381,6 +383,200 @@ Result<GltfMaterial> decodeMaterial(const fg::Asset& asset, u64 index) {
     };
 }
 
+Result<SamplerDescription> baseColorSampler(const fg::Sampler& sampler) {
+    using enum fg::Filter;
+    const auto min = sampler.minFilter.value_or(Linear);
+    const auto mag = sampler.magFilter.value_or(Linear);
+    // With one mip level, glTF uses the filter within the base level.
+    const bool linear =
+        mag == Linear && (min == Linear || min == LinearMipMapNearest ||
+                          min == LinearMipMapLinear);
+    const bool nearest =
+        mag == Nearest && (min == Nearest || min == NearestMipMapNearest ||
+                           min == NearestMipMapLinear);
+    const bool supportedWrap = sampler.wrapS == sampler.wrapT &&
+                               (sampler.wrapS == fg::Wrap::Repeat ||
+                                sampler.wrapS == fg::Wrap::ClampToEdge);
+    if (not supportedWrap || (not linear && not nearest)) {
+        return invalidGltf("Unsupported glTF base-color sampler");
+    }
+
+    return SamplerDescription{
+        .filter = linear ? TextureFilter::linear : TextureFilter::nearest,
+        .addressMode = sampler.wrapS == fg::Wrap::Repeat
+                           ? TextureAddressMode::repeat
+                           : TextureAddressMode::clampToEdge,
+    };
+}
+
+Result<TextureUploadData> decodeEmbeddedImage(
+    const fg::Asset& asset, u64 index, u64 byteBudget
+) {
+    const auto* source =
+        std::get_if<fg::sources::BufferView>(&asset.images[index].data);
+    if (not source || source->bufferViewIndex >= asset.bufferViews.size()) {
+        return invalidGltf("Base-color image requires a GLB buffer view");
+    }
+    const bool png = source->mimeType == fg::MimeType::PNG;
+    if (not png && source->mimeType != fg::MimeType::JPEG) {
+        return invalidGltf("Base-color image MIME type must be PNG or JPEG");
+    }
+
+    const auto& view = asset.bufferViews[source->bufferViewIndex];
+    const auto& buffer =
+        std::get<fg::sources::Array>(asset.buffers[view.bufferIndex].data);
+    const CBytesView bytes{
+        reinterpret_cast<const Byte*>(buffer.bytes.data()), buffer.bytes.size()
+    };
+    return ImageLoader::decode(
+        bytes.subspan(view.byteOffset, view.byteLength),
+        png ? ImageFormat::png : ImageFormat::jpeg, byteBudget
+    );
+}
+
+class MaterialDecoder {
+   public:
+    explicit MaterialDecoder(const fg::Asset& asset) : m_asset(asset) {}
+
+    Result<u64> slotFor(const fg::Primitive& primitive) {
+        if (primitive.findAttribute("COLOR_0") != primitive.attributes.end()) {
+            return invalidGltf("Authored glTF vertex colors are unsupported");
+        }
+
+        const auto source =
+            primitive.materialIndex.value_or(m_asset.materials.size());
+        const fg::TextureInfo* texture = nullptr;
+        if (source < m_asset.materials.size()) {
+            const auto& info =
+                m_asset.materials[source].pbrData.baseColorTexture;
+            if (info) {
+                texture = &*info;
+            }
+        }
+        if (texture) {
+            const bool usesUv0 = texture->texCoordIndex == 0 &&
+                                 primitive.findAttribute("TEXCOORD_0") !=
+                                     primitive.attributes.end();
+            if (not usesUv0) {
+                return Error::unexpected(
+                    kc::ErrorCode::invalidArgument,
+                    "glTF material {} requires TEXCOORD_0 for base color",
+                    source
+                );
+            }
+        }
+
+        const auto [it, inserted] =
+            m_materialSlots.try_emplace(source, m_materials.entries.size());
+        if (inserted) {
+            auto material = decodeMaterial(m_asset, source);
+            if (not material) {
+                return Error::unexpected(material.error());
+            }
+            const auto slots = baseColorSlots(texture);
+            if (not slots) {
+                return Error::unexpected(
+                    slots.error().code(), "glTF material {}: {}", source,
+                    slots.error().message()
+                );
+            }
+            material->textureSlot = slots->texture;
+            material->samplerSlot = slots->sampler;
+            m_materials.entries.push_back(*material);
+        }
+        return it->second;
+    }
+
+    GltfMaterials takeMaterials() { return std::move(m_materials); }
+
+   private:
+    struct BaseColorSlots {
+        u64 texture;
+        u64 sampler;
+    };
+
+    Result<BaseColorSlots> baseColorSlots(const fg::TextureInfo* info) {
+        auto imageIndex = m_asset.images.size();
+        const fg::Sampler defaultSampler;
+        const auto* sourceSampler = &defaultSampler;
+        if (info) {
+            if (info->textureIndex >= m_asset.textures.size()) {
+                return invalidGltf("Invalid glTF base-color texture index");
+            }
+            const auto& texture = m_asset.textures[info->textureIndex];
+            if (not texture.imageIndex ||
+                *texture.imageIndex >= m_asset.images.size()) {
+                return invalidGltf("Invalid glTF base-color image index");
+            }
+            imageIndex = *texture.imageIndex;
+            if (texture.samplerIndex) {
+                if (*texture.samplerIndex >= m_asset.samplers.size()) {
+                    return invalidGltf("Invalid glTF base-color sampler index");
+                }
+                sourceSampler = &m_asset.samplers[*texture.samplerIndex];
+            }
+        }
+
+        const auto sampler = baseColorSampler(*sourceSampler);
+        if (not sampler) {
+            return Error::unexpected(sampler.error());
+        }
+        const auto texture = imageSlot(imageIndex);
+        if (not texture) {
+            return Error::unexpected(texture.error());
+        }
+        auto& samplers = m_materials.samplers;
+        const auto existing = std::ranges::find_if(
+            samplers, [&](const SamplerDescription& candidate) {
+                return candidate.filter == sampler->filter &&
+                       candidate.addressMode == sampler->addressMode;
+            }
+        );
+        const u64 samplerSlot = existing - samplers.begin();
+        if (existing == samplers.end()) {
+            samplers.push_back(*sampler);
+        }
+        return BaseColorSlots{*texture, samplerSlot};
+    }
+
+    Result<u64> imageSlot(u64 index) {
+        auto& textures = m_materials.textures;
+        const auto [it, inserted] =
+            m_imageSlots.try_emplace(index, textures.size());
+        if (not inserted) {
+            return it->second;
+        }
+
+        // The stock shader samples base color even for factor-only materials.
+        auto image = index == m_asset.images.size()
+                         ? Result<TextureUploadData>{TextureUploadData{
+                               .width = 1,
+                               .height = 1,
+                               .pixels = {255, 255, 255, 255},
+                           }}
+                         : decodeEmbeddedImage(m_asset, index, m_imageBudget);
+        if (not image) {
+            return Error::unexpected(
+                image.error().code(), "glTF image {}: {}", index,
+                image.error().message()
+            );
+        }
+        if (image->pixels.size() > m_imageBudget) {
+            return invalidGltf("Model exceeds the decoded image byte limit");
+        }
+        m_imageBudget -= image->pixels.size();
+        image->format = TextureFormat::rgba8unormSrgb;
+        textures.push_back(std::move(*image));
+        return it->second;
+    }
+
+    const fg::Asset& m_asset;
+    GltfMaterials m_materials;
+    std::unordered_map<u64, u64> m_materialSlots;
+    std::unordered_map<u64, u64> m_imageSlots;
+    u64 m_imageBudget{maxImageBytes};
+};
+
 Result<GltfModel> decodeModel(
     const fg::Asset& asset, GltfMaterialMode materialMode
 ) {
@@ -390,9 +586,7 @@ Result<GltfModel> decodeModel(
     }
 
     std::vector<GltfMesh> meshes(asset.meshes.size());
-    std::vector<GltfMaterial> materials;
-    std::unordered_map<u64, u64> materialIndices;
-    const u64 defaultMaterialIndex = asset.materials.size();
+    MaterialDecoder materials{asset};
     u64 geometryBudget = maxGeometryBytes;
     u64 primitiveBudget = maxPrimitives;
     for (const auto& node : *nodes) {
@@ -419,24 +613,11 @@ Result<GltfModel> decodeModel(
 
             GltfPrimitive part{.geometry = std::move(*geometry)};
             if (materialMode == GltfMaterialMode::authored) {
-                if (primitive.findAttribute("COLOR_0") !=
-                    primitive.attributes.end()) {
-                    return invalidGltf(
-                        "Authored glTF vertex colors are unsupported"
-                    );
+                const auto slot = materials.slotFor(primitive);
+                if (not slot) {
+                    return Error::unexpected(slot.error());
                 }
-                const auto source =
-                    primitive.materialIndex.value_or(defaultMaterialIndex);
-                const auto [it, inserted] =
-                    materialIndices.try_emplace(source, materials.size());
-                if (inserted) {
-                    auto material = decodeMaterial(asset, source);
-                    if (not material) {
-                        return Error::unexpected(material.error());
-                    }
-                    materials.push_back(*material);
-                }
-                part.materialSlot = it->second;
+                part.materialSlot = *slot;
             }
             mesh.primitives.push_back(std::move(part));
         }
@@ -446,7 +627,7 @@ Result<GltfModel> decodeModel(
         return invalidGltf("GLB scene contains no meshes");
     }
     return GltfModel{
-        std::move(*nodes), std::move(meshes), std::move(materials)
+        std::move(*nodes), std::move(meshes), materials.takeMaterials()
     };
 }
 

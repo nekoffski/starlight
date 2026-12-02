@@ -10,6 +10,7 @@ add_library(starlight STATIC
     "starlight/asset/Shader.cpp"
     "starlight/asset/Sampler.cpp"
     "starlight/asset/loaders/GltfLoader.cpp"
+    "starlight/asset/loaders/ImageLoader.cpp"
     "starlight/asset/loaders/ShaderLoader.cpp"
     "starlight/asset/loaders/ShaderReflection.cpp"
     "starlight/asset/Mesh.cpp"
