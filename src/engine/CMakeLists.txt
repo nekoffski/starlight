@@ -9,6 +9,7 @@ add_library(starlight STATIC
     "starlight/asset/Geometry.cpp"
     "starlight/asset/Shader.cpp"
     "starlight/asset/Sampler.cpp"
+    "starlight/asset/loaders/GltfLoader.cpp"
     "starlight/asset/loaders/ShaderLoader.cpp"
     "starlight/asset/loaders/ShaderReflection.cpp"
     "starlight/asset/Mesh.cpp"
@@ -63,11 +64,14 @@ target_include_directories(starlight
 )
 
 find_package(stb CONFIG REQUIRED)
+find_package(fastgltf CONFIG REQUIRED)
 find_package(SDL3 CONFIG REQUIRED)
 find_package(glm CONFIG REQUIRED)
 
 
 target_link_libraries(starlight
+    PRIVATE
+        fastgltf::fastgltf
     PUBLIC
         kcore::kcore
         stb::stb

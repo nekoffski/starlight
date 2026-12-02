@@ -113,6 +113,26 @@ The [sandbox demo](../src/sandbox/demo/ShadowDemo.cpp) creates its cube and floo
 with `Model::fromGeometry()` and updates the spinning cube before passing its
 scene to `Application::draw()`.
 
+### Loading static models from files
+
+[`AssetSystem::loadModel(path, material)`](../src/engine/starlight/asset/AssetSystem.cpp)
+loads a glTF 2.0 GLB with embedded geometry on the engine thread and returns a
+`ModelRef` with published geometry. Paths are absolute or relative to the
+configured assets directory. Every primitive uses the supplied ready material,
+which must support `Vertex3` on the same renderer.
+
+The loader selects the declared default scene or the only scene in the file.
+It preserves local matrices, parent order, and sharing between nodes that
+reference the same mesh. Triangle lists use float positions and normals,
+optional UV0, and 32-bit upload indices. Missing UVs are zero. Non-indexed lists
+receive sequential indices. The loader rejects extensions, animation,
+skinning, morphs, sparse accessors, and external geometry buffers.
+It checks file and geometry sizes, instantiated primitive counts, accessor
+ranges, and drawable transforms before queueing uploads. If upload or final
+material validation fails, the existing asset stores retire the dropped
+geometry references on the next update or drain.
+[GLB loader](../src/engine/starlight/asset/loaders/GltfLoader.cpp)
+
 ## CPU scene instances
 
 [`Scene`](../src/engine/starlight/scene/Scene.hh) owns a flat collection of

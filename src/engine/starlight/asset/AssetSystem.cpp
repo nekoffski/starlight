@@ -3,6 +3,8 @@
 #include <array>
 #include <kcore/String.hh>
 
+#include "loaders/GltfLoader.hh"
+
 namespace sl {
 namespace {
 
@@ -95,6 +97,77 @@ Result<GeometryRef> AssetSystem::createGeometry(const GeometryData& data) {
         );
     }
     return m_geometry.create(data);
+}
+
+Result<ModelRef> AssetSystem::loadModel(
+    const kc::Path& path, const MaterialRef& material
+) {
+    checkThread();
+    if (m_closed || not material) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Model loading requires an open asset system and a material"
+        );
+    }
+    if (const auto r = material->validateResources(); not r) {
+        return Error::unexpected(r.error());
+    }
+
+    const auto fullPath = kc::Path::join(m_assetPath, path);
+    auto model = GltfLoader::load(fullPath);
+    if (not model) {
+        return Error::unexpected(
+            model.error().code(), "Could not load model '{}': {}",
+            fullPath.str(), model.error().message()
+        );
+    }
+
+    using MeshParts = std::vector<MeshPart>;
+    std::vector<MeshParts> parts;
+    parts.reserve(model->meshes.size());
+    for (const auto& mesh : model->meshes) {
+        auto& meshParts = parts.emplace_back();
+        meshParts.reserve(mesh.primitives.size());
+        for (const auto& primitive : mesh.primitives) {
+            auto geometry = createGeometry(primitive);
+            if (not geometry) {
+                return Error::unexpected(geometry.error());
+            }
+            meshParts.push_back(
+                {.geometry = std::move(*geometry), .material = material}
+            );
+        }
+    }
+    if (const auto r = waitForPending(); not r) {
+        return Error::unexpected(r.error());
+    }
+    if (const auto r = material->validateResources(); not r) {
+        return Error::unexpected(r.error());
+    }
+
+    std::vector<MeshRef> meshes;
+    meshes.reserve(parts.size());
+    for (auto& meshParts : parts) {
+        if (meshParts.empty()) {
+            meshes.emplace_back();
+            continue;
+        }
+        auto mesh = Mesh::create(std::move(meshParts));
+        if (not mesh) {
+            return Error::unexpected(mesh.error());
+        }
+        meshes.push_back(std::move(*mesh));
+    }
+
+    std::vector<ModelNode> nodes;
+    nodes.reserve(model->nodes.size());
+    for (auto& entry : model->nodes) {
+        if (entry.meshIndex) {
+            entry.node.mesh = meshes[*entry.meshIndex];
+        }
+        nodes.push_back(std::move(entry.node));
+    }
+    return Model::create(std::move(nodes));
 }
 
 Result<void> AssetSystem::update() {

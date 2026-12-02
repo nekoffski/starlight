@@ -3,12 +3,14 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <bit>
 #include <chrono>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <kcore/Random.hh>
 #include <kcore/runtime/ThreadSafeQueue.hh>
+#include <kcore/serialization/Json.hh>
 #include <latch>
 #include <limits>
 #include <new>
@@ -123,6 +125,7 @@ class TestDevice : public RenderDevice {
     bool failIndexBuffer{false};
     bool throwOnIndexBuffer{false};
     u32 bufferAttempts{0};
+    u32 failBufferAttempt{0};
 
     Result<ShaderHandle> createShader(const ShaderDescription& data) override {
         if (data.byteCode == Bytes{'!'}) {
@@ -224,7 +227,8 @@ class TestDevice : public RenderDevice {
         if (indexBuffer && throwOnIndexBuffer) {
             throw std::bad_alloc{};
         }
-        if (indexBuffer ? failIndexBuffer : failVertexBuffer) {
+        if (bufferAttempts == failBufferAttempt ||
+            (indexBuffer ? failIndexBuffer : failVertexBuffer)) {
             return Error::unexpected(
                 kc::ErrorCode::invalidArgument,
                 "Injected buffer allocation failure"
@@ -899,6 +903,266 @@ TEST_F(Assets, CreatesASingleRootModelFromPublishedGeometryAndMaterial) {
     EXPECT_EQ(part.geometry, *geometry);
     EXPECT_EQ(part.material, *material);
     EXPECT_FALSE(part.indexRange);
+}
+
+class GlbModels : public Assets {
+   protected:
+    static kc::Json document() {
+        return kc::Json::parse(R"({
+            "asset": {"version": "2.0"},
+            "scene": 1,
+            "scenes": [{"nodes": [1]}, {"nodes": [2, 3]}],
+            "nodes": [
+                {"name": "part", "mesh": 0, "translation": [0, 2, 0]},
+                {"name": "unselected", "mesh": 1},
+                {"name": "group", "children": [0], "translation": [3, 0, 0],
+                 "rotation": [0, 0, 0.70710678, 0.70710678], "scale": [2, 1, 1]},
+                {"name": "part", "mesh": 0, "matrix": [
+                    1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,4,1
+                ]}
+            ],
+            "meshes": [
+                {"primitives": [
+                    {"attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2},
+                     "indices": 3},
+                    {"attributes": {"POSITION": 0, "NORMAL": 1}}
+                ]},
+                {"primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1}}]}
+            ],
+            "buffers": [{"byteLength": 87}],
+            "bufferViews": [
+                {"buffer": 0, "byteLength": 72, "byteStride": 24},
+                {"buffer": 0, "byteOffset": 72, "byteLength": 12, "byteStride": 4},
+                {"buffer": 0, "byteOffset": 84, "byteLength": 3}
+            ],
+            "accessors": [
+                {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
+                 "min": [0,0,0], "max": [1,1,0]},
+                {"bufferView": 0, "byteOffset": 12, "componentType": 5126,
+                 "count": 3, "type": "VEC3"},
+                {"bufferView": 1, "componentType": 5121, "normalized": true,
+                 "count": 3, "type": "VEC2"},
+                {"bufferView": 2, "componentType": 5121, "count": 3, "type": "SCALAR"}
+            ]
+        })");
+    }
+
+    void writeGlb(
+        const kc::Json& doc, u8 lastIndex = 0, bool truncated = false
+    ) {
+        auto json = doc.dump();
+        json.resize((json.size() + 3) & ~u64{3}, ' ');
+        std::ofstream file(directory / "model.glb", std::ios::binary);
+        const auto writeWord = [&](u32 value) {
+            std::array<char, 4> bytes{};
+            for (u32 i = 0; i < bytes.size(); ++i) {
+                bytes[i] = static_cast<char>(value >> (8 * i));
+            }
+            file.write(bytes.data(), bytes.size());
+        };
+        const std::array<f32, 18> vertices{0, 0, 0, 0, 0, 1, 1, 0, 0,
+                                           0, 0, 1, 0, 1, 0, 0, 0, 1};
+        const std::array<Byte, 16> uvAndIndices{
+            0, 0, 0, 0, 255, 0, 0, 0, 0, 255, 0, 0, 2, 1, lastIndex, 0
+        };
+        constexpr u32 binarySize = sizeof(vertices) + sizeof(uvAndIndices);
+        file.write("glTF", 4);
+        writeWord(2);
+        writeWord(28 + json.size() + binarySize);
+        writeWord(json.size());
+        file.write("JSON", 4);
+        file.write(json.data(), json.size());
+        writeWord(binarySize);
+        file.write("BIN\0", 4);
+        for (const auto value : vertices) {
+            writeWord(std::bit_cast<u32>(value));
+        }
+        file.write(
+            reinterpret_cast<const char*>(uvAndIndices.data()),
+            uvAndIndices.size() - unsigned(truncated)
+        );
+        ASSERT_TRUE(file);
+    }
+
+    Result<MaterialRef> makeMaterial() {
+        const auto shader = assets->loadShader("shader.bin");
+        if (not shader) {
+            return Error::unexpected(shader.error());
+        }
+        if (const auto r = assets->waitForPending(); not r) {
+            return Error::unexpected(r.error());
+        }
+        return MaterialBuilder{}.withShader(*shader).build();
+    }
+};
+
+TEST_F(GlbModels, LoadsHierarchyAndSharesPublishedMeshes) {
+    const auto material = makeMaterial();
+    ASSERT_TRUE(material) << material.error().message();
+    writeGlb(document());
+    const auto model = assets->loadModel("model.glb", *material);
+    ASSERT_TRUE(model) << model.error().message();
+
+    const auto& nodes = (*model)->nodes();
+    ASSERT_EQ(nodes.size(), 3);
+    EXPECT_EQ(nodes[0].name, "group");
+    EXPECT_FALSE(nodes[0].mesh);
+    EXPECT_EQ(nodes[1].parent, 0);
+    EXPECT_FALSE(nodes[2].parent);
+    EXPECT_EQ(nodes[1].name, nodes[2].name);
+    ASSERT_TRUE(nodes[1].mesh);
+    EXPECT_EQ(nodes[1].mesh, nodes[2].mesh);
+    ASSERT_EQ(nodes[1].mesh->parts().size(), 2);
+    for (const auto& part : nodes[1].mesh->parts()) {
+        EXPECT_EQ(part.material, *material);
+        EXPECT_TRUE(part.geometry.handle());
+    }
+    EXPECT_EQ(device.bufferAttempts, 4);
+    ASSERT_EQ(device.buffers.size(), 4);
+
+    auto expected = GeometryDataBuilder<Vertex3>{}
+                        .addVertex(Vec3f{0, 0, 0}, Vec3f{0, 0, 1}, Vec2f{0, 0})
+                        .addVertex(Vec3f{1, 0, 0}, Vec3f{0, 0, 1}, Vec2f{1, 0})
+                        .addVertex(Vec3f{0, 1, 0}, Vec3f{0, 0, 1}, Vec2f{0, 1})
+                        .addIndices({2, 1, 0})
+                        .build();
+    const auto hasBuffer = [&](const Bytes& bytes, DeviceBufferUsage usage) {
+        return std::ranges::any_of(device.buffers, [&](const auto& entry) {
+            return entry.second.usage == usage && entry.second.bytes == bytes;
+        });
+    };
+    EXPECT_TRUE(
+        hasBuffer(expected.vertexData, DeviceBufferUsage::vertexBuffer)
+    );
+    EXPECT_TRUE(hasBuffer(expected.indexData, DeviceBufferUsage::indexBuffer));
+    EXPECT_TRUE(hasBuffer(
+        triangleGeometry().vertexData, DeviceBufferUsage::vertexBuffer
+    ));
+    EXPECT_TRUE(
+        hasBuffer(triangleGeometry().indexData, DeviceBufferUsage::indexBuffer)
+    );
+
+    const auto request =
+        RenderRequestBuilder{}.addModel({.model = *model}).build();
+    ASSERT_TRUE(request) << request.error().message();
+    ASSERT_EQ(request->scene.items.size(), 4);
+    ASSERT_EQ(request->scene.items.front().parameters.size(), 1);
+    const auto& block = request->scene.items.front().parameters.front();
+    ASSERT_EQ(block.bytes.size(), sizeof(TransformParameters));
+    TransformParameters transform;
+    std::memcpy(&transform, block.bytes.data(), sizeof(transform));
+    const auto origin = transform.modelToWorld * Vec4f{0, 0, 0, 1};
+    EXPECT_NEAR(origin.x, 1.0f, 1e-5f);
+    EXPECT_NEAR(origin.y, 0.0f, 1e-5f);
+    EXPECT_EQ(nodes[2].localToParent[3], (Vec4f{0, 0, 4, 1}));
+}
+
+TEST_F(GlbModels, RejectsInvalidDocumentsBeforeAnyUpload) {
+    const auto material = makeMaterial();
+    ASSERT_TRUE(material) << material.error().message();
+    struct MalformedGlb {
+        const char* name;
+        void (*edit)(kc::Json&);
+    };
+    const MalformedGlb invalid[] = {
+        {"ambiguous scene", [](auto& doc) { doc.erase("scene"); }},
+        {"missing normal",
+         [](auto& doc) {
+             doc["meshes"][0]["primitives"][0]["attributes"].erase("NORMAL");
+         }},
+        {"accessor exceeds view",
+         [](auto& doc) { doc["accessors"][0]["count"] = 20; }},
+        {"overlapping vertices",
+         [](auto& doc) { doc["bufferViews"][0]["byteStride"] = 4; }},
+        {"misaligned UV",
+         [](auto& doc) { doc["accessors"][2]["byteOffset"] = 1; }},
+        {"missing embedded bytes",
+         [](auto& doc) { doc["buffers"][0]["uri"] = "mesh.bin"; }},
+        {"unsupported topology",
+         [](auto& doc) { doc["meshes"][0]["primitives"][0]["mode"] = 1; }},
+        {"required extension",
+         [](auto& doc) {
+             doc["extensionsUsed"] =
+                 doc["extensionsRequired"] = {"EXT_meshopt_compression"};
+         }},
+        {"singular transform",
+         [](auto& doc) { doc["nodes"][2]["scale"][1] = 0; }},
+        {"cycle", [](auto& doc) { doc["nodes"][0]["children"] = {2}; }},
+        {"invalid child",
+         [](auto& doc) { doc["nodes"][2]["children"] = {10}; }},
+    };
+    for (const auto& bad : invalid) {
+        SCOPED_TRACE(bad.name);
+        auto doc = document();
+        bad.edit(doc);
+        writeGlb(doc);
+        const auto model = assets->loadModel("model.glb", *material);
+        ASSERT_FALSE(model);
+        EXPECT_EQ(model.error().code(), kc::ErrorCode::invalidArgument);
+        EXPECT_NE(model.error().message().find("model.glb"), Str::npos);
+    }
+    writeGlb(document(), 255);
+    EXPECT_FALSE(assets->loadModel("model.glb", *material));
+    writeGlb(document(), 0, true);
+    EXPECT_FALSE(assets->loadModel("model.glb", *material));
+
+    auto repeated = document();
+    auto& primitives = repeated["meshes"][0]["primitives"];
+    primitives = std::vector<kc::Json>(8193, primitives.front());
+    writeGlb(repeated);
+    const auto tooManyDraws = assets->loadModel("model.glb", *material);
+    ASSERT_FALSE(tooManyDraws);
+    EXPECT_NE(
+        tooManyDraws.error().message().find("instantiated primitive limit"),
+        Str::npos
+    );
+    EXPECT_EQ(device.bufferAttempts, 0);
+}
+
+TEST_F(GlbModels, RetiresPartialUploadsAndAllowsRetry) {
+    auto material = makeMaterial();
+    ASSERT_TRUE(material) << material.error().message();
+    writeGlb(document());
+    device.failBufferAttempt = 4;
+
+    const auto failed = assets->loadModel("model.glb", *material);
+    ASSERT_FALSE(failed);
+    EXPECT_EQ(failed.error().code(), kc::ErrorCode::invalidArgument);
+    EXPECT_EQ(failed.error().message(), "Injected buffer allocation failure");
+    EXPECT_EQ(device.bufferAttempts, 4);
+    EXPECT_EQ(device.buffers.size(), 2);
+    ASSERT_TRUE(assets->waitForPending());
+    EXPECT_TRUE(device.buffers.empty());
+
+    auto retry = assets->loadModel(
+        kc::Path{(directory / "model.glb").string()}, *material
+    );
+    ASSERT_TRUE(retry) << retry.error().message();
+    EXPECT_EQ(device.buffers.size(), 4);
+    retry->reset();
+    material->reset();
+    ASSERT_TRUE(assets->shutdown());
+    EXPECT_TRUE(device.buffers.empty());
+}
+
+TEST_F(GlbModels, RejectsMaterialInvalidatedByThePublicationWait) {
+    const auto material = makeMaterial();
+    ASSERT_TRUE(material) << material.error().message();
+    auto shader = assets->loadShader("shader.bin");
+    ASSERT_TRUE(shader);
+    writeShader('B');
+    ASSERT_TRUE(shader->reload());
+    writeGlb(document());
+
+    const auto model = assets->loadModel("model.glb", *material);
+    ASSERT_FALSE(model);
+    EXPECT_EQ(model.error().code(), kc::ErrorCode::invalidArgument);
+    EXPECT_EQ(
+        model.error().message(), "Rebuild material after asset replacement"
+    );
+    EXPECT_EQ(device.bufferAttempts, 4);
+    ASSERT_TRUE(assets->waitForPending());
+    EXPECT_TRUE(device.buffers.empty());
 }
 
 TEST_F(Assets, ModelDrawsComposeHierarchyRetainAssetsAndKeepInstanceSnapshots) {
