@@ -3,7 +3,9 @@
 #include <array>
 #include <kcore/String.hh>
 
+#include "MaterialBuilder.hh"
 #include "loaders/GltfLoader.hh"
+#include "starlight/renderer/lighting/MetallicRoughnessParameters.hh"
 
 namespace sl {
 namespace {
@@ -16,6 +18,65 @@ Str shaderCacheKey(const kc::Path& path) {
         }
     }
     return key.str();
+}
+
+Result<std::vector<MaterialRef>> publishModelMaterials(
+    AssetSystem& assets, const MaterialRef& material
+) {
+    if (const auto r = assets.waitForPending(); not r) {
+        return Error::unexpected(r.error());
+    }
+    if (const auto r = material->validateResources(); not r) {
+        return Error::unexpected(r.error());
+    }
+    return std::vector<MaterialRef>{material};
+}
+
+Result<std::vector<MaterialRef>> publishModelMaterials(
+    AssetSystem& assets, const ShaderRef& shader,
+    std::span<const GltfMaterial> descriptions
+) {
+    // The stock shader samples base color even for factor-only materials.
+    const auto white = assets.createTexture({
+        .width = 1,
+        .height = 1,
+        .format = TextureFormat::rgba8unormSrgb,
+        .pixels = {255, 255, 255, 255},
+    });
+    if (not white) {
+        return Error::unexpected(white.error());
+    }
+    const auto sampler = assets.createSampler({});
+    if (not sampler) {
+        return Error::unexpected(sampler.error());
+    }
+    if (const auto r = assets.waitForPending(); not r) {
+        return Error::unexpected(r.error());
+    }
+
+    std::vector<MaterialRef> materials;
+    materials.reserve(descriptions.size());
+    for (const auto& description : descriptions) {
+        const MetallicRoughnessParameters surface{
+            .perceptualRoughness = description.roughness,
+            .metallic = description.metallic,
+        };
+        auto material =
+            MaterialBuilder{}
+                .withShader(shader)
+                .withBaseColorTexture(*white, *sampler)
+                .withBaseColor(description.baseColor)
+                .addParameter(
+                    Str{MetallicRoughnessParameters::blockName}, surface
+                )
+                .withShadowCasting()
+                .build();
+        if (not material) {
+            return Error::unexpected(material.error());
+        }
+        materials.push_back(std::move(*material));
+    }
+    return materials;
 }
 
 }  // namespace
@@ -102,19 +163,46 @@ Result<GeometryRef> AssetSystem::createGeometry(const GeometryData& data) {
 Result<ModelRef> AssetSystem::loadModel(
     const kc::Path& path, const MaterialRef& material
 ) {
+    return loadGltfModel(path, material);
+}
+
+Result<ModelRef> AssetSystem::loadModel(
+    const kc::Path& path, const ShaderRef& metallicRoughnessShader
+) {
+    return loadGltfModel(path, metallicRoughnessShader);
+}
+
+Result<ModelRef> AssetSystem::loadGltfModel(
+    const kc::Path& path, const ModelMaterialSource& material
+) {
     checkThread();
-    if (m_closed || not material) {
+    if (m_closed) {
         return Error::unexpected(
-            kc::ErrorCode::invalidArgument,
-            "Model loading requires an open asset system and a material"
+            kc::ErrorCode::invalidArgument, "Asset system is closed"
         );
     }
-    if (const auto r = material->validateResources(); not r) {
-        return Error::unexpected(r.error());
+
+    const auto* materialOverride = std::get_if<MaterialRef>(&material);
+    if (materialOverride) {
+        if (not *materialOverride) {
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument, "Model requires a material"
+            );
+        }
+        if (const auto r = (*materialOverride)->validateResources(); not r) {
+            return Error::unexpected(r.error());
+        }
+    } else {
+        const auto shader = std::get<ShaderRef>(material).handle();
+        if (not shader) {
+            return Error::unexpected(shader.error());
+        }
     }
 
     const auto fullPath = kc::Path::join(m_assetPath, path);
-    auto model = GltfLoader::load(fullPath);
+    const auto materialMode = materialOverride ? GltfMaterialMode::override
+                                               : GltfMaterialMode::authored;
+    auto model = GltfLoader::load(fullPath, materialMode);
     if (not model) {
         return Error::unexpected(
             model.error().code(), "Could not load model '{}': {}",
@@ -129,28 +217,35 @@ Result<ModelRef> AssetSystem::loadModel(
         auto& meshParts = parts.emplace_back();
         meshParts.reserve(mesh.primitives.size());
         for (const auto& primitive : mesh.primitives) {
-            auto geometry = createGeometry(primitive);
+            auto geometry = createGeometry(primitive.geometry);
             if (not geometry) {
                 return Error::unexpected(geometry.error());
             }
-            meshParts.push_back(
-                {.geometry = std::move(*geometry), .material = material}
-            );
+            meshParts.push_back({.geometry = std::move(*geometry)});
         }
     }
-    if (const auto r = waitForPending(); not r) {
-        return Error::unexpected(r.error());
-    }
-    if (const auto r = material->validateResources(); not r) {
-        return Error::unexpected(r.error());
+    const auto materials =
+        materialOverride
+            ? publishModelMaterials(*this, *materialOverride)
+            : publishModelMaterials(
+                  *this, std::get<ShaderRef>(material), model->materials
+              );
+    if (not materials) {
+        return Error::unexpected(materials.error());
     }
 
     std::vector<MeshRef> meshes;
     meshes.reserve(parts.size());
-    for (auto& meshParts : parts) {
+    for (u64 i = 0; i < parts.size(); ++i) {
+        auto& meshParts = parts[i];
         if (meshParts.empty()) {
             meshes.emplace_back();
             continue;
+        }
+        const auto& primitives = model->meshes[i].primitives;
+        for (u64 part = 0; part < meshParts.size(); ++part) {
+            meshParts[part].material =
+                (*materials)[primitives[part].materialSlot];
         }
         auto mesh = Mesh::create(std::move(meshParts));
         if (not mesh) {

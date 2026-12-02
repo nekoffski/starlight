@@ -7,6 +7,7 @@
 #include <limits>
 #include <ranges>
 #include <string_view>
+#include <unordered_map>
 
 #include "starlight/geometry/GeometryDataBuilder.hh"
 #include "starlight/geometry/Vertex.hh"
@@ -335,13 +336,63 @@ Result<std::vector<GltfNode>> decodeNodes(const fg::Asset& asset) {
     return nodes;
 }
 
-Result<GltfModel> decodeModel(const fg::Asset& asset) {
+Result<GltfMaterial> decodeMaterial(const fg::Asset& asset, u64 index) {
+    if (index == asset.materials.size()) {
+        return GltfMaterial{};
+    }
+
+    const auto& material = asset.materials[index];
+    const auto& pbr = material.pbrData;
+    const bool usesTextures =
+        pbr.baseColorTexture || pbr.metallicRoughnessTexture ||
+        material.normalTexture || material.occlusionTexture ||
+        material.emissiveTexture;
+    const bool emitsLight = material.emissiveFactor != fg::math::nvec3{0.0f};
+    const bool supportedAppearance =
+        material.alphaMode == fg::AlphaMode::Opaque &&
+        not material.doubleSided && not usesTextures && not emitsLight;
+    if (not supportedAppearance) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "glTF material {} ('{}') must use opaque single-sided factors only",
+            index, material.name
+        );
+    }
+
+    const auto inUnitRange = [](f32 value) {
+        return value >= 0.0f && value <= 1.0f;
+    };
+    const auto& color = pbr.baseColorFactor;
+    const bool validFactors =
+        fg::math::all(fg::math::transform(color, inUnitRange)) &&
+        inUnitRange(pbr.metallicFactor) && inUnitRange(pbr.roughnessFactor);
+    if (not validFactors) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "glTF material {} ('{}') has factors outside [0, 1]", index,
+            material.name
+        );
+    }
+
+    return GltfMaterial{
+        .baseColor = {color[0], color[1], color[2], color[3]},
+        .metallic = pbr.metallicFactor,
+        .roughness = pbr.roughnessFactor,
+    };
+}
+
+Result<GltfModel> decodeModel(
+    const fg::Asset& asset, GltfMaterialMode materialMode
+) {
     auto nodes = decodeNodes(asset);
     if (not nodes) {
         return Error::unexpected(nodes.error());
     }
 
     std::vector<GltfMesh> meshes(asset.meshes.size());
+    std::vector<GltfMaterial> materials;
+    std::unordered_map<u64, u64> materialIndices;
+    const u64 defaultMaterialIndex = asset.materials.size();
     u64 geometryBudget = maxGeometryBytes;
     u64 primitiveBudget = maxPrimitives;
     for (const auto& node : *nodes) {
@@ -365,19 +416,45 @@ Result<GltfModel> decodeModel(const fg::Asset& asset) {
             }
             geometryBudget -=
                 geometry->vertexData.size() + geometry->indexData.size();
-            mesh.primitives.push_back(std::move(*geometry));
+
+            GltfPrimitive part{.geometry = std::move(*geometry)};
+            if (materialMode == GltfMaterialMode::authored) {
+                if (primitive.findAttribute("COLOR_0") !=
+                    primitive.attributes.end()) {
+                    return invalidGltf(
+                        "Authored glTF vertex colors are unsupported"
+                    );
+                }
+                const auto source =
+                    primitive.materialIndex.value_or(defaultMaterialIndex);
+                const auto [it, inserted] =
+                    materialIndices.try_emplace(source, materials.size());
+                if (inserted) {
+                    auto material = decodeMaterial(asset, source);
+                    if (not material) {
+                        return Error::unexpected(material.error());
+                    }
+                    materials.push_back(*material);
+                }
+                part.materialSlot = it->second;
+            }
+            mesh.primitives.push_back(std::move(part));
         }
     }
 
     if (primitiveBudget == maxPrimitives) {
         return invalidGltf("GLB scene contains no meshes");
     }
-    return GltfModel{std::move(*nodes), std::move(meshes)};
+    return GltfModel{
+        std::move(*nodes), std::move(meshes), std::move(materials)
+    };
 }
 
 }  // namespace
 
-Result<GltfModel> GltfLoader::load(const kc::Path& path) {
+Result<GltfModel> GltfLoader::load(
+    const kc::Path& path, GltfMaterialMode materialMode
+) {
     const auto bytes = readGlb(path);
     if (not bytes) {
         return Error::unexpected(bytes.error());
@@ -397,7 +474,7 @@ Result<GltfModel> GltfLoader::load(const kc::Path& path) {
     if (const auto r = validateDocument(asset.get()); not r) {
         return Error::unexpected(r.error());
     }
-    return decodeModel(asset.get());
+    return decodeModel(asset.get(), materialMode);
 }
 
 }  // namespace sl

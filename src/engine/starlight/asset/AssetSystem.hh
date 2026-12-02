@@ -2,6 +2,7 @@
 
 #include <kcore/Concepts.hh>
 #include <unordered_map>
+#include <variant>
 
 #include "AssetStore.hh"
 #include "Geometry.hh"
@@ -26,6 +27,9 @@ class AssetSystem : public kc::NonCopyable, public kc::NonMovable {
     Result<ModelRef> loadModel(
         const kc::Path& path, const MaterialRef& material
     );
+    Result<ModelRef> loadModel(
+        const kc::Path& path, const ShaderRef& metallicRoughnessShader
+    );
 
     Result<void> update();
 
@@ -46,6 +50,11 @@ class AssetSystem : public kc::NonCopyable, public kc::NonMovable {
     using SamplerStore = AssetStore<SamplerAsset, SamplerRef>;
     using GeometryStore = AssetStore<GeometryAsset, GeometryRef>;
     using ShaderPaths = std::unordered_map<Str, std::weak_ptr<ShaderAsset>>;
+    using ModelMaterialSource = std::variant<MaterialRef, ShaderRef>;
+
+    Result<ModelRef> loadGltfModel(
+        const kc::Path& path, const ModelMaterialSource& material
+    );
 
     kc::Path m_assetPath;
     RendererProxy m_proxy;

@@ -24,6 +24,7 @@
 #include "starlight/renderer/executor/RenderExecutor.hh"
 #include "starlight/renderer/frontend/ForwardRenderPath.hh"
 #include "starlight/renderer/frontend/Renderer.hh"
+#include "starlight/renderer/lighting/MetallicRoughnessParameters.hh"
 #include "starlight/scene/RenderRequestBuilder.hh"
 
 namespace {
@@ -126,6 +127,8 @@ class TestDevice : public RenderDevice {
     bool throwOnIndexBuffer{false};
     u32 bufferAttempts{0};
     u32 failBufferAttempt{0};
+    bool failTextureCreation{false};
+    bool failSamplerCreation{false};
 
     Result<ShaderHandle> createShader(const ShaderDescription& data) override {
         if (data.byteCode == Bytes{'!'}) {
@@ -155,6 +158,12 @@ class TestDevice : public RenderDevice {
     Result<TextureHandle> createTexture(
         const TextureUploadData& data
     ) override {
+        if (failTextureCreation) {
+            return Error::unexpected(
+                ErrorCode::deviceOperationFailed,
+                "Injected texture creation failure"
+            );
+        }
         if (data.width == 0) {
             return Error::unexpected(
                 kc::ErrorCode::invalidArgument, "Invalid texture"
@@ -245,6 +254,12 @@ class TestDevice : public RenderDevice {
     Result<SamplerHandle> createSampler(
         const SamplerDescription& description
     ) override {
+        if (failSamplerCreation) {
+            return Error::unexpected(
+                ErrorCode::deviceOperationFailed,
+                "Injected sampler creation failure"
+            );
+        }
         const bool supportedFilter =
             description.filter == TextureFilter::nearest ||
             description.filter == TextureFilter::linear;
@@ -1055,6 +1070,177 @@ TEST_F(GlbModels, LoadsHierarchyAndSharesPublishedMeshes) {
     EXPECT_NEAR(origin.x, 1.0f, 1e-5f);
     EXPECT_NEAR(origin.y, 0.0f, 1e-5f);
     EXPECT_EQ(nodes[2].localToParent[3], (Vec4f{0, 0, 4, 1}));
+}
+
+TEST_F(GlbModels, ImportsAuthoredFactorsAndSharesMaterialsBySourceSlot) {
+    const auto shader = assets->loadShader("shader.bin");
+    ASSERT_TRUE(shader);
+    publish();
+
+    auto doc = document();
+    doc["materials"] = kc::Json::parse(R"([
+        {"pbrMetallicRoughness": {"baseColorFactor": [0.25, 0.5, 1, 0.75],
+                                  "metallicFactor": 0.25, "roughnessFactor": 0.5}},
+        {"pbrMetallicRoughness": {"baseColorFactor": [1, 0.25, 0, 1],
+                                  "metallicFactor": 0.75, "roughnessFactor": 0.25}},
+        {"alphaMode": "BLEND"}
+    ])");
+    auto& primitives = doc["meshes"][0]["primitives"];
+    const auto unassigned = primitives[1];
+    primitives[0]["material"] = 1;
+    primitives[1]["material"] = 0;
+    const auto reused = primitives[0];
+    primitives.push_back(reused);
+    primitives.push_back(unassigned);
+    doc["meshes"][1]["primitives"][0]["material"] = 2;
+    writeGlb(doc);
+
+    auto model = assets->loadModel("model.glb", *shader);
+    ASSERT_TRUE(model) << model.error().message();
+    {
+        const auto& nodes = (*model)->nodes();
+        ASSERT_EQ(nodes.size(), 3);
+        ASSERT_TRUE(nodes[1].mesh);
+        EXPECT_EQ(nodes[1].mesh, nodes[2].mesh);
+        const auto& parts = nodes[1].mesh->parts();
+        ASSERT_EQ(parts.size(), 4);
+        EXPECT_NE(parts[0].material, parts[1].material);
+        EXPECT_EQ(parts[0].material, parts[2].material);
+        EXPECT_NE(parts[0].material, parts[3].material);
+        EXPECT_NE(parts[1].material, parts[3].material);
+
+        ASSERT_EQ(device.textures.size(), 1);
+        ASSERT_EQ(device.samplers.size(), 1);
+        const auto& [textureHandle, white] = *device.textures.begin();
+        EXPECT_EQ(white.width, 1);
+        EXPECT_EQ(white.height, 1);
+        EXPECT_EQ(white.format, TextureFormat::rgba8unormSrgb);
+        EXPECT_EQ(white.pixels, (Bytes{255, 255, 255, 255}));
+        const auto samplerHandle = device.samplers.begin()->first;
+
+        struct Factors {
+            Vec4f color;
+            MetallicRoughnessParameters surface;
+        };
+        const Factors warm{{1, 0.25f, 0, 1}, {0.25f, 0.75f}};
+        const Factors cool{{0.25f, 0.5f, 1, 0.75f}, {0.5f, 0.25f}};
+        const std::array expected{
+            warm, cool, warm, Factors{Vec4f{1.0f}, {1, 1}}
+        };
+        const auto request =
+            RenderRequestBuilder{}.addModel({.model = *model}).build();
+        ASSERT_TRUE(request) << request.error().message();
+        ASSERT_EQ(request->scene.items.size(), 8);
+        EXPECT_EQ(request->resources.textures, std::vector{textureHandle});
+        EXPECT_EQ(request->resources.samplers, std::vector{samplerHandle});
+
+        for (u64 i = 0; i < request->scene.items.size(); ++i) {
+            const auto& factors = expected[i % expected.size()];
+            const auto& item = request->scene.items[i];
+            EXPECT_TRUE(item.castsShadows);
+            EXPECT_EQ(
+                item.sampledResources.textures, request->resources.textures
+            );
+            EXPECT_EQ(
+                item.sampledResources.samplers, request->resources.samplers
+            );
+            const auto expectBlock = [&](const ShaderParameterBlock& block) {
+                const auto found = std::ranges::find(
+                    item.parameters, block.name, &ShaderParameterBlock::name
+                );
+                ASSERT_NE(found, item.parameters.end());
+                EXPECT_EQ(found->bytes, block.bytes);
+            };
+            expectBlock(
+                ShaderParameterBlock::fromValue("baseColor", factors.color)
+            );
+            expectBlock(
+                ShaderParameterBlock::fromValue("surface", factors.surface)
+            );
+        }
+    }
+
+    model->reset();
+    ASSERT_TRUE(assets->waitForPending());
+    EXPECT_TRUE(device.textures.empty());
+    EXPECT_TRUE(device.samplers.empty());
+    EXPECT_TRUE(device.buffers.empty());
+}
+
+TEST_F(GlbModels, RejectsUnsupportedAuthoredMaterialsBeforeUploading) {
+    const auto shader = assets->loadShader("shader.bin");
+    ASSERT_TRUE(shader);
+    const auto pending = assets->loadModel("model.glb", *shader);
+    ASSERT_FALSE(pending);
+    EXPECT_EQ(pending.error().code(), ErrorCode::assetNotReady);
+    publish();
+
+    const std::array unsupported{
+        R"({"alphaMode":"BLEND"})",
+        R"({"alphaMode":"MASK"})",
+        R"({"doubleSided":true})",
+        R"({"emissiveFactor":[0.5,0,0]})",
+        R"({"pbrMetallicRoughness":{"baseColorTexture":{"index":0}}})",
+        R"({"pbrMetallicRoughness":{"metallicRoughnessTexture":{"index":0}}})",
+        R"({"normalTexture":{"index":0}})",
+        R"({"occlusionTexture":{"index":0}})",
+        R"({"emissiveTexture":{"index":0}})",
+        R"({"pbrMetallicRoughness":{"baseColorFactor":[1,1,1,2]}})",
+        R"({"pbrMetallicRoughness":{"roughnessFactor":-0.1}})",
+        R"({"pbrMetallicRoughness":{"metallicFactor":1.1}})",
+    };
+    for (const auto* material : unsupported) {
+        SCOPED_TRACE(material);
+        auto doc = document();
+        doc["materials"] = {kc::Json::parse(material)};
+        doc["textures"] = kc::Json::parse(R"([{"source":0}])");
+        doc["images"] = kc::Json::parse(R"([{"uri":"external.png"}])");
+        doc["meshes"][0]["primitives"][1]["material"] = 0;
+        writeGlb(doc);
+        const auto model = assets->loadModel("model.glb", *shader);
+        ASSERT_FALSE(model);
+        EXPECT_EQ(model.error().code(), kc::ErrorCode::invalidArgument);
+        EXPECT_NE(model.error().message().find("material 0"), Str::npos);
+    }
+
+    auto vertexColored = document();
+    vertexColored["meshes"][0]["primitives"][0]["attributes"]["COLOR_0"] = 0;
+    writeGlb(vertexColored);
+    EXPECT_FALSE(assets->loadModel("model.glb", *shader));
+    EXPECT_EQ(device.bufferAttempts, 0);
+    EXPECT_TRUE(device.textures.empty());
+    EXPECT_TRUE(device.samplers.empty());
+
+    const auto overrideMaterial = makeMaterial();
+    ASSERT_TRUE(overrideMaterial);
+    EXPECT_TRUE(assets->loadModel("model.glb", *overrideMaterial));
+}
+
+TEST_F(GlbModels, RetiresResourcesWhenAuthoredMaterialUploadsFail) {
+    const auto shader = assets->loadShader("shader.bin");
+    ASSERT_TRUE(shader);
+    publish();
+    writeGlb(document());
+
+    for (const bool failTexture : {true, false}) {
+        device.failTextureCreation = failTexture;
+        device.failSamplerCreation = not failTexture;
+        const auto failed = assets->loadModel("model.glb", *shader);
+        ASSERT_FALSE(failed);
+        EXPECT_EQ(failed.error().code(), ErrorCode::deviceOperationFailed);
+        EXPECT_EQ(
+            failed.error().message(), failTexture
+                                          ? "Injected texture creation failure"
+                                          : "Injected sampler creation failure"
+        );
+        ASSERT_TRUE(assets->waitForPending());
+        EXPECT_TRUE(device.buffers.empty());
+        EXPECT_TRUE(device.textures.empty());
+        EXPECT_TRUE(device.samplers.empty());
+    }
+
+    device.failSamplerCreation = false;
+    EXPECT_TRUE(assets->loadModel("model.glb", *shader));
 }
 
 TEST_F(GlbModels, RejectsInvalidDocumentsBeforeAnyUpload) {

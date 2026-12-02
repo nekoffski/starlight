@@ -133,6 +133,23 @@ material validation fails, the existing asset stores retire the dropped
 geometry references on the next update or drain.
 [GLB loader](../src/engine/starlight/asset/loaders/GltfLoader.cpp)
 
+The `loadModel(path, materialShader)` overload builds materials from the
+selected scene's opaque base-color, metallic, and roughness factors. Pass a
+published shader that uses the stock metallic–roughness interface. Primitives
+referencing the same source material share a `MaterialRef`. Unassigned parts
+share the glTF default material with white base color and metallic and
+roughness both set to one. The stock shader samples one shared white sRGB
+texel through one sampler per import. These resources are published with the
+geometry before returning the model. Imported opaque materials cast shadows
+when the caller's render path supports the shader.
+
+The shader overload rejects texture maps, vertex colors, nonzero emission,
+double-sided materials, and non-opaque alpha modes used by the selected scene.
+The material overload applies the supplied material to every part regardless
+of those authored appearance settings.
+[Material publication](../src/engine/starlight/asset/AssetSystem.cpp) ·
+[Stock material shader](../assets/shaders/metallic_roughness.slang)
+
 ## CPU scene instances
 
 [`Scene`](../src/engine/starlight/scene/Scene.hh) owns a flat collection of
