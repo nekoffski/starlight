@@ -167,6 +167,12 @@ supplied material to every part regardless of those authored appearance settings
 [Material publication](../src/engine/starlight/asset/AssetSystem.cpp) ·
 [Stock material shader](../assets/shaders/metallic_roughness.slang)
 
+The [Sandbox model import demo](../src/sandbox/demo/ModelImportDemo.cpp) adds
+two instances of one imported trail marker. Its housing uses the authored
+base-color image, and its two feet share one mesh and a factor-only material
+under the same transformed parent. The [Blender export script](../assets/models/trail_marker/export.py)
+generates the GLB and separate glTF assets from the same scene.
+
 ## CPU scene instances
 
 [`Scene`](../src/engine/starlight/scene/Scene.hh) owns a flat collection of

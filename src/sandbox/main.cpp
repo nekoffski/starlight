@@ -1,6 +1,6 @@
 #include "DemoRunner.hh"
-#include "demo/PointLightDemo.hh"
+#include "demo/ModelImportDemo.hh"
 
 int main() {
-    return sl::sandbox::DemoRunner::run<sl::sandbox::PointLightDemo>();
+    return sl::sandbox::DemoRunner::run<sl::sandbox::ModelImportDemo>();
 }

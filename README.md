@@ -66,12 +66,22 @@ If `xcrun metal --version` reports a missing toolchain, install it using
 `xcodebuild -downloadComponent MetalToolchain`. If lookup remains stale after
 installation, run `xcrun --kill-cache` and retry `xcrun metal --version`.
 Shader outputs are ignored and must be regenerated when sources change. The
-sandbox shows a blue point light orbiting matte, glossy, and copper-colored
-spheres and casting moving shadows. Use WASD to orbit the camera and Q/E to
-zoom. The Vulkan backend is a stub.
+sandbox loads an original Blender trail marker and draws two instances of
+the same model. Use WASD to orbit the camera and Q/E to zoom. The Vulkan
+backend is a stub.
 
-To switch to `MaterialDemo` or the spinning-cube `ShadowDemo`, change the
-demo include and the `DemoRunner::run` template argument in
+The [model import demo](src/sandbox/demo/ModelImportDemo.cpp) opens the GLB by
+default. To use the separate export, change `modelPath` to
+`models/trail_marker/trail_marker.gltf` and rebuild. Both exports are included
+in the repository under the [MIT license](LICENSE). To regenerate them with
+Blender 4.5 LTS, run:
+
+```sh
+blender --background --factory-startup --python assets/models/trail_marker/export.py
+```
+
+To switch to `PointLightDemo`, `MaterialDemo`, or the spinning-cube `ShadowDemo`,
+change the demo include and the `DemoRunner::run` template argument in
 [`main.cpp`](src/sandbox/main.cpp), then rebuild. In `ShadowDemo`, left-click
 pauses or resumes the cube.
 Each demo takes an `Application&` and a `WindowId` at construction and provides
