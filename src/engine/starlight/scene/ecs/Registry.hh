@@ -3,6 +3,7 @@
 #include <concepts>
 #include <expected>
 #include <kcore/Concepts.hh>
+#include <kcore/Functional.hh>
 #include <map>
 #include <memory>
 #include <set>
@@ -24,14 +25,21 @@ inline Result<void> validateComponent(const Component auto&) { return {}; }
 
 std::unexpected<Error> invalidEntityOperation(const char* message);
 
+enum class ComponentEdit { add, replace };
+
+std::unexpected<Error> componentEditError(ComponentEdit edit);
+
 template <bool>
 class EntityHandle;
+
+class EntityWriter;
 
 class Registry : public std::enable_shared_from_this<Registry>,
                  public kc::NonCopyable,
                  public kc::NonMovable {
     template <bool>
     friend class EntityHandle;
+    friend class EntityWriter;
 
     struct PoolBase {
         virtual ~PoolBase();
@@ -49,6 +57,8 @@ class Registry : public std::enable_shared_from_this<Registry>,
     explicit Registry(FactoryGuard<Registry>);
 
     void expectEngineThread() const;
+    Result<void> checkWrite();
+    void close();
 
     template <Component... Types>
     Result<EntityHandle<false>> createEntity(Types... components);
@@ -76,15 +86,20 @@ class Registry : public std::enable_shared_from_this<Registry>,
     }
 
     template <typename T>
-    bool add(u64 id, T&& component) {
-        using Value = std::remove_cvref_t<T>;
-        auto* pool = findPool<Value>();
+    auto& poolForWrite() {
+        auto* pool = findPool<T>();
         if (not pool) {
-            auto storage = std::make_unique<Pool<Value>>();
+            auto storage = std::make_unique<Pool<T>>();
             pool = std::addressof(storage->values);
-            m_pools.emplace(typeid(Value), std::move(storage));
+            m_pools.emplace(typeid(T), std::move(storage));
         }
-        return pool->try_emplace(id, std::forward<T>(component)).second;
+        return *pool;
+    }
+
+    template <typename T>
+    bool add(u64 id, T&& component) {
+        auto& pool = poolForWrite<std::remove_cvref_t<T>>();
+        return pool.try_emplace(id, std::forward<T>(component)).second;
     }
 
     template <typename T>
@@ -128,9 +143,103 @@ class Registry : public std::enable_shared_from_this<Registry>,
     }
 
     const std::thread::id m_thread;
+    EntityWriter* m_activeWriter{nullptr};
+    bool m_closed{false};
     u64 m_lastId{0};
     std::set<u64> m_live;
     std::map<std::type_index, std::unique_ptr<PoolBase>> m_pools;
+};
+
+class EntityWriter : public kc::NonCopyable, public kc::NonMovable {
+    template <bool>
+    friend class EntityHandle;
+    friend class Registry;
+
+    struct Change {
+        bool present;
+        kc::MoveOnlyFunction<void()> publish;
+    };
+
+   public:
+    template <Component T, typename... Args>
+    void add(Args&&... args) {
+        if (canStage()) {
+            write(T{std::forward<Args>(args)...}, ComponentEdit::add);
+        }
+    }
+
+    template <Component T>
+    void set(const T& component) {
+        if (canStage()) {
+            write(component, ComponentEdit::replace);
+        }
+    }
+
+    template <Component T>
+    void remove() {
+        if (canStage() && contains<T>()) {
+            stage(std::map<u64, T>{});
+        }
+    }
+
+   private:
+    explicit EntityWriter(Registry& registry, u64 id);
+    ~EntityWriter();
+
+    bool canStage() const;
+    Result<void> commit();
+
+    template <Component T>
+    bool contains() const {
+        const auto change = m_changes.find(typeid(T));
+        return change == m_changes.end() ? m_registry.find<T>(m_id) != nullptr
+                                         : change->second.present;
+    }
+
+    template <typename T>
+    void write(T&& component, ComponentEdit edit) {
+        if (auto r = details::validateComponent(component); not r) {
+            m_error = std::move(r.error());
+            return;
+        }
+        using Value = std::remove_cvref_t<T>;
+        if (contains<Value>() == (edit == ComponentEdit::add)) {
+            m_error = componentEditError(edit).error();
+            return;
+        }
+
+        std::map<u64, Value> staged;
+        staged.try_emplace(m_id, std::forward<T>(component));
+        stage(std::move(staged));
+    }
+
+    template <Component T>
+    void stage(std::map<u64, T> staged) {
+        auto& pool = m_registry.poolForWrite<T>();
+        auto replacement = staged.extract(m_id);
+        const bool present = not replacement.empty();
+        m_changes.insert_or_assign(
+            typeid(T),
+            Change{
+                .present = present,
+                .publish = [&pool, id = m_id,
+                            node = std::move(replacement)]() mutable {
+                    auto prior = pool.extract(id);
+                    if (not node.empty()) {
+                        pool.insert(std::move(node));
+                    }
+                    // Retire old values after every change has been published.
+                    node = std::move(prior);
+                },
+            }
+        );
+    }
+
+    Registry& m_registry;
+    u64 m_id;
+    Opt<Error> m_error;
+    std::map<std::type_index, Change> m_changes;
+    bool m_blocked{false};
 };
 
 template <bool readOnly>
@@ -141,7 +250,7 @@ class EntityHandle {
 
     using RegistryState =
         std::conditional_t<readOnly, const Registry, Registry>;
-    enum class Edit { add, replace };
+    enum class Access { read, write };
 
    public:
     EntityHandle() = default;
@@ -191,19 +300,31 @@ class EntityHandle {
     template <Component T, typename... Args>
         requires(not readOnly)
     Result<void> add(Args&&... args) const {
-        return write(T{std::forward<Args>(args)...}, Edit::add);
+        const auto registry = liveRegistry<Access::write>();
+        if (not registry) {
+            return Error::unexpected(registry.error());
+        }
+        T component{std::forward<Args>(args)...};
+        if (not(*registry)->contains(m_id)) {
+            return invalidEntityOperation("Unknown entity");
+        }
+        return write(**registry, std::move(component), ComponentEdit::add);
     }
 
     template <Component T>
         requires(not readOnly)
     Result<void> set(const T& component) const {
-        return write(component, Edit::replace);
+        const auto registry = liveRegistry<Access::write>();
+        if (not registry) {
+            return Error::unexpected(registry.error());
+        }
+        return write(**registry, component, ComponentEdit::replace);
     }
 
     template <Component T>
         requires(not readOnly)
     Result<bool> remove() const {
-        const auto registry = liveRegistry();
+        const auto registry = liveRegistry<Access::write>();
         if (not registry) {
             return Error::unexpected(registry.error());
         }
@@ -213,7 +334,7 @@ class EntityHandle {
     Result<void> destroy() const
         requires(not readOnly)
     {
-        const auto registry = liveRegistry();
+        const auto registry = liveRegistry<Access::write>();
         if (not registry) {
             return Error::unexpected(registry.error());
         }
@@ -221,35 +342,49 @@ class EntityHandle {
         return {};
     }
 
+    template <kc::Callable<void(EntityWriter&)> Callback>
+        requires(not readOnly)
+    Result<void> transaction(Callback&& callback) const {
+        const auto registry = liveRegistry<Access::write>();
+        if (not registry) {
+            return Error::unexpected(registry.error());
+        }
+        EntityWriter writer{**registry, m_id};
+        std::forward<Callback>(callback)(writer);
+        return writer.commit();
+    }
+
    private:
     explicit EntityHandle(std::weak_ptr<RegistryState> registry, u64 id)
         : m_registry(std::move(registry)), m_id(id) {}
 
     template <typename T>
-    Result<void> write(T&& component, Edit edit) const {
-        const auto registry = liveRegistry();
-        if (not registry) {
-            return Error::unexpected(registry.error());
-        }
+    Result<void> write(
+        Registry& registry, T&& component, ComponentEdit edit
+    ) const {
         if (const auto r = details::validateComponent(component); not r) {
             return r;
         }
-        const bool adding = edit == Edit::add;
         const bool written =
-            adding ? (*registry)->add(m_id, std::forward<T>(component))
-                   : (*registry)->replace(m_id, std::forward<T>(component));
+            edit == ComponentEdit::add
+                ? registry.add(m_id, std::forward<T>(component))
+                : registry.replace(m_id, std::forward<T>(component));
         if (not written) {
-            return invalidEntityOperation(
-                adding ? "Entity already has the component"
-                       : "Entity is missing the component"
-            );
+            return componentEditError(edit);
         }
         return {};
     }
 
+    template <Access access = Access::read>
     Result<std::shared_ptr<RegistryState>> liveRegistry() const {
         if (auto registry = m_registry.lock()) {
-            registry->expectEngineThread();
+            if constexpr (access == Access::write) {
+                if (const auto r = registry->checkWrite(); not r) {
+                    return Error::unexpected(r.error());
+                }
+            } else {
+                registry->expectEngineThread();
+            }
             if (registry->contains(m_id)) {
                 return registry;
             }
@@ -263,6 +398,9 @@ class EntityHandle {
 
 template <Component... Types>
 Result<EntityHandle<false>> Registry::createEntity(Types... components) {
+    if (const auto r = checkWrite(); not r) {
+        return Error::unexpected(r.error());
+    }
     Result<void> validation;
     if (not(bool(validation = details::validateComponent(components)) && ...)) {
         return Error::unexpected(validation.error());
@@ -318,5 +456,6 @@ auto Registry::entitiesWith(this auto& self) {
 
 using Entity = details::EntityHandle<false>;
 using EntityView = details::EntityHandle<true>;
+using EntityWriter = details::EntityWriter;
 
 }  // namespace sl

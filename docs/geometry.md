@@ -213,6 +213,17 @@ captures membership while later reads observe current values. A const scene
 yields read-only handles. Render extraction uses `get<T>()` for required
 components and copies data into the request.
 
+`entity.transaction(callback)` provides a callback-scoped `EntityWriter` with
+`add<T>()`, `set()`, and `remove<T>()`. It stages changes for that entity in
+call order. Scene and entity reads during the callback still see committed
+values. When the callback returns, the registry installs the prepared
+component nodes together. A validation or component-presence error, an
+exception escaping the callback, a reentrant mutation attempt in the same
+scene, or scene destruction discards the staged edit. The transaction reports
+the first writer error. Callback exceptions propagate to the caller.
+[Transaction interface](../src/engine/starlight/scene/ecs/Registry.hh) ·
+[Commit path](../src/engine/starlight/scene/ecs/Registry.cpp)
+
 `addPointLight()` creates an entity with a `PointLightComponent` and a
 `Transform`. The component owns validated color, intensity, range, and shadow
 intent. The transform's translation supplies the world position.

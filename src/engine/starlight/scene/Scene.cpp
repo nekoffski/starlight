@@ -51,7 +51,7 @@ Result<void> validateComponent(const DirectionalLightComponent& component) {
 
 }  // namespace details
 
-Scene::~Scene() { m_registry->expectEngineThread(); }
+Scene::~Scene() { m_registry->close(); }
 
 Result<Entity> Scene::addModel(ModelRef model, Mat4f modelToWorld) {
     return m_registry->createEntity(
@@ -60,6 +60,9 @@ Result<Entity> Scene::addModel(ModelRef model, Mat4f modelToWorld) {
 }
 
 Result<void> Scene::setTransform(Entity entity, Mat4f modelToWorld) {
+    if (const auto r = m_registry->checkWrite(); not r) {
+        return r;
+    }
     if (not m_registry->hasComponent<ModelComponent>(entity)) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument, "Unknown scene model entity"
@@ -69,6 +72,9 @@ Result<void> Scene::setTransform(Entity entity, Mat4f modelToWorld) {
 }
 
 Result<Entity> Scene::addDirectionalLight(const DirectionalLight& light) {
+    if (const auto r = m_registry->checkWrite(); not r) {
+        return Error::unexpected(r.error());
+    }
     return m_registry->createEntity(DirectionalLightComponent{light});
 }
 
@@ -86,6 +92,9 @@ Result<Entity> Scene::addPointLight(const PointLight& light) {
 }
 
 Result<void> Scene::setPointLightPosition(Entity entity, Vec3f position) {
+    if (const auto r = m_registry->checkWrite(); not r) {
+        return r;
+    }
     if (not m_registry->hasComponent<PointLightComponent>(entity)) {
         return details::invalidEntityOperation("Unknown point light entity");
     }

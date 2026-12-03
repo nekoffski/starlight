@@ -414,6 +414,136 @@ TEST(Scene, HandlesRetainSceneIdentityWithoutKeepingScenesAlive) {
     EXPECT_NE(expired, *entity);
 }
 
+TEST(Scene, EntityTransactionPublishesEditsTogetherInStagedOrder) {
+    Scene scene;
+    const Vec3f initialPosition{1.0f, 2.0f, 3.0f};
+    const auto entity = scene.addPointLight({.position = initialPosition});
+    ASSERT_TRUE(entity);
+    const auto moved = glm::translate(Mat4f{1.0f}, Vec3f{3.0f, 2.0f, 1.0f});
+    RenderRequestBuilder beforeCommit;
+
+    ASSERT_TRUE(entity->transaction([&](EntityWriter& writer) {
+        writer.set(Transform{moved});
+        writer.remove<PointLightComponent>();
+        writer.add<Name>("Draft");
+        writer.remove<Name>();
+        writer.add<Name>("Lantern");
+        writer.set(Name{"Marker"});
+
+        const auto name = entity->find<Name>();
+        ASSERT_TRUE(name);
+        EXPECT_EQ(*name, nullptr);
+        beforeCommit.addScene(scene);
+    }));
+
+    EXPECT_EQ(entity->get<Transform>().entityToWorld, moved);
+    EXPECT_EQ(entity->get<Name>().get(), "Marker");
+    const auto before = beforeCommit.build();
+    ASSERT_TRUE(before);
+    ASSERT_EQ(before->scene.pointLights.size(), 1);
+    EXPECT_EQ(before->scene.pointLights.front().position, initialPosition);
+    const auto after = RenderRequestBuilder{}.addScene(scene).build();
+    ASSERT_TRUE(after);
+    EXPECT_TRUE(after->scene.pointLights.empty());
+}
+
+TEST(Scene, InvalidTransactionKeepsTheFirstErrorAndDiscardsStagedChanges) {
+    Scene scene;
+    const auto entity = scene.addPointLight({});
+    ASSERT_TRUE(entity);
+    const auto moved = glm::translate(Mat4f{1.0f}, Vec3f{3.0f, 2.0f, 1.0f});
+
+    const auto result = entity->transaction([&](EntityWriter& writer) {
+        writer.set(Transform{moved});
+        writer.remove<PointLightComponent>();
+        writer.add<PointLightComponent>(PointLightComponent{.range = 0.0f});
+        writer.set(Name{"Still missing"});
+        writer.add<PointLightComponent>();
+    });
+
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error().message(), "Invalid point light");
+    EXPECT_EQ(entity->get<Transform>().entityToWorld, Mat4f{1.0f});
+    EXPECT_FLOAT_EQ(entity->get<PointLightComponent>().range, 1.0f);
+    ASSERT_TRUE(entity->add<Name>("Retry"));
+}
+
+TEST(Scene, ThrowingTransactionDiscardsChangesAndReleasesWriteGuard) {
+    Scene scene;
+    const auto entity = scene.createEntity();
+    ASSERT_TRUE(entity);
+    ASSERT_TRUE(entity->add<Name>("Live"));
+
+    EXPECT_THROW(
+        entity->transaction([&](EntityWriter& writer) {
+            writer.set(Name{"Draft"});
+            throw std::runtime_error("Failed callback");
+        }),
+        std::runtime_error
+    );
+    EXPECT_EQ(entity->get<Name>().get(), "Live");
+    ASSERT_TRUE(entity->transaction([](EntityWriter& writer) {
+        writer.set(Name{"Retry"});
+    }));
+    EXPECT_EQ(entity->get<Name>().get(), "Retry");
+}
+
+TEST(Scene, ReentrantMutationsAbortTheActiveTransaction) {
+    Scene scene;
+    const auto entity = scene.createEntity();
+    const auto other = scene.createEntity();
+    ASSERT_TRUE(entity && other);
+    ASSERT_TRUE(entity->add<Name>("Live"));
+
+    const auto verifyBlocked = [&](auto&& attempt) {
+        const auto result = entity->transaction([&](EntityWriter& writer) {
+            writer.set(Name{"Draft"});
+            EXPECT_FALSE(attempt());
+        });
+        ASSERT_FALSE(result);
+        EXPECT_EQ(result.error().code(), kc::ErrorCode::invalidArgument);
+        EXPECT_EQ(entity->get<Name>().get(), "Live");
+    };
+
+    verifyBlocked([&] { return scene.createEntity(); });
+    verifyBlocked([&] { return other->add<Transform>(); });
+    verifyBlocked([&] { return entity->set(Name{"Direct"}); });
+    verifyBlocked([&] { return entity->remove<Name>(); });
+    verifyBlocked([&] { return other->destroy(); });
+    verifyBlocked([&] {
+        return scene.setPointLightPosition(*other, Vec3f{0.0f});
+    });
+    verifyBlocked([&] {
+        return other->transaction([](EntityWriter&) {
+            ADD_FAILURE() << "Nested callback must stay uncalled";
+        });
+    });
+    EXPECT_EQ(scene.entitiesWith<>(), (std::vector{*entity, *other}));
+}
+
+TEST(Scene, ClosingDuringATransactionDiscardsTheEditAndExpiresHandles) {
+    struct Retained {
+        std::shared_ptr<int> value;
+    };
+
+    auto scene = std::make_unique<Scene>();
+    const auto entity = scene->createEntity();
+    ASSERT_TRUE(entity);
+    auto value = std::make_shared<int>(17);
+    const std::weak_ptr<int> weak = value;
+
+    const auto result = entity->transaction([&](EntityWriter& writer) {
+        writer.add<Retained>(std::move(value));
+        scene.reset();
+        EXPECT_FALSE(entity->find<Retained>());
+    });
+
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error().code(), kc::ErrorCode::invalidArgument);
+    EXPECT_TRUE(weak.expired());
+    EXPECT_FALSE(entity->find<Retained>());
+}
+
 TEST(Scene, SupportsGameDefinedComponentsInIndependentRegistries) {
     struct Health {
         int current;
@@ -493,6 +623,16 @@ TEST(Scene, FailedCustomComponentReplacementKeepsTheOriginalValue) {
     const auto original = entity->read<Health>();
     ASSERT_TRUE(original);
     EXPECT_EQ(original->current, 10);
+
+    EXPECT_THROW(
+        entity->transaction([](EntityWriter& writer) {
+            writer.add<Name>("Draft");
+            writer.set(Health{-1});
+        }),
+        std::runtime_error
+    );
+    EXPECT_TRUE(scene.entitiesWith<Name>().empty());
+    EXPECT_EQ(entity->get<Health>().current, 10);
 
     ASSERT_TRUE(entity->set(Health{20}));
     const auto updated = entity->read<Health>();

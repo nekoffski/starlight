@@ -97,6 +97,29 @@ TEST(SceneAllocation, FailedModelCreationDoesNotPublishAnEntity) {
     FAIL() << "Never reached a model creation without an allocation failure";
 }
 
+TEST(SceneAllocation, PreparedEntityTransactionCommitsWithoutAllocation) {
+    Scene scene;
+    const auto entity = scene.addPointLight({});
+    ASSERT_TRUE(entity);
+    const auto moved = glm::translate(Mat4f{1.0f}, Vec3f{1.0f, 0.0f, 0.0f});
+    std::optional<AllocationFailure> fail;
+
+    const auto result = entity->transaction([&](EntityWriter& writer) {
+        writer.set(Transform{moved});
+        writer.remove<PointLightComponent>();
+        writer.add<Name>("Lantern");
+        fail.emplace(0);
+    });
+    const bool allocationAttempted = fail && fail->triggered();
+    fail.reset();
+
+    EXPECT_FALSE(allocationAttempted);
+    ASSERT_TRUE(result);
+    EXPECT_EQ(entity->get<Transform>().entityToWorld, moved);
+    EXPECT_EQ(entity->get<Name>().get(), "Lantern");
+    EXPECT_TRUE(scene.entitiesWith<PointLightComponent>().empty());
+}
+
 // Complete real proxy commands without involving native GPU allocations.
 class CommandRenderer {
     using Queue = kc::ThreadSafeQueue<RendererCommand>;
