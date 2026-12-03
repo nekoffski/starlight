@@ -170,8 +170,11 @@ supplied material to every part regardless of those authored appearance settings
 The [Sandbox model import demo](../src/sandbox/demo/ModelImportDemo.cpp) adds
 two instances of one imported trail marker. Its housing uses the authored
 base-color image, and its two feet share one mesh and a factor-only material
-under the same transformed parent. The [Blender export script](../assets/models/trail_marker/export.py)
-generates the GLB and separate glTF assets from the same scene.
+under the same transformed parent. The movable instance attaches a point
+light to the same entity as the model. The demo toggles the light in a
+transaction and handles controls on the expired entity after deletion.
+[Demo controls](../README.md#sandbox-shaders) ·
+[Blender export script](../assets/models/trail_marker/export.py)
 
 ## CPU scene instances
 

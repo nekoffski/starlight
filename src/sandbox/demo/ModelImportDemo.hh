@@ -16,9 +16,13 @@ class ModelImportDemo {
     ) const;
 
    private:
+    Result<void> editLantern(Key key);
+
     Scene m_scene;
+    Entity m_lantern;
     EulerCamera m_camera;
     OrbitCameraController m_cameraController;
+    EventBus m_controls;
 };
 
 }  // namespace sl::sandbox

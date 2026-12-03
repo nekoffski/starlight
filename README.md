@@ -66,9 +66,16 @@ If `xcrun metal --version` reports a missing toolchain, install it using
 `xcodebuild -downloadComponent MetalToolchain`. If lookup remains stale after
 installation, run `xcrun --kill-cache` and retry `xcrun metal --version`.
 Shader outputs are ignored and must be regenerated when sources change. The
-sandbox loads an original Blender trail marker and draws two instances of
-the same model. Use WASD to orbit the camera and Q/E to zoom. The Vulkan
-backend is a stub.
+sandbox loads an original Blender trail marker and draws two instances of the
+same model. One instance shares its transform with a warm point light. Use
+WASD to orbit the camera and Q/E to zoom.
+
+- **Space** moves the lantern and its light to the other side of the scene.
+- **L** detaches or reattaches the lantern's light in a transaction.
+- **Backspace** deletes the lantern entity. Later lantern controls report that
+  the selection has expired. The reference marker stays visible.
+
+The Vulkan backend is a stub.
 
 The [model import demo](src/sandbox/demo/ModelImportDemo.cpp) opens the GLB by
 default. To use the separate export, change `modelPath` to
