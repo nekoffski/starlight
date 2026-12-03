@@ -1868,16 +1868,18 @@ TEST_F(Assets, SceneCollectionOwnsSnapshotsThroughEditsAndEntityRemoval) {
         const auto secondTransform =
             glm::translate(Mat4f{1.0f}, Vec3f{-1, 0, 0});
         const auto first = scene.addModel(*model, firstTransform);
-        const auto second = scene.addModel(*model, secondTransform);
+        const auto second = scene.createEntity();
         ASSERT_TRUE(first);
         ASSERT_TRUE(second);
+        ASSERT_TRUE(second->add<ModelComponent>(*model));
+        ASSERT_TRUE(second->add<Transform>(secondTransform));
         RenderRequestBuilder builder;
         builder.addView({.target = SurfaceHandle{0}}).addScene(scene);
         const auto captured = builder.build();
         ASSERT_TRUE(captured);
         ASSERT_EQ(captured->scene.items.size(), 2);
 
-        ASSERT_TRUE(scene.setTransform(*first, Mat4f{1.0f}));
+        ASSERT_TRUE(first->set(Transform{}));
         const auto updated = RenderRequestBuilder{}.addScene(scene).build();
         ASSERT_TRUE(updated);
         EXPECT_EQ(
@@ -1885,8 +1887,8 @@ TEST_F(Assets, SceneCollectionOwnsSnapshotsThroughEditsAndEntityRemoval) {
             ShaderParameterBlock::fromValue("transform", TransformParameters{})
                 .bytes
         );
-        ASSERT_TRUE(scene.remove(*first));
-        ASSERT_TRUE(scene.remove(*second));
+        ASSERT_TRUE(first->destroy());
+        ASSERT_TRUE(second->destroy());
         const auto empty = RenderRequestBuilder{}.addScene(scene).build();
         ASSERT_TRUE(empty);
         EXPECT_TRUE(empty->scene.items.empty());

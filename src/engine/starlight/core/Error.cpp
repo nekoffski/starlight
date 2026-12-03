@@ -37,6 +37,8 @@ class ErrorCategory final : public std::error_category {
                 return "Asset operation pending";
             case ErrorCode::assetInUse:
                 return "Asset still referenced";
+            case ErrorCode::componentNotFound:
+                return "Component not found";
             case ErrorCode::notImplemented:
                 return "Not implemented";
         }

@@ -18,7 +18,7 @@ class ShadowDemo {
 
    private:
     Scene m_scene;
-    EntityId m_cube{0};
+    Entity m_cube;
     EulerCamera m_camera;
     OrbitCameraController m_cameraController;
 

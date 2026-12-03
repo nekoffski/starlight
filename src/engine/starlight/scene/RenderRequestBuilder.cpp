@@ -1,6 +1,7 @@
 #include "RenderRequestBuilder.hh"
 
 #include <iterator>
+#include <kcore/Unwrap.hh>
 #include <ranges>
 
 #include "starlight/renderer/core/TransformParameters.hh"
@@ -123,10 +124,10 @@ RenderRequestBuilder& RenderRequestBuilder::addScene(const Scene& scene) {
         scene.pointLights() | std::views::transform(&PointLightInstance::light)
     );
 
-    for (auto& instance : scene.modelInstances()) {
+    for (const auto& entity : scene.entitiesWith<Transform, ModelComponent>()) {
         addModel({
-            .model = std::move(instance.model),
-            .modelToWorld = instance.modelToWorld,
+            .model = kc::unwrap(entity.read<ModelComponent>()).model,
+            .modelToWorld = kc::unwrap(entity.read<Transform>()).entityToWorld,
         });
     }
     return *this;

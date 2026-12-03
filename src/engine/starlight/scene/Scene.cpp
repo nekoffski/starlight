@@ -1,40 +1,54 @@
 #include "Scene.hh"
 
 #include <algorithm>
-#include <limits>
 
 namespace sl {
+namespace details {
 
-Result<EntityId> Scene::nextEntityId() const {
-    if (m_lastEntity == std::numeric_limits<u64>::max()) {
-        return Error::unexpected(
-            kc::ErrorCode::invalidArgument, "Scene entity IDs exhausted"
-        );
+template <>
+Result<void> validateComponent(const Transform& component) {
+    if (not isFinite(component.entityToWorld)) {
+        return invalidEntityOperation("Scene transform must be finite");
     }
-    return EntityId{m_lastEntity + 1};
+    return {};
 }
 
+template <>
+Result<void> validateComponent(const ModelComponent& component) {
+    if (not component.model) {
+        return invalidEntityOperation("Scene model requires a model");
+    }
+    return {};
+}
+
+}  // namespace details
+
+Scene::~Scene() { m_registry->expectEngineThread(); }
+
 void Scene::addDirectionalLight(DirectionalLight light) {
+    m_registry->expectEngineThread();
     m_directionalLights.push_back(
         std::make_shared<const DirectionalLight>(light)
     );
 }
 
 Result<EntityId> Scene::addPointLight(PointLight light) {
+    m_registry->expectEngineThread();
     if (const auto r = light.validate(); not r) {
         return Error::unexpected(r.error());
     }
 
-    const auto entity = nextEntityId();
-    if (not entity) {
-        return Error::unexpected(entity.error());
+    const auto id = m_registry->reserveId();
+    if (not id) {
+        return Error::unexpected(id.error());
     }
-    m_pointLights.push_back({.entity = *entity, .light = light});
-    ++m_lastEntity;
+    const EntityId entity{*id};
+    m_pointLights.push_back({.entity = entity, .light = light});
     return entity;
 }
 
 Result<void> Scene::setPointLightPosition(EntityId entity, Vec3f position) {
+    m_registry->expectEngineThread();
     const auto instance =
         std::ranges::find(m_pointLights, entity, &PointLightInstance::entity);
     if (instance == m_pointLights.end()) {
@@ -52,52 +66,23 @@ Result<void> Scene::setPointLightPosition(EntityId entity, Vec3f position) {
     return {};
 }
 
-Result<EntityId> Scene::addModel(ModelRef model, Mat4f modelToWorld) {
-    if (not model || not isFinite(modelToWorld)) {
-        return Error::unexpected(
-            kc::ErrorCode::invalidArgument,
-            "Scene model requires a model and finite transform"
-        );
-    }
-
-    const auto entity = nextEntityId();
-    if (not entity) {
-        return Error::unexpected(entity.error());
-    }
-    m_instances.push_back({
-        .entity = *entity,
-        .model = std::move(model),
-        .modelToWorld = modelToWorld,
-    });
-    ++m_lastEntity;
-    return entity;
+Result<Entity> Scene::addModel(ModelRef model, Mat4f modelToWorld) {
+    return m_registry->createEntity(
+        ModelComponent{std::move(model)}, Transform{modelToWorld}
+    );
 }
 
-Result<void> Scene::setTransform(EntityId entity, Mat4f modelToWorld) {
-    if (not isFinite(modelToWorld)) {
+Result<void> Scene::setTransform(Entity entity, Mat4f modelToWorld) {
+    if (not m_registry->hasComponent<ModelComponent>(entity)) {
         return Error::unexpected(
-            kc::ErrorCode::invalidArgument, "Scene transform must be finite"
+            kc::ErrorCode::invalidArgument, "Unknown scene model entity"
         );
     }
-    const auto instance =
-        std::ranges::find(m_instances, entity, &ModelInstance::entity);
-    if (instance == m_instances.end()) {
-        return Error::unexpected(
-            kc::ErrorCode::invalidArgument, "Unknown scene entity"
-        );
-    }
-    instance->modelToWorld = modelToWorld;
-    return {};
+    return entity.set(Transform{modelToWorld});
 }
 
 Result<void> Scene::remove(EntityId entity) {
-    const auto instance =
-        std::ranges::find(m_instances, entity, &ModelInstance::entity);
-    if (instance != m_instances.end()) {
-        m_instances.erase(instance);
-        return {};
-    }
-
+    m_registry->expectEngineThread();
     const auto light =
         std::ranges::find(m_pointLights, entity, &PointLightInstance::entity);
     if (light != m_pointLights.end()) {

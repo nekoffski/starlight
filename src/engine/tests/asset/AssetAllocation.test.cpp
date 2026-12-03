@@ -16,6 +16,7 @@
 #include "starlight/geometry/GeometryDataBuilder.hh"
 #include "starlight/geometry/Vertex.hh"
 #include "starlight/renderer/frontend/Renderer.hh"
+#include "starlight/scene/Scene.hh"
 
 namespace {
 
@@ -60,6 +61,41 @@ void operator delete[](void* memory, size_t) noexcept { std::free(memory); }
 namespace {
 
 using namespace sl;
+
+TEST(SceneAllocation, FailedModelCreationDoesNotPublishAnEntity) {
+    const auto model = Model::create({{}});
+    ASSERT_TRUE(model);
+
+    constexpr size_t maxAllocationPoints = 32;
+    for (size_t allowed = 0; allowed < maxAllocationPoints; ++allowed) {
+        SCOPED_TRACE(allowed);
+        Scene scene;
+        const auto existing = scene.createEntity();
+        ASSERT_TRUE(existing);
+
+        bool created = false;
+        bool injected = false;
+        {
+            AllocationFailure failure{allowed};
+            try {
+                created = scene.addModel(*model).has_value();
+            } catch (const std::bad_alloc&) {
+            }
+            injected = failure.triggered();
+        }
+        if (not injected) {
+            EXPECT_TRUE(created);
+            EXPECT_EQ(scene.entitiesWith<ModelComponent>().size(), 1);
+            return;
+        }
+
+        EXPECT_EQ(scene.entitiesWith<>(), (std::vector{*existing}));
+        EXPECT_TRUE(scene.entitiesWith<ModelComponent>().empty());
+        EXPECT_EQ(model->use_count(), 1);
+        ASSERT_TRUE(scene.addModel(*model));
+    }
+    FAIL() << "Never reached a model creation without an allocation failure";
+}
 
 // Complete real proxy commands without involving native GPU allocations.
 class CommandRenderer {

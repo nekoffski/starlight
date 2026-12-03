@@ -20,6 +20,7 @@ enum class ErrorCode {
     assetNotReady = 16,
     assetBusy = 17,
     assetInUse = 18,
+    componentNotFound = 19,
     notImplemented = 1337,
 };
 

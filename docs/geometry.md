@@ -175,30 +175,50 @@ generates the GLB and separate glTF assets from the same scene.
 
 ## CPU scene instances
 
-[`Scene`](../src/engine/starlight/scene/Scene.hh) owns a flat collection of
-`ModelInstance` values. Each has a strong `ModelRef`, an `EntityId` and a finite
-`modelToWorld` matrix. `addModel()` adds an instance, `setTransform()` edits its
-matrix, and `remove()` releases the scene's reference. Different instances can
-share the same immutable model. Asset access and lifetimes remain engine-thread
-confined. Authored node parenting remains inside the model.
+[`Scene`](../src/engine/starlight/scene/Scene.hh) owns the
+[ECS registry](../src/engine/starlight/scene/ecs/Registry.hh), which tracks live
+entity IDs and their components. `createEntity()` returns the registry's handle
+for a new empty entity. `addModel()` creates one with a strong `ModelRef` and a
+finite `Transform`. Scene supplies validation for transforms and model
+references. The model-only `setTransform()` helper edits an existing transform.
+Different entities can share an immutable model, including its authored node
+hierarchy.
 
-IDs are scene-local. Models and point lights share one increasing sequence.
-Zero is reserved and IDs stay retired after removal. Unknown or removed IDs
-and non-finite matrices are rejected without modifying stored instances.
-Model instances are stored in a vector with linear ID lookup and order-preserving
-removal. `modelInstances()` returns an owned snapshot of the IDs, model
-references, and matrices, retaining models independently of the scene.
+`Entity` is a copyable, scene-qualified handle with a weak registry reference.
+IDs increase within the scene, with zero reserved and removed IDs kept retired.
+Destroying an entity releases its components and invalidates its handles.
+Handles also expire when the scene is destroyed. Scene and component access
+are confined to the owning engine thread.
+
+Games can also use their own unqualified, copyable C++ value types as
+components, provided they can be stored in `Result<T>`. The registry creates a
+typed pool per scene on the first add of a component type. Reads and queries
+can check types before a pool exists.
+Component copies, moves, and destruction run on the owning engine thread.
+Keep those value operations independent of scene mutation.
+
+`add<T>()` requires an absent component. `set(const T&)` requires a present
+component and copies the input into registry storage. Both apply engine
+component validation before changing storage. `read<T>()` returns an owned
+component value or an error. A live entity with no such component reports
+`componentNotFound`. An invalid handle reports `invalidArgument`.
+`remove<T>()` reports whether a component was present. A copied model component
+keeps its `ModelRef` alive. `entitiesWith<Ts...>()` returns matching handles in
+creation order. It captures membership while later reads observe current
+values. A const scene yields read-only handles.
 
 `addPointLight()` stores a validated [`PointLight`](../src/engine/starlight/renderer/lighting/PointLight.hh)
 by value and returns its entity ID. `setPointLightPosition()` edits a light
-identified by that ID and rejects invalid positions. `remove()` removes a
-point light or model by ID.
+identified by that ID and rejects invalid positions. `Scene::remove(EntityId)`
+removes a point light. These IDs share the model entity sequence. Point lights
+and immutable directional light references are stored separately from ECS
+components, so typed queries enumerate model and other registry entities.
 
 [`RenderRequestBuilder::addScene()`](../src/engine/starlight/scene/RenderRequestBuilder.cpp)
-copies that snapshot into model draws in scene insertion order. Later scene
-edits/removals do not affect collected inputs; collecting the scene again captures
-its updated state. Builders retain the model references through preparation and
-must stay alive, or have other resource owners, through submission acceptance.
+collects entities with both `Transform` and `ModelComponent` into model draws
+in creation order. Later scene edits and removals affect subsequent collections.
+Builders retain the collected model references through preparation and must stay
+alive, or have other resource owners, through submission acceptance.
 The same call copies current point-light values into the request builder. A
 light moved or removed after collection leaves earlier builders and requests
 with their captured values. Frame and view parameters remain request-builder
@@ -333,7 +353,11 @@ Model draw tests in `AssetSystem.test.cpp` cover nested noncommuting transforms,
 instance snapshots, shared asset retention, duplicate transform rejection and
 composition overflow.
 
-[`Scene.test.cpp`](../src/engine/tests/scene/Scene.test.cpp) checks stable IDs,
-removal, shared model retention, independent snapshots and rejected inputs.
+[`Scene.test.cpp`](../src/engine/tests/scene/Scene.test.cpp) checks stable scene
+identity, stale handles, ordered query membership, checked edits, shared
+model retention, and game-defined components and replacement failures.
 `AssetSystem.test.cpp` checks collecting a scene, editing/removing its entities,
 and submitting the retained snapshot before resource retirement.
+[`AssetAllocation.test.cpp`](../src/engine/tests/asset/AssetAllocation.test.cpp)
+injects allocation failures during model creation and checks that the scene
+retains its prior entities and no staged model reference.
