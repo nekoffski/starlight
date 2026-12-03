@@ -2,9 +2,7 @@
 
 #include <kcore/Concepts.hh>
 #include <memory>
-#include <span>
 #include <utility>
-#include <vector>
 
 #include "ecs/Registry.hh"
 #include "starlight/asset/Model.hh"
@@ -21,17 +19,35 @@ struct ModelComponent {
     ModelRef model;
 };
 
+struct PointLightComponent {
+    Vec3f color{1.0f};
+    f32 intensity{1.0f};
+    f32 range{1.0f};
+    bool castsShadows{true};
+
+    PointLight atPosition(Vec3f position) const;
+};
+
+class DirectionalLightComponent {
+   public:
+    explicit DirectionalLightComponent(const DirectionalLight& light);
+
+    DirectionalLightRef light() const { return m_light; }
+
+   private:
+    DirectionalLightRef m_light;
+};
+
 template <>
 Result<void> details::validateComponent(const Transform& component);
 template <>
 Result<void> details::validateComponent(const ModelComponent& component);
-
-using EntityId = Tag<u64>;
-
-struct PointLightInstance {
-    EntityId entity;
-    PointLight light;
-};
+template <>
+Result<void> details::validateComponent(const PointLightComponent& component);
+template <>
+Result<void> details::validateComponent(
+    const DirectionalLightComponent& component
+);
 
 class Scene : public kc::NonCopyable, public kc::NonMovable {
    public:
@@ -48,24 +64,13 @@ class Scene : public kc::NonCopyable, public kc::NonMovable {
     Result<Entity> addModel(ModelRef model, Mat4f modelToWorld = Mat4f{1.0f});
     Result<void> setTransform(Entity entity, Mat4f modelToWorld);
 
-    void addDirectionalLight(DirectionalLight light);
-    std::span<const DirectionalLightRef> directionalLights() const {
-        m_registry->expectEngineThread();
-        return m_directionalLights;
-    }
+    Result<Entity> addDirectionalLight(const DirectionalLight& light);
 
-    Result<EntityId> addPointLight(PointLight light);
-    Result<void> setPointLightPosition(EntityId entity, Vec3f position);
-    Result<void> remove(EntityId entity);
-    std::span<const PointLightInstance> pointLights() const {
-        m_registry->expectEngineThread();
-        return m_pointLights;
-    }
+    Result<Entity> addPointLight(const PointLight& light);
+    Result<void> setPointLightPosition(Entity entity, Vec3f position);
 
    private:
     std::shared_ptr<details::Registry> m_registry{details::Registry::create()};
-    std::vector<DirectionalLightRef> m_directionalLights;
-    std::vector<PointLightInstance> m_pointLights;
 };
 
 }  // namespace sl

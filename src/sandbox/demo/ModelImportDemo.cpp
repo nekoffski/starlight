@@ -26,10 +26,10 @@ ModelImportDemo::ModelImportDemo(Application& app, WindowId)
     const auto right = glm::translate(identity, Vec3f{1.04f, 0.0f, 0.0f});
     kc::unwrap(m_scene.addModel(model, glm::rotate(left, -0.36f, up)));
     kc::unwrap(m_scene.addModel(model, glm::rotate(right, 0.18f, up)));
-    m_scene.addDirectionalLight({
+    kc::unwrap(m_scene.addDirectionalLight({
         .directionTo = {-0.42f, 0.82f, 1.0f},
         .intensity = 3.2f,
-    });
+    }));
 
     const Vec3f cameraOffset{0.0f, 1.45f, 5.2f};
     kc::unwrap(m_camera.setPose({

@@ -64,9 +64,9 @@ ShadowDemo::ShadowDemo(Application& app, WindowId windowId)
     const auto cube =
         kc::unwrap(Model::fromGeometry(geometry, cubeMaterial, "cube"));
 
-    m_scene.addDirectionalLight(
+    kc::unwrap(m_scene.addDirectionalLight(
         {.directionTo = {-0.6f, 1.0f, -0.45f}, .intensity = 0.75f}
-    );
+    ));
     m_cube = kc::unwrap(m_scene.addModel(cube));
     const auto floorToWorld =
         glm::translate(Mat4f{1.0f}, Vec3f{0.0f, -1.05f, 0.0f});

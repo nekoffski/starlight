@@ -1871,6 +1871,7 @@ TEST_F(Assets, SceneCollectionOwnsSnapshotsThroughEditsAndEntityRemoval) {
         const auto second = scene.createEntity();
         ASSERT_TRUE(first);
         ASSERT_TRUE(second);
+        ASSERT_TRUE(first->add<PointLightComponent>());
         ASSERT_TRUE(second->add<ModelComponent>(*model));
         ASSERT_TRUE(second->add<Transform>(secondTransform));
         RenderRequestBuilder builder;
@@ -1878,15 +1879,28 @@ TEST_F(Assets, SceneCollectionOwnsSnapshotsThroughEditsAndEntityRemoval) {
         const auto captured = builder.build();
         ASSERT_TRUE(captured);
         ASSERT_EQ(captured->scene.items.size(), 2);
+        ASSERT_EQ(captured->scene.pointLights.size(), 1);
+        EXPECT_EQ(
+            captured->scene.pointLights.front().position,
+            Vec3f{firstTransform[3]}
+        );
 
         ASSERT_TRUE(first->set(Transform{}));
         const auto updated = RenderRequestBuilder{}.addScene(scene).build();
         ASSERT_TRUE(updated);
+        ASSERT_EQ(updated->scene.pointLights.size(), 1);
+        EXPECT_EQ(updated->scene.pointLights.front().position, Vec3f{0.0f});
         EXPECT_EQ(
             updated->scene.items.front().parameters.front().bytes,
             ShaderParameterBlock::fromValue("transform", TransformParameters{})
                 .bytes
         );
+        const auto removed = first->remove<PointLightComponent>();
+        ASSERT_TRUE(removed && *removed);
+        const auto modelsOnly = RenderRequestBuilder{}.addScene(scene).build();
+        ASSERT_TRUE(modelsOnly);
+        EXPECT_TRUE(modelsOnly->scene.pointLights.empty());
+        EXPECT_EQ(modelsOnly->scene.items.size(), 2);
         ASSERT_TRUE(first->destroy());
         ASSERT_TRUE(second->destroy());
         const auto empty = RenderRequestBuilder{}.addScene(scene).build();
@@ -1902,6 +1916,11 @@ TEST_F(Assets, SceneCollectionOwnsSnapshotsThroughEditsAndEntityRemoval) {
         const auto request = builder.build();
         ASSERT_TRUE(request);
         ASSERT_EQ(request->scene.items.size(), 2);
+        ASSERT_EQ(request->scene.pointLights.size(), 1);
+        EXPECT_EQ(
+            request->scene.pointLights.front().position,
+            Vec3f{firstTransform[3]}
+        );
         for (size_t i = 0; i < request->scene.items.size(); ++i) {
             EXPECT_EQ(
                 request->scene.items[i].parameters.front().bytes,

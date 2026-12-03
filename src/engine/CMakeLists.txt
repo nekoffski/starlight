@@ -46,6 +46,7 @@ add_library(starlight STATIC
     "starlight/renderer/lighting/DirectionalShadowProjection.cpp"
     "starlight/renderer/lighting/PointShadowProjection.cpp"
     "starlight/renderer/lighting/ForwardLightingParameters.cpp"
+    "starlight/renderer/lighting/DirectionalLight.cpp"
     "starlight/renderer/lighting/PointLight.cpp"
     "starlight/renderer/executor/RenderExecutor.cpp"
     "starlight/renderer/executor/RendererCommandDispatcher.cpp"
@@ -53,6 +54,7 @@ add_library(starlight STATIC
     # -- scene
     "starlight/scene/RenderRequestBuilder.cpp"
     "starlight/scene/Scene.cpp"
+    "starlight/scene/ecs/Registry.cpp"
     # -- platform
     "starlight/platform/Platform.cpp"
     "starlight/platform/sdl/SDLWindow.cpp"

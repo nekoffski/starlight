@@ -1,8 +1,8 @@
 #pragma once
 
 #include <concepts>
+#include <expected>
 #include <kcore/Concepts.hh>
-#include <limits>
 #include <map>
 #include <memory>
 #include <set>
@@ -22,9 +22,7 @@ concept Component = std::copyable<T> && std::same_as<T, std::remove_cvref_t<T>>;
 
 inline Result<void> validateComponent(const Component auto&) { return {}; }
 
-inline auto invalidEntityOperation(const char* message) {
-    return Error::unexpected(kc::ErrorCode::invalidArgument, message);
-}
+std::unexpected<Error> invalidEntityOperation(const char* message);
 
 template <bool>
 class EntityHandle;
@@ -36,7 +34,7 @@ class Registry : public std::enable_shared_from_this<Registry>,
     friend class EntityHandle;
 
     struct PoolBase {
-        virtual ~PoolBase() = default;
+        virtual ~PoolBase();
         virtual void erase(u64 id) = 0;
     };
 
@@ -47,25 +45,10 @@ class Registry : public std::enable_shared_from_this<Registry>,
     };
 
    public:
-    static auto create() {
-        return std::make_shared<Registry>(FactoryGuard<Registry>{});
-    }
-    explicit Registry(FactoryGuard<Registry>) {}
+    static std::shared_ptr<Registry> create();
+    explicit Registry(FactoryGuard<Registry>);
 
-    void expectEngineThread() const {
-        log::expect(
-            m_thread == std::this_thread::get_id(),
-            "ECS access requires the owning engine thread"
-        );
-    }
-
-    Result<u64> reserveId() {
-        expectEngineThread();
-        if (m_lastId == std::numeric_limits<u64>::max()) {
-            return invalidEntityOperation("Entity IDs exhausted");
-        }
-        return ++m_lastId;
-    }
+    void expectEngineThread() const;
 
     template <Component... Types>
     Result<EntityHandle<false>> createEntity(Types... components);
@@ -77,14 +60,10 @@ class Registry : public std::enable_shared_from_this<Registry>,
     auto entitiesWith(this auto& self);
 
    private:
-    bool contains(u64 id) const { return m_live.contains(id); }
+    Result<u64> reserveId();
 
-    void erase(u64 id) {
-        m_live.erase(id);
-        for (const auto& entry : m_pools) {
-            entry.second->erase(id);
-        }
-    }
+    bool contains(u64 id) const;
+    void erase(u64 id);
 
     template <typename T>
     const T* find(u64 id) const {
@@ -148,7 +127,7 @@ class Registry : public std::enable_shared_from_this<Registry>,
                     : nullptr;
     }
 
-    const std::thread::id m_thread{std::this_thread::get_id()};
+    const std::thread::id m_thread;
     u64 m_lastId{0};
     std::set<u64> m_live;
     std::map<std::type_index, std::unique_ptr<PoolBase>> m_pools;
@@ -181,13 +160,30 @@ class EntityHandle {
     }
 
     template <Component T>
-    Result<T> read() const {
+    Result<const T*> find() const {
         const auto registry = liveRegistry();
         if (not registry) {
             return Error::unexpected(registry.error());
         }
-        if (const auto* component = (*registry)->template find<T>(m_id)) {
-            return *component;
+        return (*registry)->template find<T>(m_id);
+    }
+
+    template <Component T>
+    const T& get() const {
+        const auto component = find<T>();
+        log::expect(component);
+        log::expect(*component, "Required entity component is missing");
+        return **component;
+    }
+
+    template <Component T>
+    Result<T> read() const {
+        const auto component = find<T>();
+        if (not component) {
+            return Error::unexpected(component.error());
+        }
+        if (*component) {
+            return **component;
         }
         return Error::unexpected(ErrorCode::componentNotFound, "Not attached");
     }

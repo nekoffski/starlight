@@ -17,7 +17,7 @@ class PointLightDemo {
 
    private:
     MaterialScene m_materialScene;
-    EntityId m_lightEntity{0};
+    Entity m_lightEntity;
     EulerCamera m_camera;
     OrbitCameraController m_cameraController;
     f32 m_lightAngle{0.0f};

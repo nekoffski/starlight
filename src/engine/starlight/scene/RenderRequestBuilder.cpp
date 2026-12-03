@@ -1,8 +1,6 @@
 #include "RenderRequestBuilder.hh"
 
 #include <iterator>
-#include <kcore/Unwrap.hh>
-#include <ranges>
 
 #include "starlight/renderer/core/TransformParameters.hh"
 
@@ -119,15 +117,25 @@ Result<RenderItem> prepareDraw(const PrimitiveBatchDraw& draw) {
 }  // namespace
 
 RenderRequestBuilder& RenderRequestBuilder::addScene(const Scene& scene) {
-    m_request.scene.directionalLights.append_range(scene.directionalLights());
-    m_request.scene.pointLights.append_range(
-        scene.pointLights() | std::views::transform(&PointLightInstance::light)
-    );
+    for (const auto& entity : scene.entitiesWith<DirectionalLightComponent>()) {
+        m_request.scene.directionalLights.push_back(
+            entity.get<DirectionalLightComponent>().light()
+        );
+    }
+
+    for (const auto& entity :
+         scene.entitiesWith<Transform, PointLightComponent>()) {
+        const auto& transform = entity.get<Transform>();
+        const auto& light = entity.get<PointLightComponent>();
+        m_request.scene.pointLights.push_back(
+            light.atPosition(Vec3f{transform.entityToWorld[3]})
+        );
+    }
 
     for (const auto& entity : scene.entitiesWith<Transform, ModelComponent>()) {
         addModel({
-            .model = kc::unwrap(entity.read<ModelComponent>()).model,
-            .modelToWorld = kc::unwrap(entity.read<Transform>()).entityToWorld,
+            .model = entity.get<ModelComponent>().model,
+            .modelToWorld = entity.get<Transform>().entityToWorld,
         });
     }
     return *this;

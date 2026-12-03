@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cmath>
+#include <concepts>
 
 #include "Glm.hh"
 
@@ -24,12 +25,20 @@ using Mat4f = glm::mat4;
 
 using Quat = glm::quat;
 
+template <glm::length_t size, std::floating_point T, glm::qualifier qualifier>
+bool isFinite(const glm::vec<size, T, qualifier>& vector) {
+    for (glm::length_t index = 0; index < size; ++index) {
+        if (not std::isfinite(vector[index])) {
+            return false;
+        }
+    }
+    return true;
+}
+
 inline bool isFinite(const Mat4f& matrix) {
     for (int column = 0; column < matrix.length(); ++column) {
-        for (int row = 0; row < matrix[column].length(); ++row) {
-            if (not std::isfinite(matrix[column][row])) {
-                return false;
-            }
+        if (not isFinite(matrix[column])) {
+            return false;
         }
     }
     return true;

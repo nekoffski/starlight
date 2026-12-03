@@ -27,6 +27,7 @@ add_starlight_test(starlight-runtime-tests
 add_starlight_test(starlight-core-tests
     "core/FlatMap.test.cpp"
     "core/Error.test.cpp"
+    "core/Math.test.cpp"
 )
 
 add_starlight_test(starlight-renderer-tests

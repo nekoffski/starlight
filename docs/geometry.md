@@ -203,26 +203,42 @@ component validation before changing storage. `read<T>()` returns an owned
 component value or an error. A live entity with no such component reports
 `componentNotFound`. An invalid handle reports `invalidArgument`.
 `remove<T>()` reports whether a component was present. A copied model component
-keeps its `ModelRef` alive. `entitiesWith<Ts...>()` returns matching handles in
-creation order. It captures membership while later reads observe current
-values. A const scene yields read-only handles.
+keeps its `ModelRef` alive. `get<T>()` borrows a const reference and checks that
+the entity is live and the component exists. `find<T>()` returns a checked
+const pointer, with a successful null result for a missing component on a
+live entity. Use borrowed values before modifying or destroying the scene.
 
-`addPointLight()` stores a validated [`PointLight`](../src/engine/starlight/renderer/lighting/PointLight.hh)
-by value and returns its entity ID. `setPointLightPosition()` edits a light
-identified by that ID and rejects invalid positions. `Scene::remove(EntityId)`
-removes a point light. These IDs share the model entity sequence. Point lights
-and immutable directional light references are stored separately from ECS
-components, so typed queries enumerate model and other registry entities.
+`entitiesWith<Ts...>()` returns matching handles in creation order. It
+captures membership while later reads observe current values. A const scene
+yields read-only handles. Render extraction uses `get<T>()` for required
+components and copies data into the request.
+
+`addPointLight()` creates an entity with a `PointLightComponent` and a
+`Transform`. The component owns validated color, intensity, range, and shadow
+intent. The transform's translation supplies the world position.
+`setPointLightPosition()` edits that translation and reports
+`componentNotFound` when the light entity has no transform. An entity carrying
+both a model and a point light uses the same transform for both. Removing a
+model or light component leaves the other attached.
+
+`addDirectionalLight()` creates an entity with a `DirectionalLightComponent`.
+The component owns an immutable copy of the light's world-space direction and
+intensity. Validation rejects nonfinite inputs, a zero direction, and negative
+intensity. Both creation helpers return checked `Entity` handles.
+[Scene light components](../src/engine/starlight/scene/Scene.hh) ·
+[Directional light validation](../src/engine/starlight/renderer/lighting/DirectionalLight.cpp)
 
 [`RenderRequestBuilder::addScene()`](../src/engine/starlight/scene/RenderRequestBuilder.cpp)
 collects entities with both `Transform` and `ModelComponent` into model draws
 in creation order. Later scene edits and removals affect subsequent collections.
 Builders retain the collected model references through preparation and must stay
 alive, or have other resource owners, through submission acceptance.
-The same call copies current point-light values into the request builder. A
-light moved or removed after collection leaves earlier builders and requests
-with their captured values. Frame and view parameters remain request-builder
-inputs. The renderer receives the draw and light values without entity IDs.
+The same call joins `Transform` and `PointLightComponent` to copy point-light
+values. It retains the immutable light for each `DirectionalLightComponent`.
+Edits, replacements, or removals after collection leave earlier builders and
+requests with their captured values. Frame and view parameters remain
+request-builder inputs. The renderer receives draw and light values without
+entity IDs.
 
 ## Procedural geometry
 

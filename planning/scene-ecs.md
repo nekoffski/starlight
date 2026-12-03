@@ -91,7 +91,10 @@ kc::unwrap(lantern.transaction([&](EntityWriter& writer) {
   owned handle lists in creation order. A query on a const scene returns
   read-only handles. Mutable handles can be converted to read-only handles.
   `entitiesWith<Transform, ModelComponent>()` captures membership at the call
-  site. A later component read sees current state.
+  site. `get<T>()` borrows a const reference when a component must be present.
+  `find<T>()` borrows a const pointer, returning null for a missing component
+  on a live entity and an error for an invalid handle. Use both borrows before
+  a scene edit. `read<T>()` provides an owned copy.
 - **Storage.** Use a live-ID set and lazily create one ordered pool per C++
   component type, indexed by `std::type_index` within each scene. A small
   type-erased interface lets destruction erase an entity from every pool.
@@ -147,7 +150,7 @@ Editing a component or deleting an entity after collection affects the next
 collection. The forward path owns light limits and shadow policy.
 [Application draw](../src/engine/starlight/app/Application.cpp) ·
 [Renderer scene payload](../src/engine/starlight/renderer/frontend/RenderScene.hh) ·
-[Multiple-light follow-up](renderer-todos.md#forward-lighting)
+[Renderer TODOs](renderer-todos.md)
 
 For the sandbox, keep one scene with a sun and a single point light. Create a
 named lantern entity with a shared model, transform, and point-light component.
@@ -196,7 +199,7 @@ the same phase. Use the entity transform as the point light's position source.
 Keep directional light values immutable once captured. Migrate the light
 callers and preserve the convenience helpers where they still serve a caller.
 Make directional creation checked. Keep light limits and shadow selection in
-the forward path.
+the forward path. Move non-template registry definitions into `Registry.cpp`.
 
 Verify a model and light share one transform, removal of either component is
 independent, and earlier snapshots survive edits and deletion. Cover

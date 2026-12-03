@@ -20,6 +20,10 @@ concept CanAddName =
 
 static_assert(CanAddName<Entity>);
 static_assert(not CanAddName<EntityView>);
+static_assert(std::same_as<decltype(Entity{}.get<Name>()), const Name&>);
+static_assert(
+    std::same_as<decltype(EntityView{}.find<Name>()), Result<const Name*>>
+);
 
 struct ConstAssignable {
     ConstAssignable() = default;
@@ -67,17 +71,20 @@ TEST(EcsRegistry, RejectsDuplicateInitialComponentsWithoutPublishing) {
 
 TEST(Scene, RenderRequestRetainsTheSameImmutableDirectionalLight) {
     Scene scene;
-    scene.addDirectionalLight({.intensity = 0.5f});
+    const auto first = scene.addDirectionalLight({.intensity = 0.5f});
+    ASSERT_TRUE(first);
+    const auto firstLight = first->read<DirectionalLightComponent>();
+    ASSERT_TRUE(firstLight);
 
     const auto request = RenderRequestBuilder{}.addScene(scene).build();
     ASSERT_TRUE(request);
     ASSERT_EQ(request->scene.directionalLights.size(), 1);
-    EXPECT_EQ(
-        request->scene.directionalLights.front(),
-        scene.directionalLights().front()
-    );
+    EXPECT_EQ(request->scene.directionalLights.front(), firstLight->light());
 
-    scene.addDirectionalLight({.intensity = 1.0f});
+    const auto second = scene.addDirectionalLight({.intensity = 1.0f});
+    ASSERT_TRUE(second);
+    const auto secondLight = second->read<DirectionalLightComponent>();
+    ASSERT_TRUE(secondLight);
     const auto updated = RenderRequestBuilder{}.addScene(scene).build();
     ASSERT_TRUE(updated);
     ASSERT_EQ(updated->scene.directionalLights.size(), 2);
@@ -85,29 +92,59 @@ TEST(Scene, RenderRequestRetainsTheSameImmutableDirectionalLight) {
         updated->scene.directionalLights.front(),
         request->scene.directionalLights.front()
     );
-    EXPECT_EQ(
-        updated->scene.directionalLights.back(),
-        scene.directionalLights().back()
-    );
+    EXPECT_EQ(updated->scene.directionalLights.back(), secondLight->light());
     EXPECT_EQ(request->scene.directionalLights.size(), 1);
     EXPECT_EQ(request->scene.directionalLights.front()->intensity, 0.5f);
 }
 
 TEST(Scene, RequestAssemblyRetainsLightsFromEachScene) {
     Scene first;
-    first.addDirectionalLight({.intensity = 0.5f});
+    ASSERT_TRUE(first.addDirectionalLight({.intensity = 0.5f}));
     Scene second;
-    second.addDirectionalLight({.intensity = 0.75f});
+    ASSERT_TRUE(second.addDirectionalLight({.intensity = 0.75f}));
 
     const auto request =
         RenderRequestBuilder{}.addScene(first).addScene(second).build();
     ASSERT_TRUE(request);
-    EXPECT_EQ(
-        request->scene.directionalLights, (std::vector{
-                                              first.directionalLights().front(),
-                                              second.directionalLights().front()
-                                          })
-    );
+    ASSERT_EQ(request->scene.directionalLights.size(), 2);
+    EXPECT_EQ(request->scene.directionalLights[0]->intensity, 0.5f);
+    EXPECT_EQ(request->scene.directionalLights[1]->intensity, 0.75f);
+}
+
+TEST(Scene, DirectionalLightEditsKeepEarlierSnapshotsImmutable) {
+    Scene scene;
+    EXPECT_FALSE(scene.addDirectionalLight({.directionTo = Vec3f{0.0f}}));
+    EXPECT_TRUE(scene.entitiesWith<>().empty());
+
+    DirectionalLight settings{.intensity = 0.5f};
+    const auto entity = scene.addDirectionalLight(settings);
+    ASSERT_TRUE(entity);
+    RenderRequestBuilder beforeEdit;
+    beforeEdit.addScene(scene);
+
+    EXPECT_FALSE(entity->set(
+        DirectionalLightComponent{DirectionalLight{.intensity = -1.0f}}
+    ));
+    const auto original = entity->read<DirectionalLightComponent>();
+    ASSERT_TRUE(original);
+    EXPECT_EQ(original->light()->intensity, 0.5f);
+
+    settings.intensity = 2.0f;
+    ASSERT_TRUE(entity->set(DirectionalLightComponent{settings}));
+    RenderRequestBuilder afterEdit;
+    afterEdit.addScene(scene);
+    settings.intensity = 3.0f;
+    ASSERT_TRUE(entity->destroy());
+
+    const auto before = beforeEdit.build();
+    const auto after = afterEdit.build();
+    ASSERT_TRUE(before && after);
+    ASSERT_EQ(before->scene.directionalLights.size(), 1);
+    ASSERT_EQ(after->scene.directionalLights.size(), 1);
+    EXPECT_EQ(before->scene.directionalLights.front(), original->light());
+    EXPECT_EQ(before->scene.directionalLights.front()->intensity, 0.5f);
+    EXPECT_EQ(after->scene.directionalLights.front()->intensity, 2.0f);
+    EXPECT_TRUE(scene.entitiesWith<DirectionalLightComponent>().empty());
 }
 
 TEST(Scene, PointLightRequestsCapturePositionsWhenScenesAreCollected) {
@@ -127,7 +164,7 @@ TEST(Scene, PointLightRequestsCapturePositionsWhenScenesAreCollected) {
     ASSERT_TRUE(scene.setPointLightPosition(*entity, movedPosition));
     RenderRequestBuilder afterMove;
     afterMove.addScene(scene);
-    ASSERT_TRUE(scene.remove(*entity));
+    ASSERT_TRUE(entity->destroy());
 
     const auto original = beforeMove.build();
     ASSERT_TRUE(original);
@@ -147,30 +184,70 @@ TEST(Scene, PointLightRequestsCapturePositionsWhenScenesAreCollected) {
     EXPECT_TRUE(removed->scene.pointLights.empty());
 }
 
-TEST(Scene, PointLightsShareEntityIdsAndRejectInvalidEdits) {
+TEST(Scene, PointLightsShareEntityLifetimeAndRejectInvalidEdits) {
     Scene scene;
     const auto model = Model::create({{}});
     ASSERT_TRUE(model);
     EXPECT_FALSE(scene.addPointLight({.range = 0.0f}));
-    EXPECT_TRUE(scene.pointLights().empty());
+    EXPECT_TRUE(scene.entitiesWith<>().empty());
 
     const Vec3f position{1, 2, 3};
     const auto entity = scene.addPointLight({.position = position});
     ASSERT_TRUE(entity);
     const auto modelEntity = scene.addModel(*model);
     ASSERT_TRUE(modelEntity);
-    EXPECT_EQ(scene.entitiesWith<>(), (std::vector{*modelEntity}));
+    EXPECT_EQ(scene.entitiesWith<>(), (std::vector{*entity, *modelEntity}));
     const auto infinity = std::numeric_limits<f32>::infinity();
     EXPECT_FALSE(scene.setPointLightPosition(*entity, {0, infinity, 0}));
-    ASSERT_EQ(scene.pointLights().size(), 1);
-    EXPECT_EQ(scene.pointLights().front().light.position, position);
+    EXPECT_FALSE(scene.setPointLightPosition(*modelEntity, position));
+    const auto transform = entity->read<Transform>();
+    ASSERT_TRUE(transform);
+    EXPECT_EQ(Vec3f{transform->entityToWorld[3]}, position);
 
-    ASSERT_TRUE(scene.remove(*entity));
+    ASSERT_TRUE(entity->destroy());
     const auto replacement = scene.addPointLight({});
     ASSERT_TRUE(replacement);
-    EXPECT_EQ(replacement->get(), entity->get() + 2);
+    EXPECT_NE(*replacement, *entity);
     EXPECT_FALSE(scene.setPointLightPosition(*entity, {0, 0, 0}));
-    EXPECT_FALSE(scene.remove(*entity));
+    EXPECT_FALSE(entity->destroy());
+}
+
+TEST(
+    Scene, PointLightExtractionRequiresATransformAndCanOutliveAModelComponent
+) {
+    Scene scene;
+    const auto entity = scene.createEntity();
+    const auto model = Model::create({{}});
+    ASSERT_TRUE(entity && model);
+    EXPECT_FALSE(
+        entity->add<PointLightComponent>(PointLightComponent{.range = 0.0f})
+    );
+    ASSERT_TRUE(entity->add<PointLightComponent>());
+    ASSERT_TRUE(entity->add<ModelComponent>(*model));
+    const auto positionEdit = scene.setPointLightPosition(*entity, Vec3f{0.0f});
+    ASSERT_FALSE(positionEdit);
+    EXPECT_EQ(positionEdit.error().code(), ErrorCode::componentNotFound);
+    const auto withoutTransform =
+        RenderRequestBuilder{}.addScene(scene).build();
+    ASSERT_TRUE(withoutTransform);
+    EXPECT_TRUE(withoutTransform->scene.pointLights.empty());
+
+    const auto pose = glm::scale(Mat4f{1.0f}, Vec3f{2.0f, 3.0f, 4.0f});
+    ASSERT_TRUE(entity->add<Transform>(pose));
+    const Vec3f position{1.0f, 2.0f, 3.0f};
+    ASSERT_TRUE(scene.setPointLightPosition(*entity, position));
+    const auto transform = entity->read<Transform>();
+    ASSERT_TRUE(transform);
+    EXPECT_EQ(transform->entityToWorld[0], pose[0]);
+    EXPECT_EQ(transform->entityToWorld[1], pose[1]);
+    EXPECT_EQ(transform->entityToWorld[2], pose[2]);
+
+    const auto removed = entity->remove<ModelComponent>();
+    ASSERT_TRUE(removed && *removed);
+    const auto lightOnly = RenderRequestBuilder{}.addScene(scene).build();
+    ASSERT_TRUE(lightOnly);
+    ASSERT_EQ(lightOnly->scene.pointLights.size(), 1);
+    EXPECT_EQ(lightOnly->scene.pointLights.front().position, position);
 }
 
 TEST(Scene, KeepsStableIdsAcrossRemovalAndNeverReusesThem) {
@@ -264,6 +341,9 @@ TEST(Scene, TypedComponentsHaveCheckedEditsAndOwnedQueryMembership) {
     const auto absent = first->read<Name>();
     ASSERT_FALSE(absent);
     EXPECT_EQ(absent.error().code(), ErrorCode::componentNotFound);
+    const auto notYetAttached = first->find<Name>();
+    ASSERT_TRUE(notYetAttached);
+    EXPECT_EQ(*notYetAttached, nullptr);
     EXPECT_FALSE(first->set(Name{"Missing"}));
 
     ASSERT_TRUE(second->add<Name>("Second"));
@@ -280,14 +360,18 @@ TEST(Scene, TypedComponentsHaveCheckedEditsAndOwnedQueryMembership) {
 
     const Name renamed{"Renamed"};
     ASSERT_TRUE(first->set(renamed));
-    const auto updated = matches.front().read<Name>();
-    ASSERT_TRUE(updated);
-    EXPECT_EQ(updated->get(), "Renamed");
+    const auto updated = matches.front().find<Name>();
+    ASSERT_TRUE(updated && *updated);
+    EXPECT_EQ(*updated, &first->get<Name>());
+    EXPECT_EQ((*updated)->get(), "Renamed");
     const auto removed = first->remove<Name>();
     ASSERT_TRUE(removed && *removed);
     const auto removedName = matches.front().read<Name>();
     ASSERT_FALSE(removedName);
     EXPECT_EQ(removedName.error().code(), ErrorCode::componentNotFound);
+    const auto detached = matches.front().find<Name>();
+    ASSERT_TRUE(detached);
+    EXPECT_EQ(*detached, nullptr);
     const auto missing = first->remove<Name>();
     ASSERT_TRUE(missing);
     EXPECT_FALSE(*missing);
@@ -317,7 +401,9 @@ TEST(Scene, HandlesRetainSceneIdentityWithoutKeepingScenesAlive) {
     const auto expiredModel = expired.read<ModelComponent>();
     ASSERT_FALSE(expiredModel);
     EXPECT_EQ(expiredModel.error().code(), kc::ErrorCode::invalidArgument);
-    EXPECT_FALSE(expiredView.read<ModelComponent>());
+    const auto expiredViewModel = expiredView.find<ModelComponent>();
+    ASSERT_FALSE(expiredViewModel);
+    EXPECT_EQ(expiredViewModel.error().code(), kc::ErrorCode::invalidArgument);
     EXPECT_FALSE(expired.add<Name>("Expired"));
     EXPECT_FALSE(expired.remove<Name>());
     EXPECT_FALSE(expired.destroy());

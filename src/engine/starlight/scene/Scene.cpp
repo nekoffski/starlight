@@ -1,8 +1,22 @@
 #include "Scene.hh"
 
-#include <algorithm>
-
 namespace sl {
+
+PointLight PointLightComponent::atPosition(Vec3f position) const {
+    return {
+        .position = position,
+        .color = color,
+        .intensity = intensity,
+        .range = range,
+        .castsShadows = castsShadows,
+    };
+}
+
+DirectionalLightComponent::DirectionalLightComponent(
+    const DirectionalLight& light
+)
+    : m_light(std::make_shared<const DirectionalLight>(light)) {}
+
 namespace details {
 
 template <>
@@ -21,50 +35,23 @@ Result<void> validateComponent(const ModelComponent& component) {
     return {};
 }
 
+template <>
+Result<void> validateComponent(const PointLightComponent& component) {
+    return component.atPosition(Vec3f{0.0f}).validate();
+}
+
+template <>
+Result<void> validateComponent(const DirectionalLightComponent& component) {
+    const auto light = component.light();
+    if (not light) {
+        return invalidEntityOperation("Missing directional light reference");
+    }
+    return light->validate();
+}
+
 }  // namespace details
 
 Scene::~Scene() { m_registry->expectEngineThread(); }
-
-void Scene::addDirectionalLight(DirectionalLight light) {
-    m_registry->expectEngineThread();
-    m_directionalLights.push_back(
-        std::make_shared<const DirectionalLight>(light)
-    );
-}
-
-Result<EntityId> Scene::addPointLight(PointLight light) {
-    m_registry->expectEngineThread();
-    if (const auto r = light.validate(); not r) {
-        return Error::unexpected(r.error());
-    }
-
-    const auto id = m_registry->reserveId();
-    if (not id) {
-        return Error::unexpected(id.error());
-    }
-    const EntityId entity{*id};
-    m_pointLights.push_back({.entity = entity, .light = light});
-    return entity;
-}
-
-Result<void> Scene::setPointLightPosition(EntityId entity, Vec3f position) {
-    m_registry->expectEngineThread();
-    const auto instance =
-        std::ranges::find(m_pointLights, entity, &PointLightInstance::entity);
-    if (instance == m_pointLights.end()) {
-        return Error::unexpected(
-            kc::ErrorCode::invalidArgument, "Unknown point light entity"
-        );
-    }
-
-    auto light = instance->light;
-    light.position = position;
-    if (const auto r = light.validate(); not r) {
-        return r;
-    }
-    instance->light = light;
-    return {};
-}
 
 Result<Entity> Scene::addModel(ModelRef model, Mat4f modelToWorld) {
     return m_registry->createEntity(
@@ -81,18 +68,34 @@ Result<void> Scene::setTransform(Entity entity, Mat4f modelToWorld) {
     return entity.set(Transform{modelToWorld});
 }
 
-Result<void> Scene::remove(EntityId entity) {
-    m_registry->expectEngineThread();
-    const auto light =
-        std::ranges::find(m_pointLights, entity, &PointLightInstance::entity);
-    if (light != m_pointLights.end()) {
-        m_pointLights.erase(light);
-        return {};
-    }
+Result<Entity> Scene::addDirectionalLight(const DirectionalLight& light) {
+    return m_registry->createEntity(DirectionalLightComponent{light});
+}
 
-    return Error::unexpected(
-        kc::ErrorCode::invalidArgument, "Unknown scene entity"
+Result<Entity> Scene::addPointLight(const PointLight& light) {
+    Transform transform;
+    transform.entityToWorld[3] = Vec4f{light.position, 1.0f};
+    return m_registry->createEntity(
+        transform, PointLightComponent{
+                       .color = light.color,
+                       .intensity = light.intensity,
+                       .range = light.range,
+                       .castsShadows = light.castsShadows,
+                   }
     );
+}
+
+Result<void> Scene::setPointLightPosition(Entity entity, Vec3f position) {
+    if (not m_registry->hasComponent<PointLightComponent>(entity)) {
+        return details::invalidEntityOperation("Unknown point light entity");
+    }
+    auto transform = entity.read<Transform>();
+    if (not transform) {
+        return Error::unexpected(transform.error());
+    }
+    auto& translation = transform->entityToWorld[3];
+    translation = Vec4f{position, translation.w};
+    return entity.set(*transform);
 }
 
 }  // namespace sl
