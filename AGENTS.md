@@ -6,8 +6,9 @@ Starlight is a C++23 game engine built with CMake and Conan 2. Start with
 ## Documentation follows code
 
 - Do not create ADRs (Architecture Decision Records).
-- Keep project knowledge in `/docs`. Update relevant knowledge nodes during
-  development, in the same change as the code they describe.
+- Keep persistent project documentation and TODO lists in `/docs`. Store
+  disposable plans in the ignored `/agent-out` directory. Update relevant
+  knowledge nodes in the same change as the code they describe.
 - Code is the source of truth. Architecture, design ideas, terminology, and
   interface documentation describe what exists in the repository. They evolve
   from implementation; they do not prescribe speculative implementation.

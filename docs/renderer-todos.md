@@ -27,3 +27,14 @@
   acquired by the current recording or held by in-flight slots.
   [Frame slots](../src/engine/starlight/platform/metal/MetalDevice.cpp) ·
   [Texture table](../src/engine/starlight/platform/metal/MetalResourcePool.cpp)
+
+## Forward lighting
+
+- [ ] **Support multiple directional and point lights in the forward path.**
+  Accumulate contributions from bounded lists of both light types and reject
+  requests above the supported limits. Start with one selected shadow caster
+  per light type. Define how casters are selected and apply each shadow only to
+  its caster's contribution. Verify the existing single-light cases and show
+  in the sandbox that fill lights still illuminate shadowed surfaces.
+  [Light packing](../src/engine/starlight/renderer/lighting/ForwardLightingParameters.cpp) ·
+  [Forward path](../src/engine/starlight/renderer/frontend/ForwardRenderPath.cpp)

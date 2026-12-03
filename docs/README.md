@@ -19,6 +19,11 @@ These knowledge nodes describe the code currently in this repository:
 - [Implementation status](roadmap.md): source-backed renderer and platform
   status. The filename is retained from the earlier roadmap.
 
+## Backlogs
+
+- [Codebase TODOs](codebase-todos.md)
+- [Renderer TODOs](renderer-todos.md)
+
 ## Shared foundation
 
 [kcore](../external/kcore/README.md) supplies shared utilities through the `kc`
