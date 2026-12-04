@@ -278,14 +278,14 @@ Result<void> FrameColorValidation::validatePass(
     const RenderGraphPassDescription& pass
 ) {
     const auto& output = pass.frameColorOutput;
-    if (const auto& read = pass.frameColorRead) {
-        const auto index = read->id.value;
-        if (index >= m_descriptions.size() || read->parameterName.empty()) {
+    for (const auto& read : pass.frameColorReads) {
+        const auto index = read.id.value;
+        if (index >= m_descriptions.size() || read.parameterName.empty()) {
             return Error::unexpected(
                 kc::ErrorCode::invalidArgument, "Invalid frame color read"
             );
         }
-        if (output && output->id == read->id) {
+        if (output && output->id == read.id) {
             return Error::unexpected(
                 kc::ErrorCode::invalidArgument,
                 "Render pass samples its own frame color attachment"
@@ -349,8 +349,12 @@ Result<void> RenderGraph::record(
         if (const auto r = colorPlan.validatePass(graphPass); not r) {
             return r;
         }
-        const auto& colorRead = graphPass.frameColorRead;
-        if (colorRead && not storedColors[colorRead->id.value]) {
+        const bool hasSkippedColorProducer = std::ranges::any_of(
+            graphPass.frameColorReads, [&](const FrameColorRead& read) {
+                return not storedColors[read.id.value].has_value();
+            }
+        );
+        if (hasSkippedColorProducer) {
             return Error::unexpected(
                 kc::ErrorCode::invalidArgument,
                 "Frame color producer was skipped"
@@ -426,11 +430,9 @@ Result<void> RenderGraph::record(
         if (not bindings) {
             return Error::unexpected(bindings.error());
         }
-        if (colorRead) {
-            const auto texture = *storedColors[colorRead->id.value];
-            bindings->push_back(
-                {texture, colorRead->parameterBlock(texture.id)}
-            );
+        for (const auto& read : graphPass.frameColorReads) {
+            const auto texture = *storedColors[read.id.value];
+            bindings->push_back({texture, read.parameterBlock(texture.id)});
         }
 
         // Invalidate older contents so a skipped rewrite cannot satisfy a read.

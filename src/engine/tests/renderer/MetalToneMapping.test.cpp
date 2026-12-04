@@ -192,9 +192,9 @@ TEST(MetalToneMapping, MapsHdrPatchesToLinearAndSrgbTargets) {
         );
         ASSERT_TRUE(toneMapping) << toneMapping.error().message();
         const auto& description = toneMapping->pass.description;
-        ASSERT_TRUE(description.frameColorRead);
+        ASSERT_EQ(description.frameColorReads.size(), 1);
         const auto indexBlock = std::ranges::find(
-            shader->uniforms, description.frameColorRead->parameterName,
+            shader->uniforms, description.frameColorReads.front().parameterName,
             &ShaderUniform::name
         );
         ASSERT_NE(indexBlock, shader->uniforms.end());

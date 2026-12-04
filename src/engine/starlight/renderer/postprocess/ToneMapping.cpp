@@ -29,8 +29,7 @@ Result<ToneMappingPass> prepareToneMapping(
                             {{.target = destination,
                               .loadOp = LoadOp::discard,
                               .storeOp = StoreOp::store}},
-                        .frameColorRead =
-                            FrameColorRead{source, "sceneColorIndex"},
+                        .frameColorReads = {{source, "sceneColorIndex"}},
                     },
                 .firstItem = firstItem,
                 .itemCount = 1,

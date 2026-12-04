@@ -2,9 +2,11 @@
 
 #include <array>
 
+#include "MetalReadbackRecorder.hh"
 #include "MetalTestPipeline.hh"
 #include "starlight/platform/metal/MetalDevice.hh"
 #include "starlight/platform/metal/MetalRenderPass.hh"
+#include "starlight/renderer/frontend/RenderGraph.hh"
 
 namespace {
 using namespace sl;
@@ -273,5 +275,129 @@ TEST_F(MetalFrameColor, StoresAndSamplesTwoValuesAboveOne) {
     output->getBytes(bytes.data(), bytes.size(), MTL::Region(0, 0, 2, 1), 0);
     EXPECT_NEAR(bytes[2], 64, 1);
     EXPECT_NEAR(bytes[6], 128, 1);
+}
+
+TEST_F(MetalFrameColor, SamplesTwoNamedGraphOutputsInOneDraw) {
+    MetalContext context;
+    Config config;
+    config.renderer.maxTextures = 2;
+    MetalResourcePool resources{config, context};
+    MetalFrameTextures cache{resources};
+    auto* commands = context.commandQueue().commandBuffer();
+    ASSERT_NE(commands, nullptr);
+    MetalRenderPassRecorder recorder{resources, commands, cache};
+
+    const char* source = R"(
+        #include <metal_stdlib>
+        using namespace metal;
+        struct VertexInput { float2 position [[attribute(0)]]; };
+        struct Resources { array<texture2d<float>, 2> textures; };
+
+        vertex float4 fullscreen(VertexInput input [[stage_in]]) {
+            return float4(input.position, 0, 1);
+        }
+        fragment float4 readHdrPair(float4 position [[position]],
+            constant Resources& resources [[buffer(0)]],
+            constant uint4& first [[buffer(1)]],
+            constant uint4& second [[buffer(2)]]) {
+            uint2 pixel = uint2(position.xy);
+            float red = resources.textures[first.x].read(pixel).r;
+            float green = resources.textures[second.x].read(pixel).g;
+            return float4(red / 8.0, green / 8.0, 0, 1);
+        }
+    )";
+    auto options = NS::TransferPtr(MTL::CompileOptions::alloc()->init());
+    options->setLanguageVersion(MTL::LanguageVersion3_0);
+    NS::Error* error = nullptr;
+    auto library = NS::TransferPtr(context.device().newLibrary(
+        NS::String::string(source, NS::UTF8StringEncoding), options.get(),
+        &error
+    ));
+    ASSERT_TRUE(library) << parseMetalError(error);
+    const ShaderDescription consumer{
+        .entryPoints =
+            {{ShaderStage::vertex, "fullscreen"},
+             {ShaderStage::fragment, "readHdrPair"}},
+        .vertexInputs = ShaderVertexInputs{{0, ValueType::f32_2x1}},
+        .uniforms = {{1, sizeof(Vec4u), "first"}, {2, sizeof(Vec4u), "second"}},
+        .resourceTables = {
+            {"resources",
+             0,
+             16,
+             {{ShaderResourceKind::colorTexture, 2, 0, 8, 0}}}
+        },
+    };
+    const auto pipeline =
+        test::createColorPipeline(resources, library, consumer);
+    ASSERT_TRUE(pipeline) << pipeline.error().message();
+    const auto triangle = test::uploadFullscreenTriangle(resources);
+    ASSERT_TRUE(triangle) << triangle.error().message();
+
+    auto* description = MTL::TextureDescriptor::texture2DDescriptor(
+        MTL::PixelFormatBGRA8Unorm, 1, 1, false
+    );
+    description->setUsage(MTL::TextureUsageRenderTarget);
+    description->setStorageMode(MTL::StorageModeShared);
+    const auto output =
+        NS::TransferPtr(context.device().newTexture(description));
+    ASSERT_TRUE(output);
+    auto* pass = MTL::RenderPassDescriptor::renderPassDescriptor();
+    pass->colorAttachments()->object(0)->setTexture(output.get());
+    pass->colorAttachments()->object(0)->setStoreAction(MTL::StoreActionStore);
+    test::ReadbackPassRecorder readback{recorder, resources, *commands, *pass};
+
+    const FrameColorId first{0};
+    const FrameColorId second{1};
+    const auto storeClear =
+        [](RenderPassEncoder&,
+           std::span<const FrameTextureBinding>) -> Result<void> { return {}; };
+    RenderGraph graph;
+    graph.addRenderPass(
+        {.frameColorOutput = FrameColorOutput{first, {2.0f, 0.0f, 0.0f, 1.0f}}},
+        storeClear
+    );
+    graph.addRenderPass(
+        {.frameColorOutput =
+             FrameColorOutput{second, {0.0f, 6.0f, 0.0f, 1.0f}}},
+        storeClear
+    );
+    graph.addRenderPass(
+        {
+            .colorAttachments = {{.target = SurfaceHandle{0}}},
+            .frameColorReads = {{first, "first"}, {second, "second"}},
+        },
+        [&](RenderPassEncoder& encoder,
+            std::span<const FrameTextureBinding> bindings) -> Result<void> {
+            if (const auto r = encoder.setPipeline(*pipeline); not r) {
+                return r;
+            }
+            if (const auto r = encoder.setVertexBuffer({.handle = *triangle});
+                not r) {
+                return r;
+            }
+            std::vector<ShaderParameterBlock> parameters;
+            ShaderResourceDependencies sampled;
+            for (const auto& binding : bindings) {
+                parameters.push_back(binding.parameter);
+                sampled.textures.push_back(binding.texture);
+            }
+            if (const auto r = encoder.setShaderParameters(parameters, sampled);
+                not r) {
+                return r;
+            }
+            return encoder.draw(3);
+        }
+    );
+    constexpr ColorTextureDescription pixel{.width = 1, .height = 1};
+    constexpr std::array colors{pixel, pixel};
+    const auto recorded = graph.record(readback, {}, colors);
+    ASSERT_TRUE(recorded) << recorded.error().message();
+    commands->commit();
+    commands->waitUntilCompleted();
+    ASSERT_EQ(commands->status(), MTL::CommandBufferStatusCompleted);
+    std::array<u8, 4> bytes{};
+    output->getBytes(bytes.data(), bytes.size(), MTL::Region(0, 0, 1, 1), 0);
+    EXPECT_NEAR(bytes[2], 64, 1);
+    EXPECT_NEAR(bytes[1], 191, 1);
 }
 }  // namespace

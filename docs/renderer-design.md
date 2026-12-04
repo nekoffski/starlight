@@ -279,13 +279,15 @@ A prepared pass can declare one frame-local color output or target a surface.
 A `FrameColorId` indexes the frame's owned color texture descriptions. Each ID
 has one writer, which clears the output and identifies it by ID. A frame-local
 color output uses explicit depth when needed, with equal extents for declared
-color and depth textures. A reader needs an earlier writer with a store
-operation. The recorder allocates at the writer
-and publishes the handle only after a successful store. A skipped writer
-leaves the read unavailable. The draw encoder passes the table index as four
-32-bit words with zero padding and adds the same texture to the draw's sampled
-dependencies. Acceptance checks the reflected block and the color-texture
-arrays against the configured table capacity. [Render graph](../src/engine/starlight/renderer/frontend/RenderGraph.cpp) ·
+color and depth textures. A pass can declare multiple named reads of earlier
+stored outputs. The recorder allocates at each writer and publishes its handle
+only after a successful store. A skipped writer leaves its read unavailable.
+The draw encoder supplies each named block as four 32-bit words with the
+texture table index in the first word. Distinct names can refer to the same
+output. The encoder adds that texture once to the draw's sampled dependencies.
+Acceptance checks that each draw's shader declares every color-read block,
+uniqueness across view and frame texture bindings, and color-texture array
+coverage for the configured table capacity. [Render graph](../src/engine/starlight/renderer/frontend/RenderGraph.cpp) ·
 [Acceptance](../src/engine/starlight/renderer/frontend/Renderer.cpp)
 [Graph declarations](../src/engine/starlight/renderer/frontend/RenderGraph.hh) ·
 [Draw bindings](../src/engine/starlight/renderer/frontend/DrawListEncoder.cpp)

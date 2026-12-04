@@ -85,7 +85,7 @@ struct RenderGraphPassDescription {
     Opt<FrameDepthOutput> frameDepthOutput;
     std::vector<FrameDepthRead> frameDepthReads;
     Opt<FrameColorOutput> frameColorOutput;
-    Opt<FrameColorRead> frameColorRead;
+    std::vector<FrameColorRead> frameColorReads;
 };
 
 // Check the declared producer/consumer order before handles are available.

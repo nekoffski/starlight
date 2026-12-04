@@ -13,8 +13,10 @@ namespace {
 
 Result<void> validateViewParameterNames(const PreparedPass& pass) {
     std::unordered_set<std::string_view> names;
+    const auto& description = pass.description;
     names.reserve(
-        pass.parameters.size() + pass.description.frameDepthReads.size()
+        pass.parameters.size() + description.frameDepthReads.size() +
+        description.frameColorReads.size()
     );
     const auto validateName = [&](const Str& name) -> Result<void> {
         if (not names.insert(name).second) {
@@ -30,7 +32,7 @@ Result<void> validateViewParameterNames(const PreparedPass& pass) {
             return r;
         }
     }
-    for (const auto& read : pass.description.frameDepthReads) {
+    for (const auto& read : description.frameDepthReads) {
         if (read.parameterName.empty()) {
             return Error::unexpected(
                 kc::ErrorCode::invalidArgument,
@@ -41,8 +43,10 @@ Result<void> validateViewParameterNames(const PreparedPass& pass) {
             return r;
         }
     }
-    if (const auto& read = pass.description.frameColorRead) {
-        return validateName(read->parameterName);
+    for (const auto& read : description.frameColorReads) {
+        if (const auto r = validateName(read.parameterName); not r) {
+            return r;
+        }
     }
     return {};
 }
@@ -272,14 +276,17 @@ Result<void> Renderer::validateItemParameters(
                 blocks.push_back(read.parameterBlock());
             }
         }
-        if (const auto& read = pass.description.frameColorRead) {
+        const auto& colorReads = pass.description.frameColorReads;
+        if (not colorReads.empty()) {
             const auto count = std::min<u32>(
                 m_config.renderer.maxTextures, resourceTableCapacity
             );
             if (const auto r = validateFrameColorTable(shader, count); not r) {
                 return r;
             }
-            blocks.push_back(read->parameterBlock());
+            for (const auto& read : colorReads) {
+                blocks.push_back(read.parameterBlock());
+            }
         }
         const auto r =
             ShaderParameterValidator::validateAll(shader.uniforms, blocks);

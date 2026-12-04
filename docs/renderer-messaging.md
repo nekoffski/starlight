@@ -150,10 +150,11 @@ attachment or all six cube faces store successfully in that recording.
 [Graph resolution](../src/engine/starlight/renderer/frontend/RenderGraph.cpp)
 
 Queued frames also own frame-local color descriptions and the ID used by each
-producer or reader. Acceptance checks write order and the reader's shader
-layout before a physical handle exists. Recording resolves the handle from a
-successful storing pass and adds the texture to the consumer's sampled
-dependencies. The frame slot retains the texture through GPU completion.
+producer or named read. A consumer pass can read several earlier outputs.
+Acceptance checks write order and shader layout before physical handles exist.
+Recording resolves each handle from a successful storing pass and adds its
+texture to the draw's sampled dependencies. The frame slot retains those
+textures through GPU completion.
 [Color validation and resolution](../src/engine/starlight/renderer/frontend/RenderGraph.cpp)
 
 Shader/texture/sampler/primitive destruction therefore calls `flush()`, then `waitIdle()`, then
