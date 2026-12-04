@@ -83,6 +83,7 @@ if (APPLE)
 
     add_starlight_test(starlight-metal-texture-tests
         "renderer/MetalFrameColor.test.cpp"
+        "renderer/MetalToneMapping.test.cpp"
         "renderer/MetalTextures.test.cpp"
         "renderer/MetallicRoughness.test.cpp"
     )
@@ -90,5 +91,6 @@ if (APPLE)
         STARLIGHT_SIMPLE_SHADER="${PROJECT_SOURCE_DIR}/assets/shaders/simple.metallib"
         STARLIGHT_UNLIT_SHADER="${PROJECT_SOURCE_DIR}/assets/shaders/unlit.metallib"
         STARLIGHT_METALLIC_ROUGHNESS_SHADER="${PROJECT_SOURCE_DIR}/assets/shaders/metallic_roughness.metallib"
+        STARLIGHT_TONE_MAPPING_SHADER="${PROJECT_SOURCE_DIR}/assets/shaders/postprocess/tone_mapping.metallib"
     )
 endif()

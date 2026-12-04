@@ -4,6 +4,7 @@
 #include <glm/ext/matrix_clip_space.hpp>
 #include <ostream>
 
+#include "MetalReadbackRecorder.hh"
 #include "MetalTestPipeline.hh"
 #include "starlight/asset/loaders/ShaderLoader.hh"
 #include "starlight/geometry/Vertex.hh"
@@ -20,54 +21,6 @@
 
 namespace {
 using namespace sl;
-
-class ReadbackPassRecorder : public RenderPassRecorder {
-   public:
-    explicit ReadbackPassRecorder(
-        MetalRenderPassRecorder& recorder, MetalResourcePool& resources,
-        MTL::CommandBuffer& commands, MTL::RenderPassDescriptor& outputPass
-    )
-        : m_recorder(recorder),
-          m_resources(resources),
-          m_commands(commands),
-          m_outputPass(outputPass) {}
-
-    Result<TextureHandle> acquireSampledDepthTexture(
-        const DepthTextureDescription& description
-    ) override {
-        return m_recorder.acquireSampledDepthTexture(description);
-    }
-
-    Result<TextureHandle> acquireSampledColorTexture(
-        const ColorTextureDescription& description
-    ) override {
-        return m_recorder.acquireSampledColorTexture(description);
-    }
-
-    Result<void> renderPass(
-        const RenderPassDescription& pass, const RenderPassCallback& record
-    ) override {
-        if (pass.colorAttachments.empty()) {
-            return m_recorder.renderPass(pass, record);
-        }
-
-        auto* native = m_commands.renderCommandEncoder(&m_outputPass);
-        if (not native) {
-            return Error::unexpected(
-                ErrorCode::renderEncodingFailed,
-                "Failed to open the readback pass"
-            );
-        }
-        MetalRenderPassEncoder encoder{m_resources, native, m_outputPass};
-        return record(encoder);
-    }
-
-   private:
-    MetalRenderPassRecorder& m_recorder;
-    MetalResourcePool& m_resources;
-    MTL::CommandBuffer& m_commands;
-    MTL::RenderPassDescriptor& m_outputPass;
-};
 
 constexpr FrameDepthId readbackDepth{0};
 constexpr std::array readbackDepthTextures{
@@ -195,7 +148,7 @@ void expectStoredDepth(
             return encoder.draw(3);
         }
     );
-    ReadbackPassRecorder readbackRecorder{
+    test::ReadbackPassRecorder readbackRecorder{
         recorder, resources, *commands, *reader
     };
     const auto r = graph.record(readbackRecorder, readbackDepthTextures);
@@ -344,7 +297,7 @@ TEST(MetalDepth, BindsAnIndexedDepthCubeAlongside2DTexturesAndASampler) {
     auto* commands = context.commandQueue().commandBuffer();
     MetalFrameTextures depthCache{resources};
     MetalRenderPassRecorder recorder{resources, commands, depthCache};
-    ReadbackPassRecorder readback{recorder, resources, *commands, *pass};
+    test::ReadbackPassRecorder readback{recorder, resources, *commands, *pass};
     const auto r = graph.record(readback, depthTextures);
     ASSERT_TRUE(r) << r.error().message();
     commands->commit();
@@ -622,7 +575,7 @@ TEST(MetalDepth, ComparesPointShadowDepthAcrossFacesAndEdges) {
         auto* commands = context.commandQueue().commandBuffer();
         MetalFrameTextures depthCache{resources};
         MetalRenderPassRecorder recorder{resources, commands, depthCache};
-        ReadbackPassRecorder readback{
+        test::ReadbackPassRecorder readback{
             recorder, resources, *commands, *outputPass
         };
         const auto r = graph.record(readback, textures);
@@ -1248,7 +1201,9 @@ TEST_P(ShadowReceivers, PreparedForwardPassesMoveTheShadowWithTheCaster) {
 
         auto* commands = context.commandQueue().commandBuffer();
         MetalRenderPassRecorder recorder{resources, commands, depthTextures};
-        ReadbackPassRecorder readback{recorder, resources, *commands, *pass};
+        test::ReadbackPassRecorder readback{
+            recorder, resources, *commands, *pass
+        };
         const auto r = graph.record(readback, frame->depthTextures);
         ASSERT_TRUE(r) << r.error().message();
         depthTextures.finishRecording();

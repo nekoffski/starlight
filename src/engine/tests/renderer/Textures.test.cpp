@@ -23,6 +23,7 @@
 #include "starlight/renderer/frontend/Renderer.hh"
 #include "starlight/renderer/lighting/ForwardLightingParameters.hh"
 #include "starlight/renderer/lighting/PointShadowParameters.hh"
+#include "starlight/renderer/postprocess/ToneMapping.hh"
 #include "starlight/renderer/rhi/RenderPassRecorder.hh"
 
 namespace {
@@ -955,6 +956,44 @@ TEST(RenderViews, RejectsUndeclaredFrameDepthReadsAndWritesBeforeQueueing) {
         EXPECT_EQ(r.error().message(), "Undeclared frame depth texture: 1");
         EXPECT_FALSE(renderer.tick());
         EXPECT_TRUE(device.frame.depthAcquisitions.empty());
+    }
+}
+
+TEST(ToneMapping, ValidatesExposureBeforePreparingTheDraw) {
+    using namespace sl;
+    constexpr auto belowRange = 1.0f / 32.0f;
+    for (const auto exposure :
+         {belowRange, -1.0f, 0.0f, 17.0f, std::numeric_limits<f32>::infinity(),
+          std::numeric_limits<f32>::quiet_NaN()}) {
+        const auto toneMapping =
+            prepareToneMapping({0}, {0}, 4, {.exposure = exposure});
+        ASSERT_FALSE(toneMapping);
+        EXPECT_EQ(toneMapping.error().code(), kc::ErrorCode::invalidArgument);
+    }
+
+    for (const auto exposure : {1.0f / 16.0f, 1.0f, 16.0f}) {
+        const auto toneMapping = prepareToneMapping(
+            {0}, {2}, 4,
+            {.shader = {5}, .fullscreenTriangle = {7}, .exposure = exposure}
+        );
+        ASSERT_TRUE(toneMapping) << toneMapping.error().message();
+        EXPECT_EQ(toneMapping->pass.firstItem, 4);
+        EXPECT_EQ(toneMapping->pass.itemCount, 1);
+        EXPECT_EQ(toneMapping->pass.depth, DepthState{});
+        ASSERT_TRUE(toneMapping->pass.description.frameColorRead);
+        EXPECT_EQ(
+            toneMapping->pass.description.frameColorRead->id, FrameColorId{2}
+        );
+        EXPECT_EQ(toneMapping->item.shader, ShaderHandle{5});
+        ASSERT_EQ(toneMapping->item.primitives.size(), 1);
+        EXPECT_EQ(
+            toneMapping->item.primitives.front().primitive, PrimitiveHandle{7}
+        );
+        ASSERT_EQ(toneMapping->item.parameters.size(), 1);
+        const auto expected = ShaderParameterBlock::fromValue(
+            "toneMapping", Vec4f{exposure, 0.f, 0.f, 0.f}
+        );
+        EXPECT_EQ(toneMapping->item.parameters.front().bytes, expected.bytes);
     }
 }
 

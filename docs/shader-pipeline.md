@@ -297,6 +297,22 @@ cannot overwrite geometry. `metalVertexBufferIndex` names that reservation and
 resource IDs, and residency calls stay in the Metal backend. SPIR-V compilation
 and reflection parsing do not constitute a working Vulkan backend.
 
+## Tone mapping
+
+The renderer's post-process helper prepares a depth-disabled indexed fullscreen
+draw. It reads a stored frame-local color texture at the matching pixel
+coordinate and accepts a finite exposure multiplier in `[1/16, 16]`. The
+shader receives the color index in the first word of `sceneColorIndex` and
+the exposure multiplier in the first float of `toneMapping`. Both blocks
+occupy 16 bytes.
+
+The shader maps NaN and negative channels to zero and positive infinity to
+the largest finite half-float value. It applies exposure and the Khronos PBR
+Neutral curve in float32 and writes linear SDR RGB with opaque alpha. The sRGB
+surface encodes the output. [Pass preparation](../src/engine/starlight/renderer/postprocess/ToneMapping.cpp) ·
+[Slang shader](../assets/shaders/postprocess/tone_mapping.slang) ·
+[Khronos PBR Neutral](https://github.com/KhronosGroup/ToneMapping/tree/main/PBR_Neutral)
+
 ## Device shaders and geometry
 
 [`MetalShader`](../src/engine/starlight/platform/metal/MetalShader.cpp) loads a
