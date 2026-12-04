@@ -92,13 +92,13 @@ Result<DepthAttachment> resolveFrameDepthWrite(
     return attachment;
 }
 
-Result<std::vector<FrameDepthBinding>> resolveFrameDepthReads(
+Result<std::vector<FrameTextureBinding>> resolveFrameDepthReads(
     std::span<const FrameDepthRead> reads,
     const FrameDepthRecording& frameDepth,
     const std::unordered_set<TextureHandle>& storedDepth,
     Opt<TextureHandle> depthTarget
 ) {
-    std::vector<FrameDepthBinding> bindings;
+    std::vector<FrameTextureBinding> bindings;
     bindings.reserve(reads.size());
     for (const auto& read : reads) {
         if (const auto r = read.validate(frameDepth.descriptions); not r) {
@@ -157,6 +157,40 @@ bool aliasesFrameDepthCube(
         });
     }
     return false;
+}
+
+Result<void> validateFrameColorDepth(
+    const RenderGraphPassDescription& pass,
+    const ColorTextureDescription& color,
+    std::span<const DepthTextureDescription> depthTextures
+) {
+    const bool usesSurfaceDepth =
+        pass.depthAttachment &&
+        std::holds_alternative<SurfaceDepth>(pass.depthAttachment->target);
+    if (usesSurfaceDepth) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Frame color output cannot use surface depth"
+        );
+    }
+
+    const auto& output = pass.frameDepthOutput;
+    if (not output) {
+        return {};
+    }
+    if (const auto r = output->validate(depthTextures); not r) {
+        return r;
+    }
+    const auto& depth = depthTextures[output->id.value];
+    const bool matchingExtent =
+        depth.width == color.width && depth.height == color.height;
+    if (not matchingExtent) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Frame depth and color target sizes must match"
+        );
+    }
+    return {};
 }
 
 }  // namespace
@@ -218,6 +252,75 @@ ShaderParameterBlock FrameDepthRead::parameterBlock(
     return ShaderParameterBlock::fromValue(parameterName, index);
 }
 
+ShaderParameterBlock FrameColorRead::parameterBlock(u32 textureIndex) const {
+    return ShaderParameterBlock::fromValue(
+        parameterName, Vec4u{textureIndex, 0, 0, 0}
+    );
+}
+
+FrameColorValidation::FrameColorValidation(
+    std::span<const ColorTextureDescription> descriptions,
+    std::span<const DepthTextureDescription> depthTextures
+)
+    : m_descriptions(descriptions),
+      m_depthTextures(depthTextures),
+      m_writes(descriptions.size()) {}
+
+Result<void> FrameColorValidation::validatePass(
+    const RenderGraphPassDescription& pass
+) {
+    const auto& output = pass.frameColorOutput;
+    if (const auto& read = pass.frameColorRead) {
+        const auto index = read->id.value;
+        if (index >= m_descriptions.size() || read->parameterName.empty()) {
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument, "Invalid frame color read"
+            );
+        }
+        if (output && output->id == read->id) {
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument,
+                "Render pass samples its own frame color attachment"
+            );
+        }
+        if (m_writes[index] != StoreOp::store) {
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument,
+                "Frame color read requires an earlier storing pass"
+            );
+        }
+    }
+
+    if (not output) {
+        return {};
+    }
+    const auto index = output->id.value;
+    const bool availableOutput = index < m_descriptions.size() &&
+                                 not m_writes[index] &&
+                                 pass.colorAttachments.empty();
+    const bool validStoreOp = output->storeOp == StoreOp::store ||
+                              output->storeOp == StoreOp::discard;
+    const bool validClear =
+        output->loadOp == LoadOp::clear && isFinite(output->clearColor);
+    if (not availableOutput || not validStoreOp || not validClear) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Invalid frame color output"
+        );
+    }
+
+    const auto& color = m_descriptions[index];
+    if (const auto r = color.validate(); not r) {
+        return r;
+    }
+    const auto r = validateFrameColorDepth(pass, color, m_depthTextures);
+    if (not r) {
+        return r;
+    }
+
+    m_writes[index] = output->storeOp;
+    return {};
+}
+
 void RenderGraph::addRenderPass(
     RenderGraphPassDescription description, RenderGraphPassCallback record
 ) {
@@ -226,17 +329,58 @@ void RenderGraph::addRenderPass(
 
 Result<void> RenderGraph::record(
     RenderPassRecorder& recorder,
-    std::span<const DepthTextureDescription> depthTextures
+    std::span<const DepthTextureDescription> depthTextures,
+    std::span<const ColorTextureDescription> colorTextures
 ) {
     std::unordered_set<TextureHandle> storedDepth;
     FrameDepthRecording frameDepth{depthTextures};
+    FrameColorValidation colorPlan{colorTextures, depthTextures};
+    std::vector<Opt<TextureHandle>> storedColors(colorTextures.size());
     for (const auto& pass : m_passes) {
         const auto& graphPass = pass.description;
+        if (const auto r = colorPlan.validatePass(graphPass); not r) {
+            return r;
+        }
+        const auto& colorRead = graphPass.frameColorRead;
+        if (colorRead && not storedColors[colorRead->id.value]) {
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument,
+                "Frame color producer was skipped"
+            );
+        }
         RenderPassDescription description{
             .label = graphPass.label,
             .colorAttachments = graphPass.colorAttachments,
             .depthAttachment = graphPass.depthAttachment,
         };
+        for (const auto& attachment : description.colorAttachments) {
+            const auto* texture =
+                std::get_if<TextureHandle>(&attachment.target);
+            if (texture && std::ranges::contains(
+                               storedColors, Opt<TextureHandle>{*texture}
+                           )) {
+                return Error::unexpected(
+                    kc::ErrorCode::invalidArgument,
+                    "Frame color attachments must use their declared ID"
+                );
+            }
+        }
+        ColorAttachment colorAttachment;
+        if (const auto& output = graphPass.frameColorOutput) {
+            const auto index = output->id.value;
+            const auto texture =
+                recorder.acquireSampledColorTexture(colorTextures[index]);
+            if (not texture) {
+                return Error::unexpected(texture.error());
+            }
+            colorAttachment = {
+                .target = *texture,
+                .loadOp = output->loadOp,
+                .storeOp = output->storeOp,
+                .clearColor = output->clearColor,
+            };
+            description.colorAttachments = std::span{&colorAttachment, 1};
+        }
         if (const auto& output = graphPass.frameDepthOutput; output) {
             if (description.depthAttachment) {
                 return Error::unexpected(
@@ -268,11 +412,17 @@ Result<void> RenderGraph::record(
                 return r;
             }
         }
-        const auto bindings = resolveFrameDepthReads(
+        auto bindings = resolveFrameDepthReads(
             graphPass.frameDepthReads, frameDepth, storedDepth, depthTarget
         );
         if (not bindings) {
             return Error::unexpected(bindings.error());
+        }
+        if (colorRead) {
+            const auto texture = *storedColors[colorRead->id.value];
+            bindings->push_back(
+                {texture, colorRead->parameterBlock(texture.id)}
+            );
         }
 
         // Invalidate older contents so a skipped rewrite cannot satisfy a read.
@@ -295,6 +445,11 @@ Result<void> RenderGraph::record(
             return r;
         }
 
+        if (const auto& output = graphPass.frameColorOutput;
+            output && output->storeOp == StoreOp::store) {
+            storedColors[output->id.value] =
+                std::get<TextureHandle>(colorAttachment.target);
+        }
         if (depth && depth->storeOp == StoreOp::store) {
             if (const auto* flat =
                     std::get_if<DepthTexture2D>(&depth->target)) {

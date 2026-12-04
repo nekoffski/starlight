@@ -1,5 +1,6 @@
 #include "Renderer.hh"
 
+#include <algorithm>
 #include <kcore/Functional.hh>
 #include <string_view>
 #include <unordered_set>
@@ -39,6 +40,36 @@ Result<void> validateViewParameterNames(const PreparedPass& pass) {
         if (const auto r = validateName(read.parameterName); not r) {
             return r;
         }
+    }
+    if (const auto& read = pass.description.frameColorRead) {
+        return validateName(read->parameterName);
+    }
+    return {};
+}
+
+Result<void> validateFrameColorTable(
+    const ShaderDescription& shader, u32 count
+) {
+    bool hasColorArray = false;
+    for (const auto& table : shader.resourceTables) {
+        for (const auto& array : table.arrays) {
+            if (array.kind != ShaderResourceKind::colorTexture) {
+                continue;
+            }
+            if (array.count < count || array.count > resourceTableCapacity) {
+                return Error::unexpected(
+                    kc::ErrorCode::invalidArgument,
+                    "Frame color texture array cannot cover the texture table"
+                );
+            }
+            hasColorArray = true;
+        }
+    }
+    if (not hasColorArray) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Frame color read requires a color texture array"
+        );
     }
     return {};
 }
@@ -95,7 +126,11 @@ Result<void> Renderer::submit(
 }
 
 Result<void> Renderer::validateFrame(const PreparedFrame& frame) {
+    FrameColorValidation colorPlan{frame.colorTextures, frame.depthTextures};
     for (const auto& pass : frame.passes) {
+        if (const auto r = colorPlan.validatePass(pass.description); not r) {
+            return r;
+        }
         if (const auto r = validatePass(pass, frame); not r) {
             return r;
         }
@@ -128,7 +163,9 @@ Result<void> Renderer::validatePass(
     const auto& description = pass.description;
     const bool hasDepth =
         description.depthAttachment || description.frameDepthOutput;
-    if (description.colorAttachments.empty() && not hasDepth) {
+    const bool hasColor = not description.colorAttachments.empty() ||
+                          description.frameColorOutput;
+    if (not hasColor && not hasDepth) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument, "Render pass requires an attachment"
         );
@@ -225,6 +262,15 @@ Result<void> Renderer::validateItemParameters(
                 // block's name and size.
                 blocks.push_back(read.parameterBlock());
             }
+        }
+        if (const auto& read = pass.description.frameColorRead) {
+            const auto count = std::min<u32>(
+                m_config.renderer.maxTextures, resourceTableCapacity
+            );
+            if (const auto r = validateFrameColorTable(shader, count); not r) {
+                return r;
+            }
+            blocks.push_back(read->parameterBlock());
         }
         const auto r =
             ShaderParameterValidator::validateAll(shader.uniforms, blocks);

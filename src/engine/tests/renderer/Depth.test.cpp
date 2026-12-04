@@ -109,7 +109,7 @@ class DepthRecorder : public RenderPassRecorder {
 };
 
 Result<void> recordEmptyPass(
-    RenderPassEncoder&, std::span<const FrameDepthBinding>
+    RenderPassEncoder&, std::span<const FrameTextureBinding>
 ) {
     return {};
 }

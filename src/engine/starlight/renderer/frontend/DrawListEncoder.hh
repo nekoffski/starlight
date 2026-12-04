@@ -31,7 +31,7 @@ class DrawListEncoder : public kc::NonCopyable, public kc::NonMovable {
    private:
     struct PassInputs {
         std::span<const ShaderParameterBlock> viewParameters;
-        std::span<const FrameDepthBinding> depthBindings;
+        std::span<const FrameTextureBinding> textureBindings;
         DepthState depth;
     };
 

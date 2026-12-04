@@ -184,8 +184,10 @@ class CapturedFrame : public sl::RenderPassRecorder,
     std::vector<std::vector<sl::ShaderParameterBlock>> bindings;
     std::vector<sl::ShaderResourceDependencies> sampledResources;
     std::vector<sl::RenderTarget> targets;
+    std::vector<sl::ColorTextureDescription> colorAcquisitions;
     std::vector<sl::DepthTextureDescription> depthAcquisitions;
     std::vector<sl::DepthAttachment> depthAttachments;
+    sl::TextureHandle frameColorTexture{27, 4};
     sl::TextureHandle frameDepthTexture{19, 3};
     sl::Opt<sl::RenderTarget> unavailableTarget;
     sl::Error parameterError;
@@ -200,11 +202,10 @@ class CapturedFrame : public sl::RenderPassRecorder,
     }
 
     sl::Result<sl::TextureHandle> acquireSampledColorTexture(
-        const sl::ColorTextureDescription&
+        const sl::ColorTextureDescription& description
     ) override {
-        return sl::Error::unexpected(
-            sl::ErrorCode::notImplemented, "No color allocator"
-        );
+        colorAcquisitions.push_back(description);
+        return frameColorTexture;
     }
 
     sl::Result<void> renderPass(
@@ -957,6 +958,243 @@ TEST(RenderViews, RejectsUndeclaredFrameDepthReadsAndWritesBeforeQueueing) {
     }
 }
 
+class TestColorPath final : public sl::RenderPath {
+   public:
+    static constexpr sl::ColorTextureDescription color{
+        .width = 8, .height = 16
+    };
+    sl::RenderGraphPassDescription writer{
+        .frameColorOutput = sl::FrameColorOutput{.id = {0}},
+    };
+    sl::RenderGraphPassDescription reader{
+        .colorAttachments = {{.target = sl::SurfaceHandle{0}}},
+        .frameColorRead = sl::FrameColorRead{{0}, "colorIndex"},
+    };
+    bool readFirst{false};
+    bool duplicateWriter{false};
+    std::vector<sl::DepthTextureDescription> depthTextures;
+
+    sl::Result<sl::PreparedFrame> prepare(
+        sl::RenderRequest request, const ShaderLookup&
+    ) const override {
+        sl::PreparedFrame frame{
+            .items = std::move(request.scene.items),
+            .passes = {{.description = writer}},
+            .depthTextures = depthTextures,
+            .colorTextures = {color},
+        };
+        if (duplicateWriter) {
+            frame.passes.push_back({.description = writer});
+        }
+        frame.passes.push_back(
+            {.description = reader, .itemCount = frame.items.size()}
+        );
+        if (readFirst) {
+            std::swap(frame.passes.front(), frame.passes.back());
+        }
+        return frame;
+    }
+};
+
+TEST(FrameColor, BindsTheStoredTargetAfterRetryingABusySlot) {
+    using namespace sl;
+    RecordingDevice device;
+    device.busyAttempts = 1;
+    device.shaderDescription.uniforms = {
+        {0, sizeof(Vec4u), "colorIndex"}, {2, sizeof(f32), "exposure"}
+    };
+    device.shaderDescription.resourceTables = {
+        {"resources", 1, 256, {{ShaderResourceKind::colorTexture, 32, 0, 8, 0}}}
+    };
+    Config config;
+    config.renderer.maxTextures = 32;
+    Renderer renderer{config, device};
+    const auto primitive = renderer.createPrimitive(ProceduralGeometry::cube());
+    ASSERT_TRUE(primitive);
+    const auto exposure = ShaderParameterBlock::fromValue("exposure", 1.0f);
+    const RenderRequest request{
+        .scene = {
+            .items = {
+                {.primitives = {{.primitive = *primitive}},
+                 .shader = device.shader,
+                 .parameters = {exposure}}
+            }
+        }
+    };
+    TestColorPath path;
+    path.writer.frameDepthOutput = FrameDepthOutput{.id = {0}};
+    path.depthTextures = {
+        {.width = TestColorPath::color.width,
+         .height = TestColorPath::color.height}
+    };
+    ASSERT_TRUE(renderer.submit(request, path));
+    EXPECT_TRUE(device.frame.colorAcquisitions.empty());
+    EXPECT_TRUE(renderer.tick());
+    EXPECT_TRUE(device.frame.colorAcquisitions.empty());
+    EXPECT_TRUE(device.frame.targets.empty());
+    EXPECT_TRUE(renderer.tick());
+    EXPECT_FALSE(renderer.tick());
+    EXPECT_FALSE(device.recordingError.valid());
+
+    EXPECT_EQ(
+        device.frame.colorAcquisitions, std::vector{TestColorPath::color}
+    );
+    EXPECT_EQ(device.frame.depthAcquisitions, path.depthTextures);
+    const auto texture = device.frame.frameColorTexture;
+    EXPECT_EQ(
+        device.frame.targets,
+        (std::vector<RenderTarget>{texture, SurfaceHandle{0}})
+    );
+    ASSERT_EQ(device.frame.sampledResources.size(), 1);
+    EXPECT_EQ(
+        device.frame.sampledResources.front().textures, std::vector{texture}
+    );
+    ASSERT_EQ(device.frame.bindings.size(), 1);
+    ASSERT_EQ(device.frame.bindings.front().size(), 2);
+    const auto expected = ShaderParameterBlock::fromValue(
+        "colorIndex", Vec4u{texture.id, 0, 0, 0}
+    );
+    EXPECT_EQ(device.frame.bindings.front()[0].bytes, exposure.bytes);
+    EXPECT_EQ(device.frame.bindings.front()[1].name, expected.name);
+    EXPECT_EQ(device.frame.bindings.front()[1].bytes, expected.bytes);
+    EXPECT_EQ(device.frame.indexedDraws, 1);
+}
+
+TEST(FrameColor, RejectsInvalidProducerAndReadDeclarationsBeforeQueueing) {
+    using namespace sl;
+    RecordingDevice device;
+    Renderer renderer{{}, device};
+    const auto rejects = [&](const TestColorPath& path,
+                             std::string_view message) {
+        SCOPED_TRACE(message);
+        const auto r = renderer.submit({}, path);
+        ASSERT_FALSE(r);
+        EXPECT_EQ(r.error().message(), message);
+        EXPECT_FALSE(renderer.tick());
+        EXPECT_TRUE(device.frame.colorAcquisitions.empty());
+    };
+    TestColorPath path;
+    path.writer.frameColorOutput->id = {1};
+    rejects(path, "Invalid frame color output");
+    path = {};
+    path.reader.frameColorRead->id = {1};
+    rejects(path, "Invalid frame color read");
+    path = {};
+    path.writer.frameColorRead = path.reader.frameColorRead;
+    rejects(path, "Render pass samples its own frame color attachment");
+    path = {};
+    path.duplicateWriter = true;
+    rejects(path, "Invalid frame color output");
+    path = {};
+    path.writer.frameColorOutput->loadOp = LoadOp::load;
+    rejects(path, "Invalid frame color output");
+    path = {};
+    path.writer.colorAttachments = path.reader.colorAttachments;
+    rejects(path, "Invalid frame color output");
+    path = {};
+    path.readFirst = true;
+    rejects(path, "Frame color read requires an earlier storing pass");
+    path = {};
+    path.writer.frameColorOutput->storeOp = StoreOp::discard;
+    rejects(path, "Frame color read requires an earlier storing pass");
+    path = {};
+    path.writer.depthAttachment = DepthAttachment{};
+    rejects(path, "Frame color output cannot use surface depth");
+    path = {};
+    path.writer.frameDepthOutput = FrameDepthOutput{.id = {0}};
+    path.depthTextures = {{.width = 8, .height = 8}};
+    rejects(path, "Frame depth and color target sizes must match");
+}
+
+TEST(FrameColor, RejectsIncompatibleShaderBlocksAndColorArrays) {
+    using namespace sl;
+    RecordingDevice device;
+    device.shaderDescription.uniforms = {{0, sizeof(Vec4u), "colorIndex"}};
+    const ShaderResourceTable colorTable{
+        "resources",
+        1,
+        512,
+        {{ShaderResourceKind::colorTexture, resourceTableCapacity, 0, 8, 0}}
+    };
+    Renderer renderer{{}, device};
+    RenderRequest request{.scene = {.items = {{.shader = device.shader}}}};
+    TestColorPath path;
+    const auto rejects = [&](std::string_view message) {
+        SCOPED_TRACE(message);
+        const auto r = renderer.submit(request, path);
+        ASSERT_FALSE(r);
+        EXPECT_NE(r.error().message().find(message), std::string::npos);
+        EXPECT_FALSE(renderer.tick());
+    };
+    rejects("requires a color texture array");
+    device.shaderDescription.resourceTables = {colorTable};
+    auto& array =
+        device.shaderDescription.resourceTables.front().arrays.front();
+    array.kind = ShaderResourceKind::depthTexture;
+    rejects("requires a color texture array");
+    array.kind = ShaderResourceKind::colorTexture;
+    --array.count;
+    rejects("cannot cover the texture table");
+    ++array.count;
+    path.reader.frameColorRead->parameterName = "missingIndex";
+    rejects("Unknown shader parameter block");
+    path.reader.frameColorRead->parameterName = "colorIndex";
+    device.shaderDescription.uniforms.front().size = sizeof(u32);
+    rejects("size mismatch");
+    device.shaderDescription.uniforms.front().size = sizeof(Vec4u);
+    request.scene.items.front().parameters = {
+        path.reader.frameColorRead->parameterBlock()
+    };
+    rejects("Duplicate shader parameter block");
+}
+
+TEST(FrameColor, RejectsRawOverwritesOfAStoredFrameColor) {
+    using namespace sl;
+    const auto noDraw =
+        [](RenderPassEncoder&,
+           std::span<const FrameTextureBinding>) -> Result<void> { return {}; };
+    CapturedFrame frame;
+    RenderGraph graph;
+    graph.addRenderPass(TestColorPath{}.writer, noDraw);
+    graph.addRenderPass(
+        {.colorAttachments = {{.target = frame.frameColorTexture}}}, noDraw
+    );
+    const std::array colors{TestColorPath::color};
+    const auto r = graph.record(frame, {}, colors);
+    ASSERT_FALSE(r);
+    EXPECT_EQ(
+        r.error().message(),
+        "Frame color attachments must use their declared ID"
+    );
+    EXPECT_EQ(
+        frame.targets, std::vector<RenderTarget>{frame.frameColorTexture}
+    );
+}
+
+TEST(FrameColor, RejectsAReadAfterTheProducerWasSkipped) {
+    using namespace sl;
+    TestColorPath path;
+    path.writer.unavailableSurface = UnavailableSurfacePolicy::skipPass;
+    const auto noDraw =
+        [](RenderPassEncoder&,
+           std::span<const FrameTextureBinding>) -> Result<void> { return {}; };
+    RenderGraph graph;
+    graph.addRenderPass(path.writer, noDraw);
+    graph.addRenderPass(path.reader, noDraw);
+
+    CapturedFrame frame;
+    const std::array colors{TestColorPath::color};
+    ASSERT_TRUE(graph.record(frame, {}, colors));
+    frame.targets.clear();
+    frame.unavailableTarget = frame.frameColorTexture;
+    const auto r = graph.record(frame, {}, colors);
+    ASSERT_FALSE(r);
+    EXPECT_EQ(r.error().message(), "Frame color producer was skipped");
+    EXPECT_EQ(
+        frame.targets, std::vector<RenderTarget>{frame.frameColorTexture}
+    );
+}
+
 TEST(RenderGraph, PublishesOneCubeAfterAllFacesStoreInTheCurrentRecording) {
     using namespace sl;
     constexpr std::array faces{
@@ -971,7 +1209,7 @@ TEST(RenderGraph, PublishesOneCubeAfterAllFacesStoreInTheCurrentRecording) {
     const FrameDepthRead read{cube, "cubeDepth", TextureShape::cube};
     const auto recordFace =
         [](RenderPassEncoder&,
-           std::span<const FrameDepthBinding>) -> Result<void> { return {}; };
+           std::span<const FrameTextureBinding>) -> Result<void> { return {}; };
 
     RenderGraph graph;
     for (const auto face : faces) {
@@ -984,10 +1222,10 @@ TEST(RenderGraph, PublishesOneCubeAfterAllFacesStoreInTheCurrentRecording) {
         }
         graph.addRenderPass(std::move(pass), recordFace);
     }
-    std::vector<FrameDepthBinding> received;
+    std::vector<FrameTextureBinding> received;
     const auto recordRead =
         [&](RenderPassEncoder&,
-            std::span<const FrameDepthBinding> bindings) -> Result<void> {
+            std::span<const FrameTextureBinding> bindings) -> Result<void> {
         received.assign(bindings.begin(), bindings.end());
         return {};
     };

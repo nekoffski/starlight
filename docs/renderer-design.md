@@ -254,6 +254,19 @@ set to one, and two zero words. A zeroed block describes an unavailable
 shadow map. Texture index zero remains usable with availability set.
 The draw encoder adds the resolved texture to the sampled dependencies of
 draws whose shader declares that block.
+
+A prepared pass can declare one frame-local color output or target a surface.
+A `FrameColorId` indexes the frame's owned color texture descriptions. Each ID
+has one writer, which clears the output and identifies it by ID. A frame-local
+color output uses explicit depth when needed, with equal extents for declared
+color and depth textures. A reader needs an earlier writer with a store
+operation. The recorder allocates at the writer
+and publishes the handle only after a successful store. A skipped writer
+leaves the read unavailable. The draw encoder passes the table index as four
+32-bit words with zero padding and adds the same texture to the draw's sampled
+dependencies. Acceptance checks the reflected block and the color-texture
+arrays against the configured table capacity. [Render graph](../src/engine/starlight/renderer/frontend/RenderGraph.cpp) ·
+[Acceptance](../src/engine/starlight/renderer/frontend/Renderer.cpp)
 [Graph declarations](../src/engine/starlight/renderer/frontend/RenderGraph.hh) ·
 [Draw bindings](../src/engine/starlight/renderer/frontend/DrawListEncoder.cpp)
 
@@ -407,9 +420,9 @@ limits, independent camera transforms, and nearly vertical lights.
 
 The implemented backend is Metal. `Platform::createRenderDevice()` selects it
 for Metal builds; the Vulkan branch has no device implementation. The render
-graph accepts surface color outputs and sampled depth outputs. The stock
-forward path supports one world-space directional light and one point light
-with shadows.
+graph accepts surface targets and frame-local sampled color and depth
+attachments. The stock forward path renders directly to the surface and
+supports one world-space directional light and one point light with shadows.
 The sandbox's
 [material scene](../src/sandbox/MaterialScene.cpp) uses one shared sphere
 upload for three surfaces and casts hard shadows through the forward path.

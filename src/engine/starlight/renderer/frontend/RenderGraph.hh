@@ -50,7 +50,27 @@ struct FrameDepthRead {
     ) const;
 };
 
-struct FrameDepthBinding {
+struct FrameColorId {
+    u64 value;
+
+    bool operator==(const FrameColorId&) const = default;
+};
+
+struct FrameColorOutput {
+    FrameColorId id;
+    Vec4f clearColor{0.0f};
+    LoadOp loadOp{LoadOp::clear};
+    StoreOp storeOp{StoreOp::store};
+};
+
+struct FrameColorRead {
+    FrameColorId id;
+    Str parameterName;
+
+    ShaderParameterBlock parameterBlock(u32 textureIndex = 0) const;
+};
+
+struct FrameTextureBinding {
     TextureHandle texture;
     ShaderParameterBlock parameter;
 };
@@ -63,11 +83,29 @@ struct RenderGraphPassDescription {
     UnavailableSurfacePolicy unavailableSurface{UnavailableSurfacePolicy::fail};
     Opt<FrameDepthOutput> frameDepthOutput;
     std::vector<FrameDepthRead> frameDepthReads;
+    Opt<FrameColorOutput> frameColorOutput;
+    Opt<FrameColorRead> frameColorRead;
 };
 
-// The resolved depth bindings are valid for the duration of the callback.
+// Check the declared producer/consumer order before handles are available.
+class FrameColorValidation {
+   public:
+    explicit FrameColorValidation(
+        std::span<const ColorTextureDescription> descriptions,
+        std::span<const DepthTextureDescription> depthTextures
+    );
+
+    Result<void> validatePass(const RenderGraphPassDescription& pass);
+
+   private:
+    std::span<const ColorTextureDescription> m_descriptions;
+    std::span<const DepthTextureDescription> m_depthTextures;
+    std::vector<Opt<StoreOp>> m_writes;
+};
+
+// Resolved texture bindings are valid for the duration of the callback.
 using RenderGraphPassCallback = kc::MoveOnlyFunction<
-    Result<void>(RenderPassEncoder&, std::span<const FrameDepthBinding>)>;
+    Result<void>(RenderPassEncoder&, std::span<const FrameTextureBinding>)>;
 
 class RenderGraph : public kc::NonCopyable, public kc::NonMovable {
     struct Pass {
@@ -82,7 +120,8 @@ class RenderGraph : public kc::NonCopyable, public kc::NonMovable {
 
     Result<void> record(
         RenderPassRecorder& recorder,
-        std::span<const DepthTextureDescription> depthTextures = {}
+        std::span<const DepthTextureDescription> depthTextures = {},
+        std::span<const ColorTextureDescription> colorTextures = {}
     );
 
    private:

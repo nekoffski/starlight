@@ -21,6 +21,8 @@ struct PreparedFrame {
     // FrameDepthId is an index into this list.
     std::vector<DepthTextureDescription> depthTextures;
     ShaderResourceDependencies resources;
+    // FrameColorId is an index into this list.
+    std::vector<ColorTextureDescription> colorTextures;
 };
 
 class RenderPath {

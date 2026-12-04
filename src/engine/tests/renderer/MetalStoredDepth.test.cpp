@@ -169,7 +169,7 @@ void expectStoredDepth(
          .frameDepthReads = {{readbackDepth, "depthIndex"}}},
         [pipeline = *readPipeline, vertices = *triangle, image](
             RenderPassEncoder& encoder,
-            std::span<const FrameDepthBinding> depthBindings
+            std::span<const FrameTextureBinding> depthBindings
         ) -> Result<void> {
             if (const auto r = encoder.setPipeline(pipeline); not r) {
                 return r;
@@ -281,10 +281,9 @@ TEST(MetalDepth, BindsAnIndexedDepthCubeAlongside2DTexturesAndASampler) {
     };
     constexpr f32 flatClear = 0.25f;
     constexpr f32 positiveZClear = 0.625f;
-    const auto clear = [](RenderPassEncoder&,
-                          std::span<const FrameDepthBinding>) -> Result<void> {
-        return {};
-    };
+    const auto clear =
+        [](RenderPassEncoder&,
+           std::span<const FrameTextureBinding>) -> Result<void> { return {}; };
     RenderGraph graph;
     const FrameDepthOutput flatOutput{.id = flatDepth, .clearDepth = flatClear};
     graph.addRenderPass({.frameDepthOutput = flatOutput}, clear);
@@ -302,7 +301,7 @@ TEST(MetalDepth, BindsAnIndexedDepthCubeAlongside2DTexturesAndASampler) {
     );
     const auto recordReadback =
         [&](RenderPassEncoder& encoder,
-            std::span<const FrameDepthBinding> bindings) -> Result<void> {
+            std::span<const FrameTextureBinding> bindings) -> Result<void> {
         if (bindings.size() != 2) {
             return Error::unexpected(
                 ErrorCode::renderEncodingFailed,
@@ -586,7 +585,7 @@ TEST(MetalDepth, ComparesPointShadowDepthAcrossFacesAndEdges) {
                          FrameDepthOutput{.id = read.id, .target = face.face}},
                     [&, view](
                         RenderPassEncoder& encoder,
-                        std::span<const FrameDepthBinding>
+                        std::span<const FrameTextureBinding>
                     ) {
                         const std::array blocks{transform, view};
                         return drawVertices(encoder, casterDraw, blocks);
@@ -604,7 +603,7 @@ TEST(MetalDepth, ComparesPointShadowDepthAcrossFacesAndEdges) {
         graph.addRenderPass(
             std::move(receiver),
             [&](RenderPassEncoder& encoder,
-                std::span<const FrameDepthBinding> bindings) {
+                std::span<const FrameTextureBinding> bindings) {
                 const auto depth = bindings.empty()
                                        ? read.parameterBlock()
                                        : bindings.front().parameter;
@@ -947,7 +946,7 @@ TEST_P(StoredDepth, SamplesDepthInALaterPass) {
                  .id = readbackDepth,
                  .clearDepth = 0.75f,
              }},
-        [&](RenderPassEncoder& encoder, std::span<const FrameDepthBinding>) {
+        [&](RenderPassEncoder& encoder, std::span<const FrameTextureBinding>) {
             return record(encoder, false);
         }
     );
@@ -1195,7 +1194,7 @@ TEST_P(ShadowReceivers, PreparedForwardPassesMoveTheShadowWithTheCaster) {
                 prepared.description,
                 [&, prepared](
                     RenderPassEncoder& encoder,
-                    std::span<const FrameDepthBinding> bindings
+                    std::span<const FrameTextureBinding> bindings
                 ) -> Result<void> {
                     const auto formats = encoder.attachmentFormats();
                     if (not formats) {

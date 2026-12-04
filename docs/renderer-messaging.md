@@ -143,6 +143,13 @@ attachment or all six cube faces store successfully in that recording.
 [Prepared frame](../src/engine/starlight/renderer/frontend/RenderPath.hh) ·
 [Graph resolution](../src/engine/starlight/renderer/frontend/RenderGraph.cpp)
 
+Queued frames also own frame-local color descriptions and the ID used by each
+producer or reader. Acceptance checks write order and the reader's shader
+layout before a physical handle exists. Recording resolves the handle from a
+successful storing pass and adds the texture to the consumer's sampled
+dependencies. The frame slot retains the texture through GPU completion.
+[Color validation and resolution](../src/engine/starlight/renderer/frontend/RenderGraph.cpp)
+
 Shader/texture/sampler/primitive destruction therefore calls `flush()`, then `waitIdle()`, then
 releases the resource. Earlier accepted requests are recorded while their
 resources and slots are still valid. Slot reuse happens only after those GPU

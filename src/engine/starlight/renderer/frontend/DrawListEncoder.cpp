@@ -20,21 +20,22 @@ Result<void> DrawListEncoder::encode(
         const auto items =
             std::span(frame.items).subspan(pass.firstItem, pass.itemCount);
         const auto parameters = std::span(pass.parameters);
-        auto recordPass = [this, items, parameters, depth = pass.depth](
-                              RenderPassEncoder& encoder,
-                              std::span<const FrameDepthBinding> depthBindings
-                          ) {
-            return encodeItems(
-                encoder, items,
-                {.viewParameters = parameters,
-                 .depthBindings = depthBindings,
-                 .depth = depth}
-            );
-        };
+        auto recordPass =
+            [this, items, parameters, depth = pass.depth](
+                RenderPassEncoder& encoder,
+                std::span<const FrameTextureBinding> textureBindings
+            ) {
+                return encodeItems(
+                    encoder, items,
+                    {.viewParameters = parameters,
+                     .textureBindings = textureBindings,
+                     .depth = depth}
+                );
+            };
         graph.addRenderPass(pass.description, std::move(recordPass));
     }
 
-    return graph.record(recorder, frame.depthTextures);
+    return graph.record(recorder, frame.depthTextures, frame.colorTextures);
 }
 
 void DrawListEncoder::destroyPipelinesForShader(ShaderHandle handle) {
@@ -125,23 +126,23 @@ Result<void> DrawListEncoder::encodeItem(
     }
 
     auto parameters = resolveParameters(*shader, item, pass.viewParameters);
-    Opt<ShaderResourceDependencies> sampledDepthResources;
-    for (const auto& binding : pass.depthBindings) {
+    Opt<ShaderResourceDependencies> sampledFrameResources;
+    for (const auto& binding : pass.textureBindings) {
         if (not usesParameter(*shader, binding.parameter.name)) {
             continue;
         }
         parameters.push_back(binding.parameter);
-        if (not sampledDepthResources) {
-            sampledDepthResources = item.sampledResources;
+        if (not sampledFrameResources) {
+            sampledFrameResources = item.sampledResources;
         }
         if (not std::ranges::contains(
-                sampledDepthResources->textures, binding.texture
+                sampledFrameResources->textures, binding.texture
             )) {
-            sampledDepthResources->textures.push_back(binding.texture);
+            sampledFrameResources->textures.push_back(binding.texture);
         }
     }
     const auto& dependencies =
-        sampledDepthResources ? *sampledDepthResources : item.sampledResources;
+        sampledFrameResources ? *sampledFrameResources : item.sampledResources;
     bool parametersBound = false;
 
     for (const auto& draw : item.primitives) {
