@@ -19,7 +19,7 @@ class DirectionalShadowProjection : public kc::StaticClass {
     // view depth, and casterReach extends the fit toward the light.
     static Result<Mat4f> fit(
         const CameraMatrices& camera, const Vec3f& directionTo,
-        const DirectionalShadowCoverage& coverage
+        DirectionalShadowCoverage coverage
     );
 
    private:

@@ -9,7 +9,7 @@ namespace sl {
 
 Result<Mat4f> DirectionalShadowProjection::fit(
     const CameraMatrices& camera, const Vec3f& directionTo,
-    const DirectionalShadowCoverage& coverage
+    DirectionalShadowCoverage coverage
 ) {
     const bool validCoverage =
         std::isfinite(coverage.shadowDistance) && coverage.shadowDistance > 0 &&

@@ -140,39 +140,45 @@ pass parameters, draw items and sampled dependencies. Each pass selects a range
 from the frame's draw items. The renderer validates and queues this plan. The
 graph resolves depth dependencies and records the prepared passes.
 
-`ForwardRenderPath` packs finite typed camera matrices into each view's `view`
-block and schedules color and shadow passes. The scene and the render request
-share immutable [`DirectionalLight`](../src/engine/starlight/renderer/lighting/DirectionalLight.hh)
-values. The renderer's lighting module prepares
+[`ForwardRenderPath`](../src/engine/starlight/renderer/frontend/ForwardRenderPath.cpp)
+packs finite typed camera matrices into each view's `view` block and orders the
+passes. [Forward lighting](../src/engine/starlight/renderer/lighting/ForwardLighting.cpp)
+plans shadow passes, draw ranges, and receiver bindings. The scene and the
+render request share immutable
+[`DirectionalLight`](../src/engine/starlight/renderer/lighting/DirectionalLight.hh)
+values. The lighting module prepares
 [`ForwardLightingParameters`](../src/engine/starlight/renderer/lighting/ForwardLightingParameters.cpp)
-from those values. The path uses its normalized direction for shadow projection
-and binds its direction and intensity as the `forwardLighting` block in each
+from those values. It uses the normalized direction for shadow projection and
+supplies the direction and intensity in the `forwardLighting` block for each
 opaque pass. Zero lights supply zero direct illumination. Preparation rejects
 multiple light references, missing references, nonfinite inputs, zero
 directions, and negative intensities before queueing.
 
 The forward path also accepts up to one [`PointLight`](../src/engine/starlight/renderer/lighting/PointLight.hh)
-by value in `RenderScene::pointLights`. It validates the descriptor and packs
-the world position, range, color, and intensity into `forwardPointLight` for
-opaque draws. An empty list supplies zero point-light intensity. See the
+by value in `RenderScene::pointLights`. The lighting module validates the
+descriptor and packs the world position, range, color, and intensity into
+`forwardPointLight` for opaque draws. An empty list supplies zero point-light
+intensity. See the
 [shader pipeline](shader-pipeline.md#point-light) for attenuation and binding.
 
 For each view, the path adds one opaque pass and supplies its depth-test and
-write policy.
-Its attachment uses the request's clear color, `LoadOp::clear`, and
-`StoreOp::store`. Each opaque pass draws all scene items.
+write policy. Its attachment uses the request's clear color, `LoadOp::clear`,
+and `StoreOp::store`. The path schedules shared point-shadow passes first and
+each directional-shadow pass before the opaque pass that samples it.
 
 The sandbox creates its own `ForwardRenderPath` after its shader assets are
 published and supplies it through
 [`RendererProxy::submit()`](../src/engine/starlight/renderer/RendererProxy.cpp).
-It constructs the path with
-[`ForwardShadowSettings`](../src/engine/starlight/renderer/frontend/ForwardRenderPath.hh).
+It selects shadowed lighting by constructing the path with
+[`ForwardShadowSettings`](../src/engine/starlight/renderer/lighting/ForwardLighting.hh).
+Default construction selects unshadowed lighting.
 Settings provide a shared rigid depth shader and registrations keyed by ordinary
 color shader handle. Each registration can enable rigid casting, supply a
-receiver variant, or do both. When preparing a shadowed frame, the path uses
-live shader reflection to validate these registrations and the depth and receiver
-binding contracts. Optional point shadow settings supply the cube resolution,
-near plane, world-space receiver bias, and a nearest, clamp-to-edge sampler.
+receiver variant, or do both. When preparing a shadowed frame, the lighting
+module uses live shader reflection to validate these registrations and the
+depth and receiver binding contracts. Optional point shadow settings supply
+the cube resolution, near plane, world-space receiver bias, and a nearest,
+clamp-to-edge sampler.
 The caller retains the shader and sampler assets used by the path.
 
 A view with typed camera matrices gets a shadow pass when a directional light

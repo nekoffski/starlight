@@ -90,6 +90,15 @@ its compiler profile; bootstrap again afterward.
   [GoF design patterns](https://www.informit.com/store/design-patterns-elements-of-reusable-object-oriented-9780201633610)
   to assess responsibilities and coupling; introduce a pattern only when it
   solves a concrete problem.
+- Follow [F.16](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#Rf-in)
+  and [F.18](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#Rf-consume)
+  for parameter passing. Pass cheap inputs such as scalars, handles, and
+  spans by value. Borrow larger read-only inputs and all read-only math
+  vectors and matrices with `const T&`. Use `T&&` and `std::move` for ownership
+  transfers. Pass by value when the function needs its own mutable copy.
+- Consider an input struct with named fields when positional arguments make
+  a function call hard to understand, especially for repeated booleans or
+  integers or a long parameter list.
 - Optimize for human review: use lowerCamelCase for constants and plain
   `constexpr` unless shared object identity requires `inline`. Name non-obvious
   limits, explain reserved indices, and give complex predicates meaningful names.
