@@ -1,0 +1,18 @@
+float finiteRadiance(float value) {
+    // Test the bits so NaN and infinity are handled under fast math.
+    const uint positiveInfinity = 0x7f800000u;
+    const float maxHalf = 65504.0;
+    uint bits = asuint(value);
+    if (bits >= positiveInfinity) {
+        return bits == positiveInfinity ? maxHalf : 0.0;
+    }
+    return value;
+}
+
+float3 finiteRadiance(float3 color) {
+    return float3(
+        finiteRadiance(color.r),
+        finiteRadiance(color.g),
+        finiteRadiance(color.b)
+    );
+}

@@ -326,6 +326,25 @@ Direct rendering clips values above one at the sRGB surface. The HDR recipe
 stores those values in a floating-point attachment for the tone-mapping pass.
 [Material demo](../src/sandbox/demo/MaterialDemo.cpp)
 
+## Bloom filters
+
+`prepareBloomFilter()` builds three ordered fullscreen passes from a stored
+frame-color source. The extraction shader evaluates a soft threshold around
+linear radiance 1.0 before averaging each 2×2 source footprint. It uses peak
+RGB for thresholding and scales all three channels together. It sanitizes
+input with the same finite-radiance helper as tone mapping.
+
+The output uses the ceiling of half the source size on each axis. Partial
+footprints average the texels they cover. A separable nine-tap blur uses
+normalized binomial weights and clamps texel coordinates at the edges. Each
+pass writes its own RGBA16Float target. The helper returns the final vertical
+blur's frame-color ID for a later reader. The Metal readback test exercises
+the filter passes through the render graph.
+[Pass preparation](../src/engine/starlight/renderer/postprocess/Bloom.cpp) ·
+[Extraction shader](../assets/shaders/postprocess/bloom_extract.slang) ·
+[Blur shader](../assets/shaders/postprocess/bloom_blur.slang) ·
+[Readback test](../src/engine/tests/renderer/MetalBloom.test.cpp)
+
 ## Device shaders and geometry
 
 [`MetalShader`](../src/engine/starlight/platform/metal/MetalShader.cpp) loads a

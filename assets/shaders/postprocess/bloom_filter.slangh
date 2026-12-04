@@ -1,0 +1,15 @@
+// Resource table capacity matches renderer/core/Texture.hh.
+struct Resources {
+    Texture2D<float4> textures[64];
+};
+ParameterBlock<Resources> resources;
+
+struct BloomSource {
+    uint4 indices;
+};
+ConstantBuffer<BloomSource> bloomSource;
+
+[shader("vertex")]
+float4 vertexMain(float2 position : POSITION) : SV_Position {
+    return float4(position, 0.0, 1.0);
+}

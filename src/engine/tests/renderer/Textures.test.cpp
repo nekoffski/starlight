@@ -23,6 +23,7 @@
 #include "starlight/renderer/frontend/Renderer.hh"
 #include "starlight/renderer/lighting/ForwardLightingParameters.hh"
 #include "starlight/renderer/lighting/PointShadowParameters.hh"
+#include "starlight/renderer/postprocess/Bloom.hh"
 #include "starlight/renderer/postprocess/ToneMapping.hh"
 #include "starlight/renderer/rhi/RenderPassRecorder.hh"
 
@@ -975,6 +976,52 @@ TEST(RenderViews, RejectsUndeclaredFrameDepthReadsAndWritesBeforeQueueing) {
         EXPECT_FALSE(renderer.tick());
         EXPECT_TRUE(device.frame.depthAcquisitions.empty());
     }
+}
+
+TEST(Bloom, PlansFiltersAfterExistingFrameTargetsAndItems) {
+    using namespace sl;
+    constexpr std::array colors{
+        ColorTextureDescription{.width = 64, .height = 64},
+        ColorTextureDescription{.width = 9, .height = 7},
+    };
+    const BloomFilterShaders shaders{.extract = {1, 1}, .blur = {2, 1}};
+    constexpr PrimitiveHandle triangle{3, 1};
+    constexpr u64 firstItem = 5;
+    BloomFilterInputs inputs{
+        .colorTextures = colors,
+        .source = {1},
+        .firstItem = firstItem,
+        .fullscreenTriangle = triangle,
+    };
+    const auto plan = prepareBloomFilter(inputs, shaders);
+    ASSERT_TRUE(plan) << plan.error().message();
+    EXPECT_EQ(plan->output, FrameColorId{4});
+    const std::array expectedShaders{
+        shaders.extract, shaders.blur, shaders.blur
+    };
+    for (size_t i = 0; i < plan->passes.size(); ++i) {
+        const auto& filter = plan->passes[i];
+        EXPECT_EQ(
+            filter.texture, (ColorTextureDescription{.width = 5, .height = 4})
+        );
+        ASSERT_TRUE(filter.pass.description.frameColorOutput);
+        EXPECT_EQ(
+            filter.pass.description.frameColorOutput->id, FrameColorId{2 + i}
+        );
+        const auto& reads = filter.pass.description.frameColorReads;
+        ASSERT_EQ(reads.size(), 1);
+        EXPECT_EQ(reads.front().id, FrameColorId{1 + i});
+        EXPECT_EQ(filter.pass.firstItem, firstItem + i);
+        EXPECT_EQ(filter.pass.itemCount, 1);
+        EXPECT_EQ(filter.item.shader, expectedShaders[i]);
+        ASSERT_EQ(filter.item.primitives.size(), 1);
+        EXPECT_EQ(filter.item.primitives.front().primitive, triangle);
+    }
+
+    inputs.source = {2};
+    const auto missing = prepareBloomFilter(inputs, shaders);
+    ASSERT_FALSE(missing);
+    EXPECT_EQ(missing.error().message(), "Undeclared bloom source");
 }
 
 TEST(ToneMapping, ValidatesExposureBeforePreparingTheDraw) {

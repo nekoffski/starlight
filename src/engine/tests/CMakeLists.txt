@@ -83,12 +83,15 @@ if (APPLE)
     )
 
     add_starlight_test(starlight-metal-texture-tests
+        "renderer/MetalBloom.test.cpp"
         "renderer/MetalFrameColor.test.cpp"
         "renderer/MetalToneMapping.test.cpp"
         "renderer/MetalTextures.test.cpp"
         "renderer/MetallicRoughness.test.cpp"
     )
     target_compile_definitions(starlight-metal-texture-tests PRIVATE
+        STARLIGHT_BLOOM_EXTRACT_SHADER="${PROJECT_SOURCE_DIR}/assets/shaders/postprocess/bloom_extract.metallib"
+        STARLIGHT_BLOOM_BLUR_SHADER="${PROJECT_SOURCE_DIR}/assets/shaders/postprocess/bloom_blur.metallib"
         STARLIGHT_SIMPLE_SHADER="${PROJECT_SOURCE_DIR}/assets/shaders/simple.metallib"
         STARLIGHT_UNLIT_SHADER="${PROJECT_SOURCE_DIR}/assets/shaders/unlit.metallib"
         STARLIGHT_METALLIC_ROUGHNESS_SHADER="${PROJECT_SOURCE_DIR}/assets/shaders/metallic_roughness.metallib"

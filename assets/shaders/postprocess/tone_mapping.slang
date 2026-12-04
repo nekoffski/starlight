@@ -1,3 +1,5 @@
+#include "linear_radiance.slangh"
+
 // Resource table capacity matches renderer/core/Texture.hh.
 struct Resources {
     Texture2D<float4> textures[64];
@@ -13,17 +15,6 @@ struct ToneMappingParameters {
     float4 exposure;
 };
 ConstantBuffer<ToneMappingParameters> toneMapping;
-
-float finiteRadiance(float value) {
-    // Test the bits so NaN and infinity are handled under fast math.
-    const uint positiveInfinity = 0x7f800000u;
-    const float maxHalf = 65504.0;
-    uint bits = asuint(value);
-    if (bits >= positiveInfinity) {
-        return bits == positiveInfinity ? maxHalf : 0.0;
-    }
-    return value;
-}
 
 // Khronos PBR Neutral, with linear Rec.709 input and output.
 float3 mapPbrNeutral(float3 color) {
@@ -58,8 +49,6 @@ float4 fragmentMain(float4 position : SV_Position) : SV_Target {
     float3 hdr = resources.textures[sceneColorIndex.indices.x].Load(
         int3(int2(position.xy), 0)
     ).rgb;
-    float3 radiance = float3(
-        finiteRadiance(hdr.r), finiteRadiance(hdr.g), finiteRadiance(hdr.b)
-    );
+    float3 radiance = finiteRadiance(hdr);
     return float4(mapPbrNeutral(radiance * toneMapping.exposure.x), 1.0);
 }
