@@ -313,12 +313,17 @@ surface encodes the output. [Pass preparation](../src/engine/starlight/renderer/
 [Slang shader](../assets/shaders/postprocess/tone_mapping.slang) ·
 [Khronos PBR Neutral](https://github.com/KhronosGroup/ToneMapping/tree/main/PBR_Neutral)
 
+The sandbox comparison uses an unlit linear ramp with values up to four.
+Direct rendering clips values above one at the sRGB surface. The HDR recipe
+stores those values in a floating-point attachment for the tone-mapping pass.
+[Material demo](../src/sandbox/demo/MaterialDemo.cpp)
+
 ## Device shaders and geometry
 
 [`MetalShader`](../src/engine/starlight/platform/metal/MetalShader.cpp) loads a
 Metal library and resolves functions by reflected entry-point name. Its copied
 description supplies required vertex inputs. Color pipelines require vertex and
-fragment stages and currently support only BGRA8 color outputs. Depth-only
+fragment stages and support BGRA8 and RGBA16Float color outputs. Depth-only
 pipelines can use a vertex-only shader.
 Pipeline identity includes the shader, attachment formats, and physical
 `VertexLayout`. Each primitive selects a pipeline for its own layout.

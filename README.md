@@ -87,10 +87,19 @@ Blender 4.5 LTS, run:
 blender --background --factory-startup --python assets/models/trail_marker/export.py
 ```
 
-To switch to `PointLightDemo`, `MaterialDemo`, or the spinning-cube `ShadowDemo`,
-change the demo include and the `DemoRunner::run` template argument in
-[`main.cpp`](src/sandbox/main.cpp), then rebuild. In `ShadowDemo`, left-click
-pauses or resumes the cube.
+Run the material comparison with
+`./build/Debug/src/sandbox/starlight-sandbox material`. The ramp above the
+spheres goes from black to four times SDR white. The right side clips in
+direct rendering and retains a gradient with tone mapping.
+
+- **H** switches between HDR tone mapping and direct rendering with the same
+  scene and camera.
+- **[ / ]** halve or double HDR exposure, from 1/16× to 16×.
+- **WASD / Q/E** orbit and zoom. **Esc** closes the demo.
+
+The `point-light` and `shadow` arguments select the other demos. In
+`ShadowDemo`, left-click pauses or resumes the cube.
+
 Each demo takes an `Application&` and a `WindowId` at construction and provides
 `update(window, deltaTime)` and `draw(app, renderWindow)`.
 [`DemoRunner`](src/sandbox/DemoRunner.hh) handles startup, common window events,

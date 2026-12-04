@@ -449,8 +449,9 @@ limits, independent camera transforms, and nearly vertical lights.
 The implemented backend is Metal. `Platform::createRenderDevice()` selects it
 for Metal builds; the Vulkan branch has no device implementation. The render
 graph accepts surface targets and frame-local sampled color and depth
-attachments. The stock forward path renders directly to the surface and
-supports one world-space directional light and one point light with shadows.
+attachments. The stock forward path supports direct surface rendering and an
+opt-in HDR recipe. Both support one world-space directional light and one
+point light with shadows.
 The sandbox's
 [material scene](../src/sandbox/MaterialScene.cpp) uses one shared sphere
 upload for three surfaces and casts hard shadows through the forward path.
@@ -458,8 +459,11 @@ upload for three surfaces and casts hard shadows through the forward path.
 shadow path. It retains a nearest, clamp-to-edge sampler when point shadows are
 enabled. [MaterialDemo](../src/sandbox/demo/MaterialDemo.cpp) and
 [PointLightDemo](../src/sandbox/demo/PointLightDemo.cpp) each own their camera
-and forward the scene and options to `Application::draw()`. `PointLightDemo`
-enables point shadows and updates the scene-owned light's position each frame.
+and forward the scene and options to `Application::draw()`. `MaterialDemo`
+uses the same scene and shadow settings for both recipes. Its unlit comparison
+ramp produces linear values up to four, and the demo retains its tone-mapping
+shader and fullscreen triangle. `PointLightDemo` enables point shadows and
+updates the scene-owned light's position each frame.
 Materials are CPU parameter values. The stock
 [metallic–roughness shader](../assets/shaders/metallic_roughness.slang)
 evaluates opaque surfaces with the same directional-light block as the

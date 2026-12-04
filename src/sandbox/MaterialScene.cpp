@@ -38,7 +38,7 @@ MaterialScene::MaterialScene(AssetSystem& assets, PointShadows pointShadows) {
     }
     kc::unwrap(assets.waitForPending());
 
-    ForwardShadowSettings shadows{
+    m_shadows = {
         .rigidDepth = kc::unwrap(m_rigidDepthShader.handle()),
         .shaders =
             {{kc::unwrap(shader.handle()),
@@ -48,11 +48,11 @@ MaterialScene::MaterialScene(AssetSystem& assets, PointShadows pointShadows) {
         .resolution = 2048,
     };
     if (pointShadows == PointShadows::enabled) {
-        shadows.point = ForwardPointShadowSettings{
+        m_shadows.point = ForwardPointShadowSettings{
             .sampler = kc::unwrap(m_pointShadowSampler.handle()),
         };
     }
-    m_drawOptions.path = std::make_shared<const ForwardRenderPath>(shadows);
+    m_drawOptions.path = std::make_shared<const ForwardRenderPath>(m_shadows);
 
     const auto makeMaterial = [&](MetallicRoughnessParameters surface,
                                   Vec4f color, bool castsShadows) {
@@ -110,10 +110,6 @@ MaterialScene::MaterialScene(AssetSystem& assets, PointShadows pointShadows) {
     kc::unwrap(m_scene.addModel(
         post, glm::scale(postToWorld, Vec3f{0.32f, 2.6f, 0.32f})
     ));
-
-    // m_scene.addDirectionalLight(
-    //     {.directionTo = {-0.72f, 0.9f, 0.8f}, .intensity = 1.55f}
-    // );
 }
 
 }  // namespace sl::sandbox
