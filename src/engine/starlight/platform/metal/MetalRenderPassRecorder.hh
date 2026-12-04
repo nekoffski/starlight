@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Metal.hh"
-#include "MetalFrameDepthTextures.hh"
+#include "MetalFrameTextures.hh"
 #include "MetalResourcePool.hh"
 #include "starlight/renderer/rhi/RenderPassRecorder.hh"
 
@@ -17,11 +17,15 @@ class MetalRenderPassRecorder : public RenderPassRecorder {
    public:
     explicit MetalRenderPassRecorder(
         MetalResourcePool& resourcePool, MTL::CommandBuffer* commandBuffer,
-        MetalFrameDepthTextures& depthTextures
+        MetalFrameTextures& textures
     );
 
     Result<TextureHandle> acquireSampledDepthTexture(
         const DepthTextureDescription& description
+    ) override;
+
+    Result<TextureHandle> acquireSampledColorTexture(
+        const ColorTextureDescription& description
     ) override;
 
     Result<void> renderPass(
@@ -45,7 +49,7 @@ class MetalRenderPassRecorder : public RenderPassRecorder {
 
     MetalResourcePool& m_resourcePool;
     MTL::CommandBuffer* m_commandBuffer;
-    MetalFrameDepthTextures& m_depthTextures;
+    MetalFrameTextures& m_textures;
     std::vector<AcquiredSurface> m_acquiredSurfaces;
 };
 

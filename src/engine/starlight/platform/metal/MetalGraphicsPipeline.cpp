@@ -11,6 +11,8 @@ MTL::PixelFormat toMetalColorAttachment(TextureFormat format) {
             return MTL::PixelFormatBGRA8Unorm;
         case TextureFormat::bgra8unormSrgb:
             return MTL::PixelFormatBGRA8Unorm_sRGB;
+        case TextureFormat::rgba16float:
+            return MTL::PixelFormatRGBA16Float;
         default:
             return MTL::PixelFormatInvalid;
     }

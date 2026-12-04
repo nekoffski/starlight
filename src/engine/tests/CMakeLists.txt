@@ -82,6 +82,7 @@ if (APPLE)
     )
 
     add_starlight_test(starlight-metal-texture-tests
+        "renderer/MetalFrameColor.test.cpp"
         "renderer/MetalTextures.test.cpp"
         "renderer/MetallicRoughness.test.cpp"
     )

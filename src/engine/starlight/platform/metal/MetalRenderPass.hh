@@ -44,6 +44,7 @@ class MetalRenderPassEncoder : public RenderPassEncoder {
     MTL::RenderCommandEncoder* m_encoder;
     Opt<MetalBufferSlice> m_indexBuffer;
     Result<AttachmentFormats> m_attachmentFormats;
+    const MTL::Texture* m_colorTexture;
     Opt<TextureHandle> m_depthTexture;
     ShaderHandle m_activeShader;
     bool m_parametersBound{false};

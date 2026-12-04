@@ -4,7 +4,7 @@
 #include <vector>
 
 #include "Metal.hh"
-#include "MetalFrameDepthTextures.hh"
+#include "MetalFrameTextures.hh"
 #include "MetalRenderFrameLatch.hh"
 #include "MetalRenderPassRecorder.hh"
 #include "MetalResourcePool.hh"
@@ -19,12 +19,12 @@ class MetalDevice : public RenderDevice {
 
     struct FrameSlot {
         explicit FrameSlot(MetalResourcePool& resources)
-            : depthTextures(resources) {}
+            : textures(resources) {}
 
         std::shared_ptr<MetalRenderFrameLatch> latch{
             std::make_shared<MetalRenderFrameLatch>()
         };
-        MetalFrameDepthTextures depthTextures;
+        MetalFrameTextures textures;
     };
 
    public:

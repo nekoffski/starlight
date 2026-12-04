@@ -1,20 +1,28 @@
-#include "MetalFrameDepthTextures.hh"
+#include "MetalFrameTextures.hh"
 
 #include <algorithm>
+#include <kcore/Functional.hh>
 #include <span>
 
 #include "MetalResourcePool.hh"
 
 namespace sl {
 
-MetalFrameDepthTextures::MetalFrameDepthTextures(MetalResourcePool& resources)
+MetalFrameTextures::MetalFrameTextures(MetalResourcePool& resources)
     : m_resources(resources) {}
 
-MetalFrameDepthTextures::~MetalFrameDepthTextures() { clear(); }
+MetalFrameTextures::~MetalFrameTextures() { clear(); }
 
-Result<TextureHandle> MetalFrameDepthTextures::acquire(
-    const DepthTextureDescription& description
+Result<TextureHandle> MetalFrameTextures::acquire(
+    const Description& description
 ) {
+    const auto validation = std::visit(
+        [](const auto& texture) { return texture.validate(); }, description
+    );
+    if (not validation) {
+        return Error::unexpected(validation.error());
+    }
+
     const auto available = std::span(m_textures).subspan(m_acquiredCount);
     const auto match =
         std::ranges::find(available, description, &Allocation::description);
@@ -29,7 +37,17 @@ Result<TextureHandle> MetalFrameDepthTextures::acquire(
         m_textures.pop_back();
     }
     m_textures.reserve(m_textures.size() + 1);
-    const auto texture = m_resources.createDepthTexture(description);
+    const auto texture = std::visit(
+        kc::Overloader{
+            [this](const DepthTextureDescription& depth) {
+                return m_resources.createDepthTexture(depth);
+            },
+            [this](const ColorTextureDescription& color) {
+                return m_resources.createColorTexture(color);
+            },
+        },
+        description
+    );
     if (not texture) {
         return Error::unexpected(texture.error());
     }
@@ -39,7 +57,7 @@ Result<TextureHandle> MetalFrameDepthTextures::acquire(
     return *texture;
 }
 
-void MetalFrameDepthTextures::finishRecording() {
+void MetalFrameTextures::finishRecording() {
     while (m_textures.size() > m_acquiredCount) {
         m_resources.destroyTexture(m_textures.back().handle);
         m_textures.pop_back();
@@ -47,7 +65,7 @@ void MetalFrameDepthTextures::finishRecording() {
     m_acquiredCount = 0;
 }
 
-void MetalFrameDepthTextures::clear() {
+void MetalFrameTextures::clear() {
     m_acquiredCount = 0;
     finishRecording();
 }

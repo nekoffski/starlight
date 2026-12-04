@@ -38,6 +38,12 @@ class ReadbackPassRecorder : public RenderPassRecorder {
         return m_recorder.acquireSampledDepthTexture(description);
     }
 
+    Result<TextureHandle> acquireSampledColorTexture(
+        const ColorTextureDescription& description
+    ) override {
+        return m_recorder.acquireSampledColorTexture(description);
+    }
+
     Result<void> renderPass(
         const RenderPassDescription& pass, const RenderPassCallback& record
     ) override {
@@ -337,7 +343,7 @@ TEST(MetalDepth, BindsAnIndexedDepthCubeAlongside2DTexturesAndASampler) {
     color->setStoreAction(MTL::StoreActionStore);
 
     auto* commands = context.commandQueue().commandBuffer();
-    MetalFrameDepthTextures depthCache{resources};
+    MetalFrameTextures depthCache{resources};
     MetalRenderPassRecorder recorder{resources, commands, depthCache};
     ReadbackPassRecorder readback{recorder, resources, *commands, *pass};
     const auto r = graph.record(readback, depthTextures);
@@ -615,7 +621,7 @@ TEST(MetalDepth, ComparesPointShadowDepthAcrossFacesAndEdges) {
         );
 
         auto* commands = context.commandQueue().commandBuffer();
-        MetalFrameDepthTextures depthCache{resources};
+        MetalFrameTextures depthCache{resources};
         MetalRenderPassRecorder recorder{resources, commands, depthCache};
         ReadbackPassRecorder readback{
             recorder, resources, *commands, *outputPass
@@ -889,7 +895,7 @@ TEST_P(StoredDepth, SamplesDepthInALaterPass) {
     }
 
     auto* commands = context.commandQueue().commandBuffer();
-    MetalFrameDepthTextures depthTextures{resources};
+    MetalFrameTextures depthTextures{resources};
     MetalRenderPassRecorder recorder{resources, commands, depthTextures};
     RenderPassDescription pass{
         .depthAttachment = DepthAttachment{
@@ -1148,7 +1154,7 @@ TEST_P(ShadowReceivers, PreparedForwardPassesMoveTheShadowWithTheCaster) {
         return item;
     };
 
-    MetalFrameDepthTextures depthTextures{resources};
+    MetalFrameTextures depthTextures{resources};
     std::array<u8, 3> ordinaryPointPixels{};
     for (const bool secondFrame : {false, true}) {
         const f32 casterX =

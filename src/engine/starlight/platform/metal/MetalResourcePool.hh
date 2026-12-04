@@ -61,6 +61,9 @@ class MetalResourcePool : public kc::NonCopyable, public kc::NonMovable {
     Result<TextureHandle> createDepthTexture(
         const DepthTextureDescription& description
     );
+    Result<TextureHandle> createColorTexture(
+        const ColorTextureDescription& description
+    );
     void destroyTexture(TextureHandle handle);
     MTL::Texture* getTexture(TextureHandle handle) const;
 

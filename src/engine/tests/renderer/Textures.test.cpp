@@ -199,6 +199,14 @@ class CapturedFrame : public sl::RenderPassRecorder,
         return frameDepthTexture;
     }
 
+    sl::Result<sl::TextureHandle> acquireSampledColorTexture(
+        const sl::ColorTextureDescription&
+    ) override {
+        return sl::Error::unexpected(
+            sl::ErrorCode::notImplemented, "No color allocator"
+        );
+    }
+
     sl::Result<void> renderPass(
         const sl::RenderPassDescription& description,
         const sl::RenderPassCallback& record

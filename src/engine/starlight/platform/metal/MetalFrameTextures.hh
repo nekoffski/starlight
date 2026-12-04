@@ -1,6 +1,7 @@
 #pragma once
 
 #include <kcore/Concepts.hh>
+#include <variant>
 #include <vector>
 
 #include "starlight/renderer/core/Depth.hh"
@@ -10,18 +11,21 @@ namespace sl {
 
 class MetalResourcePool;
 
-class MetalFrameDepthTextures : public kc::NonCopyable, public kc::NonMovable {
+class MetalFrameTextures : public kc::NonCopyable, public kc::NonMovable {
    public:
-    explicit MetalFrameDepthTextures(MetalResourcePool& resources);
-    ~MetalFrameDepthTextures();
+    using Description =
+        std::variant<DepthTextureDescription, ColorTextureDescription>;
 
-    Result<TextureHandle> acquire(const DepthTextureDescription& description);
+    explicit MetalFrameTextures(MetalResourcePool& resources);
+    ~MetalFrameTextures();
+
+    Result<TextureHandle> acquire(const Description& description);
     void finishRecording();
     void clear();
 
    private:
     struct Allocation {
-        DepthTextureDescription description;
+        Description description;
         TextureHandle handle;
     };
 

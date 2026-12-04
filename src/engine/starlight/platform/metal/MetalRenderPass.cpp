@@ -238,6 +238,9 @@ Result<AttachmentFormats> resolveAttachmentFormats(
             case MTL::PixelFormatRGBA8Unorm:
                 formats.color = TextureFormat::rgba8unorm;
                 break;
+            case MTL::PixelFormatRGBA16Float:
+                formats.color = TextureFormat::rgba16float;
+                break;
             default:
                 return Error::unexpected(
                     kc::ErrorCode::invalidArgument,
@@ -266,6 +269,7 @@ MetalRenderPassEncoder::MetalRenderPassEncoder(
     : m_resourcePool(resourcePool),
       m_encoder(encoder),
       m_attachmentFormats(resolveAttachmentFormats(pass)),
+      m_colorTexture(pass.colorAttachments()->object(0)->texture()),
       m_depthTexture(depthTexture) {}
 
 MetalRenderPassEncoder::~MetalRenderPassEncoder() { m_encoder->endEncoding(); }
@@ -330,6 +334,19 @@ Result<void> MetalRenderPassEncoder::setShaderParameters(
         return Error::unexpected(
             kc::ErrorCode::invalidArgument,
             "Cannot sample the active depth attachment"
+        );
+    }
+    const bool samplesColorAttachment =
+        m_colorTexture &&
+        std::ranges::any_of(
+            dependencies.textures, [this](TextureHandle handle) {
+                return m_resourcePool.getTexture(handle) == m_colorTexture;
+            }
+        );
+    if (samplesColorAttachment) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Cannot sample the active color attachment"
         );
     }
 

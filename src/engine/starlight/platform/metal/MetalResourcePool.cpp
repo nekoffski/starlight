@@ -291,6 +291,38 @@ Result<TextureHandle> MetalResourcePool::createDepthTexture(
     return handle;
 }
 
+Result<TextureHandle> MetalResourcePool::createColorTexture(
+    const ColorTextureDescription& description
+) {
+    if (const auto r = description.validate(); not r) {
+        return Error::unexpected(r.error());
+    }
+    const auto handle = availableTextureHandle();
+    if (not handle) {
+        return Error::unexpected(handle.error());
+    }
+
+    auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+    auto* descriptor = MTL::TextureDescriptor::texture2DDescriptor(
+        MTL::PixelFormatRGBA16Float, description.width, description.height,
+        false
+    );
+    descriptor->setStorageMode(MTL::StorageModePrivate);
+    descriptor->setUsage(
+        MTL::TextureUsageRenderTarget | MTL::TextureUsageShaderRead
+    );
+    descriptor->setHazardTrackingMode(MTL::HazardTrackingModeTracked);
+    auto texture = NS::TransferPtr(m_ctx.device().newTexture(descriptor));
+    if (not texture) {
+        return Error::unexpected(
+            ErrorCode::metalError, "Failed to create color texture"
+        );
+    }
+
+    m_textures[handle->id].resource = std::move(texture);
+    return handle;
+}
+
 MTL::Texture* MetalResourcePool::getTexture(TextureHandle handle) const {
     if (handle.id >= m_textures.size()) {
         return nullptr;

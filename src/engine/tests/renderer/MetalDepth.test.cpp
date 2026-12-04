@@ -81,7 +81,7 @@ TEST(MetalDepth, RecordsDepthPassThroughSurfaceRecorder) {
         .clearColor = sl::Vec4f{0.0f},
     };
     auto* commands = context.commandQueue().commandBuffer();
-    sl::MetalFrameDepthTextures depthTextures{resources};
+    sl::MetalFrameTextures depthTextures{resources};
     sl::MetalRenderPassRecorder recorder{resources, commands, depthTextures};
     const sl::RenderPassDescription pass{
         .colorAttachments = std::span(&color, 1),

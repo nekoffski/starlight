@@ -97,6 +97,14 @@ class TestRecorder : public RenderPassRecorder {
         );
     }
 
+    Result<TextureHandle> acquireSampledColorTexture(
+        const ColorTextureDescription&
+    ) override {
+        return Error::unexpected(
+            ErrorCode::notImplemented, "No color allocator"
+        );
+    }
+
     Result<void> renderPass(
         const RenderPassDescription& description,
         const RenderPassCallback& record

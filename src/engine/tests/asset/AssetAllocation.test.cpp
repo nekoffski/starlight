@@ -283,6 +283,14 @@ class PipelineDevice : public RenderDevice,
             ErrorCode::notImplemented, "No depth allocator"
         );
     }
+
+    Result<TextureHandle> acquireSampledColorTexture(
+        const ColorTextureDescription&
+    ) override {
+        return Error::unexpected(
+            ErrorCode::notImplemented, "No color allocator"
+        );
+    }
     Result<void> renderPass(
         const RenderPassDescription&, const RenderPassCallback& record
     ) override {

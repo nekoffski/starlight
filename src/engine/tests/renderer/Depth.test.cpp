@@ -88,6 +88,14 @@ class DepthRecorder : public RenderPassRecorder {
         return TextureHandle{depthAcquisitions++, 1};
     }
 
+    Result<TextureHandle> acquireSampledColorTexture(
+        const ColorTextureDescription&
+    ) override {
+        return Error::unexpected(
+            ErrorCode::notImplemented, "No color allocator"
+        );
+    }
+
     Result<void> renderPass(
         const RenderPassDescription& pass, const RenderPassCallback&
     ) override {

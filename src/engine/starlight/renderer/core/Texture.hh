@@ -1,6 +1,7 @@
 #pragma once
 
 #include "RenderResource.hh"
+#include "starlight/core/Error.hh"
 
 namespace sl {
 
@@ -8,7 +9,8 @@ enum class TextureFormat {
     bgra8unorm,
     rgba8unorm,
     rgba8unormSrgb,
-    bgra8unormSrgb
+    bgra8unormSrgb,
+    rgba16float
 };
 
 enum class TextureShape { texture2D, cube };
@@ -33,6 +35,15 @@ struct TextureUploadData {
     u32 height{0};
     TextureFormat format{TextureFormat::rgba8unorm};
     Bytes pixels;
+};
+
+struct ColorTextureDescription {
+    u32 width{0};
+    u32 height{0};
+    TextureFormat format{TextureFormat::rgba16float};
+
+    Result<void> validate() const;
+    bool operator==(const ColorTextureDescription&) const = default;
 };
 
 enum class TextureFilter { nearest, linear };

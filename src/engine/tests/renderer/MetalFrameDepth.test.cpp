@@ -103,7 +103,7 @@ TEST_F(MetalFrameDepth, ReplacesAnUnusedDescriptionWithinTheSharedTableLimit) {
 TEST_F(MetalFrameDepth, RejectsDepthTargetsWithIncompatibleShapes) {
     MetalContext context;
     MetalResourcePool resources{{}, context};
-    MetalFrameDepthTextures cache{resources};
+    MetalFrameTextures cache{resources};
     auto* commands = context.commandQueue().commandBuffer();
     MetalRenderPassRecorder recorder{resources, commands, cache};
     const auto cube = recorder.acquireSampledDepthTexture(cubeDepth);
@@ -132,7 +132,7 @@ TEST_F(MetalFrameDepth, RejectsDepthTargetsWithIncompatibleShapes) {
 TEST_F(MetalFrameDepth, StoresAndSamplesDistinctDepthOnAllSixCubeFaces) {
     MetalContext context;
     MetalResourcePool resources{{}, context};
-    MetalFrameDepthTextures cache{resources};
+    MetalFrameTextures cache{resources};
     auto* commands = context.commandQueue().commandBuffer();
     MetalRenderPassRecorder recorder{resources, commands, cache};
     constexpr DepthTextureDescription description{
@@ -335,7 +335,7 @@ TEST_F(MetalFrameDepth, DestroysCachedTextureHandlesWithTheCache) {
     MetalResourcePool resources{{}, context};
     TextureHandle handle;
     {
-        MetalFrameDepthTextures cache{resources};
+        MetalFrameTextures cache{resources};
         const auto depth = cache.acquire(smallDepth);
         ASSERT_TRUE(depth) << depth.error().message();
         handle = *depth;

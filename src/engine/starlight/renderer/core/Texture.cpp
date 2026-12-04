@@ -5,6 +5,17 @@
 
 namespace sl {
 
+Result<void> ColorTextureDescription::validate() const {
+    const bool validSize = width > 0 && width <= maxTextureDimension2D &&
+                           height > 0 && height <= maxTextureDimension2D;
+    if (not validSize || format != TextureFormat::rgba16float) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Invalid color texture description"
+        );
+    }
+    return {};
+}
+
 void ShaderResourceDependencies::mergeWith(
     const ShaderResourceDependencies& other
 ) {

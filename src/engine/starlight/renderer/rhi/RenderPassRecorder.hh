@@ -20,6 +20,11 @@ class RenderPassRecorder : public kc::NonCopyable, public kc::NonMovable {
         const DepthTextureDescription& description
     ) = 0;
 
+    // Same frame-scoped ownership as depth, for a sampled color attachment.
+    virtual Result<TextureHandle> acquireSampledColorTexture(
+        const ColorTextureDescription& description
+    ) = 0;
+
     // Record synchronously. The encoder and pass inputs are call-scoped.
     virtual Result<void> renderPass(
         const RenderPassDescription& description,

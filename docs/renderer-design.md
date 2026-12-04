@@ -124,8 +124,9 @@ for the material contract and its non-owning resource handles.
   or sampler handles. This path requires Metal 3. See
   [item recording](../src/engine/starlight/renderer/frontend/Renderer.cpp).
 
-Metal color attachments target surfaces. The RHI can also render depth into a
-sampleable texture, as described under [depth attachments](#depth-attachments-and-draw-state).
+Metal color attachments target surfaces or sampled `RGBA16Float` textures
+acquired during recording. The RHI also supports sampled depth attachments.
+[Attachment recording](#depth-attachments-and-draw-state)
 
 See [Shader pipeline](shader-pipeline.md) for the table layout, reflection
 limits, and the sandbox's vertex texture coordinates.
@@ -333,9 +334,18 @@ During frame recording, the caller can use
 for a sampled depth target owned by the GPU frame slot. Each acquisition in
 that frame returns a distinct handle. After GPU completion, Metal can reuse
 an allocation from the same slot if its format, dimensions, and shape match.
-[Metal frame depth allocations](../src/engine/starlight/platform/metal/MetalFrameDepthTextures.cpp)
+[Metal frame texture allocations](../src/engine/starlight/platform/metal/MetalFrameTextures.cpp)
 
-Cached depth allocations use entries in the same texture table as caller-owned
+The Metal pass recorder also acquires sampled `RGBA16Float` color attachments
+from the active frame slot. A color attachment can target the acquired texture
+handle. Metal checks its format, shape, and render-target usage before opening
+the pass. The texture holds linear values above `1.0`. Store the pass output to
+sample it through the indexed texture table in a later pass of that recording.
+The encoder rejects a dependency that samples its active color attachment.
+[Recorder API](../src/engine/starlight/renderer/rhi/RenderPassRecorder.hh) ·
+[Metal recording](../src/engine/starlight/platform/metal/MetalRenderPassRecorder.cpp)
+
+Cached color and depth allocations share the indexed table with caller-owned
 textures. A resized allocation can replace an unused entry from the completed
 slot. Successful recording retains the allocations used by the frame and
 reclaims the rest. Failed recording releases that slot's cached allocations
@@ -396,9 +406,10 @@ limits, independent camera transforms, and nearly vertical lights.
 ## Current boundaries
 
 The implemented backend is Metal. `Platform::createRenderDevice()` selects it
-for Metal builds; the Vulkan branch has no device implementation. The renderer
-has no compute or copy passes or offscreen color outputs. The stock forward path
-supports one world-space directional light and one point light with shadows.
+for Metal builds; the Vulkan branch has no device implementation. The render
+graph accepts surface color outputs and sampled depth outputs. The stock
+forward path supports one world-space directional light and one point light
+with shadows.
 The sandbox's
 [material scene](../src/sandbox/MaterialScene.cpp) uses one shared sphere
 upload for three surfaces and casts hard shadows through the forward path.

@@ -46,7 +46,7 @@ Result<void> MetalDevice::trySubmitFrame(RecordFrame record) {
 
     KCORE_NAMED_DEFER(latchReleaser) { slot.latch->release(); };
     KCORE_NAMED_DEFER(poolReleaser) { autoreleasePool->release(); };
-    KCORE_NAMED_DEFER(unsubmittedDepth) { slot.depthTextures.clear(); };
+    KCORE_NAMED_DEFER(unsubmittedTextures) { slot.textures.clear(); };
 
     auto* commandBuffer = m_ctx.commandQueue().commandBuffer();
 
@@ -57,13 +57,13 @@ Result<void> MetalDevice::trySubmitFrame(RecordFrame record) {
     }
 
     MetalRenderPassRecorder recorder{
-        m_resourcePool, commandBuffer, slot.depthTextures
+        m_resourcePool, commandBuffer, slot.textures
     };
 
     if (const auto r = record(recorder); not r) {
         return r;
     }
-    slot.depthTextures.finishRecording();
+    slot.textures.finishRecording();
 
     // A waiter can finish while the completion handler is still notifying.
     commandBuffer->addCompletedHandler(
@@ -72,7 +72,7 @@ Result<void> MetalDevice::trySubmitFrame(RecordFrame record) {
     recorder.schedulePresentations();
     commandBuffer->commit();
 
-    unsubmittedDepth.dismiss();
+    unsubmittedTextures.dismiss();
     latchReleaser.dismiss();
     m_nextFrameSlot =
         (m_nextFrameSlot + 1) % m_config.renderer.maxFramesInFlight;

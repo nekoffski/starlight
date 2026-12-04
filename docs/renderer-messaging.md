@@ -127,11 +127,12 @@ head of the queue. FIFO command processing alone does
 not guarantee that a frame is recorded before a later destroy command.
 [Frame recorder contract](../src/engine/starlight/renderer/rhi/RenderDevice.hh)
 
-Depth handles acquired from the pass recorder belong to that frame's recording
-callback. The caller can use them for attachments and sampled dependencies within
-the callback. The Metal device owns their lifetime through GPU completion and
-reuses matching allocations when it next acquires the same frame slot.
-[Frame depth texture ownership](../src/engine/starlight/platform/metal/MetalDevice.cpp)
+Sampled depth and color handles acquired from the pass recorder belong to that
+frame's recording callback. Use them for attachments and sampled dependencies
+within that recording. The Metal device owns their lifetime through GPU
+completion and reuses matching allocations when it next acquires the same
+frame slot. A failed recording releases that slot's cached textures.
+[Frame texture ownership](../src/engine/starlight/platform/metal/MetalDevice.cpp)
 
 Queued frames own their frame-local depth texture descriptions. Passes refer to
 them by index. Acceptance checks the indices, attachment and read shapes,

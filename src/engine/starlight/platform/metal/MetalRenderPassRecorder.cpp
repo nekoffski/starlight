@@ -8,16 +8,22 @@ namespace sl {
 
 MetalRenderPassRecorder::MetalRenderPassRecorder(
     MetalResourcePool& resourcePool, MTL::CommandBuffer* commandBuffer,
-    MetalFrameDepthTextures& depthTextures
+    MetalFrameTextures& textures
 )
     : m_resourcePool(resourcePool),
       m_commandBuffer(commandBuffer),
-      m_depthTextures(depthTextures) {}
+      m_textures(textures) {}
 
 Result<TextureHandle> MetalRenderPassRecorder::acquireSampledDepthTexture(
     const DepthTextureDescription& description
 ) {
-    return m_depthTextures.acquire(description);
+    return m_textures.acquire(description);
+}
+
+Result<TextureHandle> MetalRenderPassRecorder::acquireSampledColorTexture(
+    const ColorTextureDescription& description
+) {
+    return m_textures.acquire(description);
 }
 
 Result<CA::MetalDrawable*> MetalRenderPassRecorder::acquireSurface(
@@ -63,10 +69,17 @@ Result<MTL::Texture*> MetalRenderPassRecorder::resolveTarget(
         return (*drawable)->texture();
     }
 
-    return Error::unexpected(
-        ErrorCode::renderEncodingFailed,
-        "Metal color attachments require surface targets"
-    );
+    auto* texture = m_resourcePool.getTexture(std::get<TextureHandle>(target));
+    const bool renderableColor =
+        texture && texture->pixelFormat() == MTL::PixelFormatRGBA16Float &&
+        texture->textureType() == MTL::TextureType2D &&
+        (texture->usage() & MTL::TextureUsageRenderTarget) != 0;
+    if (not renderableColor) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Invalid color texture target"
+        );
+    }
+    return texture;
 }
 
 Result<MTL::Texture*> MetalRenderPassRecorder::resolveDepthTexture(
