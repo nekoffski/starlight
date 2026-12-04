@@ -155,7 +155,7 @@ binding and the color block. Use `Vec4f{1.0f}` for the texture's original color.
 
 For the stock [metallic–roughness shader](../assets/shaders/metallic_roughness.slang),
 provide the existing base-color texture, sampler, and linear tint along with
-the 16-byte `surface` block. The first two floats hold perceptual roughness
+the 32-byte `surface` block. The first two floats hold perceptual roughness
 and metallic in `[0, 1]`. Metallic zero is a dielectric with neutral specular
 reflection. Metallic one uses base-color-tinted specular reflection and has no
 diffuse lobe. Intermediate values mix the two responses. The stock shader
@@ -163,14 +163,22 @@ writes opaque alpha and evaluates a directional light and a point light.
 Register its [shadowed variant](../assets/shaders/metallic_roughness_shadowed.slang)
 as the receiver in `ForwardShadowSettings` to enable directional shadowing.
 
+The second 16-byte slot holds `emissiveRadiance` as linear RGB plus padding.
+Supply finite, nonnegative RGB values. Values above one reach the HDR scene
+color through the HDR path. Both shader variants add emission after lighting
+and shadow visibility, so an emissive surface can stay bright in shadow. The
+field defaults to zero. Scene lights supply illumination on nearby geometry.
+
 ```cpp
+const MetallicRoughnessParameters surface{
+    .perceptualRoughness = 0.35f,
+    .emissiveRadiance = {2.0f, 0.5f, 0.1f},
+};
 auto material = MaterialBuilder{}
     .withShader(shader)
     .withBaseColorTexture(texture, sampler)
     .withBaseColor(Vec4f{1.0f})
-    .addParameter(Str{MetallicRoughnessParameters::blockName},
-                  MetallicRoughnessParameters{.perceptualRoughness = 0.35f,
-                                              .metallic = 0.0f})
+    .addParameter(Str{MetallicRoughnessParameters::blockName}, surface)
     .build();
 ```
 

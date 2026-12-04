@@ -936,6 +936,7 @@ struct ShadowReceiverCase {
     std::vector<PointLight> pointLights;
     bool comparePointShadows{false};
     bool hdr{false};
+    Vec3f receiverEmission{0.0f};
 };
 
 std::ostream& operator<<(
@@ -982,6 +983,8 @@ TEST_P(ShadowReceivers, PreparedForwardPassesMoveTheShadowWithTheCaster) {
         shaders[i] = *shader;
     }
     const auto& [caster, lit, unlit, shadowedLit] = shaders;
+    constexpr PrimitiveHandle casterPrimitive{0, 1};
+    constexpr PrimitiveHandle receiverPrimitive{1, 1};
     constexpr PrimitiveHandle compositePrimitive{2, 1};
     ToneMappingSettings toneMapping{.fullscreenTriangle = compositePrimitive};
     DeviceBufferHandle fullscreenVertices;
@@ -1122,7 +1125,10 @@ TEST_P(ShadowReceivers, PreparedForwardPassesMoveTheShadowWithTheCaster) {
                     Str{MetallicRoughnessParameters::blockName},
                     MetallicRoughnessParameters{
                         .perceptualRoughness = 0.65f,
-                        .metallic = sample.metallic
+                        .metallic = sample.metallic,
+                        .emissiveRadiance = primitive == receiverPrimitive
+                                                ? sample.receiverEmission
+                                                : Vec3f{0.0f},
                     }
                 )
             );
@@ -1143,7 +1149,6 @@ TEST_P(ShadowReceivers, PreparedForwardPassesMoveTheShadowWithTheCaster) {
         // The angled light moves the shadow above the caster in the camera
         // view.
         const auto transform = glm::translate(identity, Vec3f{casterX, 0, 0});
-        const PrimitiveHandle casterPrimitive{0, 1};
         const bool litCaster = usesMetallicRoughness && not sample.hdr;
         const auto casterShader = litCaster ? lit : unlit;
         const auto casterColor = sample.hdr ? Vec4f{0, 1, 0, 1} : Vec4f{1.0f};
@@ -1151,8 +1156,7 @@ TEST_P(ShadowReceivers, PreparedForwardPassesMoveTheShadowWithTheCaster) {
             makeItem(casterPrimitive, casterShader, transform, casterColor);
         casterItem.castsShadows = true;
         std::vector<RenderItem> items{
-            makeItem(PrimitiveHandle{1, 1}, lit, identity),
-            std::move(casterItem)
+            makeItem(receiverPrimitive, lit, identity), std::move(casterItem)
         };
         if (sample.hdr) {
             // Draw the far receiver second so the foreground needs depth.
@@ -1347,6 +1351,14 @@ INSTANTIATE_TEST_SUITE_P(
             .comparePointShadows = true,
         },
         ShadowReceiverCase{.name = "HdrDielectric", .lit = 118, .hdr = true},
+        ShadowReceiverCase{
+            .name = "HdrEmissiveReceiver",
+            // Blue bytes after tone mapping and sRGB encoding.
+            .lit = 151,
+            .shadowed = 128,
+            .hdr = true,
+            .receiverEmission = {2.0f, 0.5f, 0.25f},
+        },
         ShadowReceiverCase{
             .name = "HdrPointAndDirectionalShadows",
             .pointLights =

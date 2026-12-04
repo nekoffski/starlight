@@ -470,8 +470,11 @@ Materials are CPU parameter values. The stock
 [metallic–roughness shader](../assets/shaders/metallic_roughness.slang)
 evaluates opaque surfaces with the same directional-light block as the
 legacy lit shader. Materials select a shader and supply its reflected
-parameters through the existing draw preparation path. The forward path
-selects the registered receiver variant when a shadow map is available.
+parameters through the existing draw preparation path. The metallic–roughness
+surface block carries constant emissive radiance. Both the ordinary shader and
+the registered shadow receiver add emission after lighting. This affects the
+surface color, while scene lights illuminate nearby geometry.
+[Material parameters](shader-pipeline.md#cpu-materials-and-draw-preparation)
 Uploaded color textures have one mip level and take pixel bytes at creation.
 Metal samples both linear and sRGB RGBA8 uploads.
 See [shader texture sampling](shader-pipeline.md#mixed-resource-binding) for

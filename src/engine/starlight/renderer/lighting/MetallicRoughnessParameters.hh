@@ -5,6 +5,7 @@
 #include <string_view>
 
 #include "starlight/core/Core.hh"
+#include "starlight/math/Math.hh"
 
 namespace sl {
 
@@ -14,10 +15,14 @@ struct MetallicRoughnessParameters {
     f32 perceptualRoughness{1.0f};
     f32 metallic{0.0f};
     std::array<f32, 2> padding{};
+    Vec3f emissiveRadiance{0.0f};
+    f32 emissivePadding{0.0f};
 };
 
 static_assert(offsetof(MetallicRoughnessParameters, metallic) == 4);
 static_assert(offsetof(MetallicRoughnessParameters, padding) == 8);
-static_assert(sizeof(MetallicRoughnessParameters) == 16);
+static_assert(offsetof(MetallicRoughnessParameters, emissiveRadiance) == 16);
+static_assert(offsetof(MetallicRoughnessParameters, emissivePadding) == 28);
+static_assert(sizeof(MetallicRoughnessParameters) == 32);
 
 }  // namespace sl

@@ -183,6 +183,13 @@ TEST(MetallicRoughness, RendersDirectLightForOpaqueMaterials) {
         },
         LightingCase{"no light", {0.65f, 0.0f}, ortho, {0, 0, 0}, 0.0f},
         LightingCase{
+            "emission without lights",
+            {.emissiveRadiance = {0.5f, 0.25f, 0.125f}},
+            ortho,
+            {128, 64, 32},
+            0.0f
+        },
+        LightingCase{
             "light behind surface",
             {0.65f, 0.0f},
             ortho,
@@ -210,6 +217,9 @@ TEST(MetallicRoughness, RendersDirectLightForOpaqueMaterials) {
             },
         };
     };
+    auto emissivePoint =
+        pointAt("point light adds to emission", 1.0f, {71, 72, 145});
+    emissivePoint.surface.emissiveRadiance = {0.125f, 0.25f, 0.5f};
     const std::array pointCases{
         pointAt("point tint at one unit", 1.0f, {39, 8, 17}),
         pointAt("point falloff at two units", 2.0f, {9, 2, 4}),
@@ -217,6 +227,7 @@ TEST(MetallicRoughness, RendersDirectLightForOpaqueMaterials) {
         pointAt("point beyond range", 5.0f, {0, 0, 0}),
         pointAt("coincident point", 0.0f, {0, 0, 0}),
         pointAt("point inside near floor", 0.005f, {4, 1, 2}, 1e-5f),
+        emissivePoint,
     };
     const ShaderResourceDependencies sampledResources{
         .textures = {*white}, .samplers = {*sampler}

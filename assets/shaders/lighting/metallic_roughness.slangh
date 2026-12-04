@@ -6,6 +6,7 @@ struct MetallicRoughnessParameters {
     float perceptualRoughness;
     float metallic;
     float2 padding;
+    float4 emissiveRadiance;
 };
 ConstantBuffer<MetallicRoughnessParameters> surface;
 
@@ -111,5 +112,5 @@ float3 shadeMetallicRoughness(
             direct += response * pointColor.rgb * pointColor.w * attenuation * pointVisibility;
         }
     }
-    return direct;
+    return direct + surface.emissiveRadiance.rgb;
 }
