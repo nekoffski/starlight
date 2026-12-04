@@ -79,6 +79,7 @@ if (APPLE)
         STARLIGHT_POINT_SHADOW_VISIBILITY_SHADER="${PROJECT_SOURCE_DIR}/assets/shaders/tests/point_shadow_visibility.metallib"
         STARLIGHT_METALLIC_ROUGHNESS_SHADER="${PROJECT_SOURCE_DIR}/assets/shaders/metallic_roughness.metallib"
         STARLIGHT_METALLIC_ROUGHNESS_SHADOWED_SHADER="${PROJECT_SOURCE_DIR}/assets/shaders/metallic_roughness_shadowed.metallib"
+        STARLIGHT_TONE_MAPPING_SHADER="${PROJECT_SOURCE_DIR}/assets/shaders/postprocess/tone_mapping.metallib"
     )
 
     add_starlight_test(starlight-metal-texture-tests

@@ -127,6 +127,12 @@ head of the queue. FIFO command processing alone does
 not guarantee that a frame is recorded before a later destroy command.
 [Frame recorder contract](../src/engine/starlight/renderer/rhi/RenderDevice.hh)
 
+An accepted HDR frame carries the required surface and pixel extent. After
+acquiring the GPU slot, recording consumes a frame whose drawable vanished or
+changed size. It skips its passes and presentation. A busy slot still
+preserves the queued work for retry.
+[Drawable acquisition](../src/engine/starlight/renderer/frontend/DrawListEncoder.cpp)
+
 Sampled depth and color handles acquired from the pass recorder belong to that
 frame's recording callback. Use them for attachments and sampled dependencies
 within that recording. The Metal device owns their lifetime through GPU

@@ -82,6 +82,10 @@ class DepthRecorder : public RenderPassRecorder {
     Opt<ErrorCode> failure;
     u32 depthAcquisitions{0};
 
+    Result<Vec2u> acquireDrawableSize(SurfaceHandle) override {
+        return Error::unexpected(ErrorCode::notImplemented, "No drawable");
+    }
+
     Result<TextureHandle> acquireSampledDepthTexture(
         const DepthTextureDescription&
     ) override {

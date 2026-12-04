@@ -935,6 +935,7 @@ struct ShadowReceiverCase {
     std::array<int, 3> pointContribution{};
     std::vector<PointLight> pointLights;
     bool comparePointShadows{false};
+    bool hdr{false};
 };
 
 std::ostream& operator<<(
@@ -981,6 +982,23 @@ TEST_P(ShadowReceivers, PreparedForwardPassesMoveTheShadowWithTheCaster) {
         shaders[i] = *shader;
     }
     const auto& [caster, lit, unlit, shadowedLit] = shaders;
+    constexpr PrimitiveHandle compositePrimitive{2, 1};
+    ToneMappingSettings toneMapping{.fullscreenTriangle = compositePrimitive};
+    DeviceBufferHandle fullscreenVertices;
+    if (sample.hdr) {
+        if (not files.isFile(STARLIGHT_TONE_MAPPING_SHADER)) {
+            GTEST_SKIP() << "Compile the tone-mapping shader";
+        }
+        const auto description =
+            ShaderLoader::loadShaderDescription(STARLIGHT_TONE_MAPPING_SHADER);
+        ASSERT_TRUE(description) << description.error().message();
+        const auto shader = resources.createShader(*description);
+        ASSERT_TRUE(shader) << shader.error().message();
+        toneMapping.shader = *shader;
+        const auto triangle = test::uploadFullscreenTriangle(resources);
+        ASSERT_TRUE(triangle) << triangle.error().message();
+        fullscreenVertices = *triangle;
+    }
 
     const Vec3f lightDirection{0.0f, -0.8f, 0.6f};
     const auto normal = glm::normalize(lightDirection + Vec3f{0, 0, 1});
@@ -1015,7 +1033,9 @@ TEST_P(ShadowReceivers, PreparedForwardPassesMoveTheShadowWithTheCaster) {
 
     constexpr u32 size = 32;
     auto* description = MTL::TextureDescriptor::texture2DDescriptor(
-        MTL::PixelFormatBGRA8Unorm, size, size, false
+        sample.hdr ? MTL::PixelFormatBGRA8Unorm_sRGB
+                   : MTL::PixelFormatBGRA8Unorm,
+        size, size, false
     );
     description->setUsage(MTL::TextureUsageRenderTarget);
     description->setStorageMode(MTL::StorageModeShared);
@@ -1027,14 +1047,16 @@ TEST_P(ShadowReceivers, PreparedForwardPassesMoveTheShadowWithTheCaster) {
     color->setLoadAction(MTL::LoadActionClear);
     color->setStoreAction(MTL::StoreActionStore);
 
-    const auto cameraDepth =
-        resources.createDepthTexture({.width = size, .height = size});
-    ASSERT_TRUE(cameraDepth) << cameraDepth.error().message();
-    auto* depth = pass->depthAttachment();
-    depth->setTexture(resources.getTexture(*cameraDepth));
-    depth->setClearDepth(1.0);
-    depth->setLoadAction(MTL::LoadActionClear);
-    depth->setStoreAction(MTL::StoreActionDontCare);
+    if (not sample.hdr) {
+        const auto cameraDepth =
+            resources.createDepthTexture({.width = size, .height = size});
+        ASSERT_TRUE(cameraDepth) << cameraDepth.error().message();
+        auto* depth = pass->depthAttachment();
+        depth->setTexture(resources.getTexture(*cameraDepth));
+        depth->setClearDepth(1.0);
+        depth->setLoadAction(MTL::LoadActionClear);
+        depth->setStoreAction(MTL::StoreActionDontCare);
+    }
 
     ForwardShadowSettings settings{
         .rigidDepth = caster,
@@ -1057,7 +1079,8 @@ TEST_P(ShadowReceivers, PreparedForwardPassesMoveTheShadowWithTheCaster) {
             .resolution = 128,
         };
     }
-    const ForwardRenderPath path{settings};
+    const auto path = sample.hdr ? ForwardRenderPath::hdr(toneMapping, settings)
+                                 : ForwardRenderPath{settings};
     const RenderPath::ShaderLookup lookupShader =
         [&](ShaderHandle handle) -> const ShaderDescription* {
         const auto* shader = resources.getShader(handle);
@@ -1075,7 +1098,8 @@ TEST_P(ShadowReceivers, PreparedForwardPassesMoveTheShadowWithTheCaster) {
         .textures = {*white}, .samplers = {*sampler}
     };
     const auto makeItem = [&](PrimitiveHandle primitive, ShaderHandle shader,
-                              const Mat4f& transform) {
+                              const Mat4f& transform,
+                              Vec4f baseColor = Vec4f{1.0f}) {
         RenderItem item{
             .primitives = {{.primitive = primitive}},
             .shader = shader,
@@ -1085,7 +1109,7 @@ TEST_P(ShadowReceivers, PreparedForwardPassesMoveTheShadowWithTheCaster) {
                         "transform",
                         TransformParameters{.modelToWorld = transform}
                     ),
-                    ShaderParameterBlock::fromValue("baseColor", Vec4f{1.0f}),
+                    ShaderParameterBlock::fromValue("baseColor", baseColor),
                     ShaderParameterBlock::fromValue(
                         "draw", Vec4u{white->id, sampler->id, 0, 0}
                     ),
@@ -1120,26 +1144,38 @@ TEST_P(ShadowReceivers, PreparedForwardPassesMoveTheShadowWithTheCaster) {
         // view.
         const auto transform = glm::translate(identity, Vec3f{casterX, 0, 0});
         const PrimitiveHandle casterPrimitive{0, 1};
-        const auto casterShader = usesMetallicRoughness ? lit : unlit;
-        auto casterItem = makeItem(casterPrimitive, casterShader, transform);
+        const bool litCaster = usesMetallicRoughness && not sample.hdr;
+        const auto casterShader = litCaster ? lit : unlit;
+        const auto casterColor = sample.hdr ? Vec4f{0, 1, 0, 1} : Vec4f{1.0f};
+        auto casterItem =
+            makeItem(casterPrimitive, casterShader, transform, casterColor);
         casterItem.castsShadows = true;
+        std::vector<RenderItem> items{
+            makeItem(PrimitiveHandle{1, 1}, lit, identity),
+            std::move(casterItem)
+        };
+        if (sample.hdr) {
+            // Draw the far receiver second so the foreground needs depth.
+            std::swap(items.front(), items.back());
+        }
         const auto frame = path.prepare(
             {
                 .scene =
                     {
-                        .items =
-                            {makeItem(PrimitiveHandle{1, 1}, lit, identity),
-                             std::move(casterItem)},
+                        .items = std::move(items),
                         .directionalLights = {light},
                         .pointLights = std::move(pointLights),
                     },
-                .views = {{.target = SurfaceHandle{0}, .camera = camera}},
+                .views =
+                    {{.target = SurfaceHandle{0},
+                      .camera = camera,
+                      .drawableSize = {size, size}}},
                 .resources = materialResources,
             },
             lookupShader
         );
         ASSERT_TRUE(frame) << frame.error().message();
-        ASSERT_EQ(frame->passes.size(), pointShadows ? 8 : 2);
+        ASSERT_EQ(frame->passes.size(), (pointShadows ? 8u : 2u) + sample.hdr);
 
         RenderGraph graph;
         for (const auto& prepared : frame->passes) {
@@ -1157,10 +1193,15 @@ TEST_P(ShadowReceivers, PreparedForwardPassesMoveTheShadowWithTheCaster) {
                         std::span(frame->items)
                             .subspan(prepared.firstItem, prepared.itemCount);
                     for (const auto& item : items) {
+                        const auto primitive =
+                            item.primitives.front().primitive;
+                        const bool composite = primitive == compositePrimitive;
                         const auto pipeline = resources.createGraphicsPipeline({
                             .attachmentFormats = *formats,
                             .shader = item.shader,
-                            .vertexLayout = Vertex3::layout(),
+                            .vertexLayout =
+                                composite ? test::fullscreenTriangleLayout()
+                                          : Vertex3::layout(),
                             .depth = prepared.depth,
                         });
                         if (not pipeline) {
@@ -1182,9 +1223,10 @@ TEST_P(ShadowReceivers, PreparedForwardPassesMoveTheShadowWithTheCaster) {
                             }
                         }
                         const auto vertices =
-                            item.primitives.front().primitive == casterPrimitive
-                                ? *casterVertices
-                                : *receiverVertices;
+                            composite ? fullscreenVertices
+                                      : (primitive == casterPrimitive
+                                             ? *casterVertices
+                                             : *receiverVertices);
                         if (const auto r = drawVertices(
                                 encoder,
                                 {.pipeline = *pipeline, .vertices = vertices},
@@ -1204,7 +1246,8 @@ TEST_P(ShadowReceivers, PreparedForwardPassesMoveTheShadowWithTheCaster) {
         test::ReadbackPassRecorder readback{
             recorder, resources, *commands, *pass
         };
-        const auto r = graph.record(readback, frame->depthTextures);
+        const auto r =
+            graph.record(readback, frame->depthTextures, frame->colorTextures);
         ASSERT_TRUE(r) << r.error().message();
         depthTextures.finishRecording();
         commands->commit();
@@ -1219,6 +1262,14 @@ TEST_P(ShadowReceivers, PreparedForwardPassesMoveTheShadowWithTheCaster) {
         const auto intensity = [&](u32 x, u32 y) {
             return pixels[(y * size + x) * channels];
         };
+        if (sample.hdr) {
+            const u32 casterColumn = casterX < 0.0f ? 8 : 23;
+            const auto casterPixel = (16 * size + casterColumn) * channels;
+            // PBR Neutral desaturates linear green at unit intensity.
+            EXPECT_NEAR(pixels[casterPixel], 34, 2);
+            EXPECT_NEAR(pixels[casterPixel + 1], 241, 2);
+            EXPECT_NEAR(pixels[casterPixel + 2], 34, 2);
+        }
         if (sample.comparePointShadows) {
             const u8 topRed = pixels[(8 * size + 8) * channels + 2];
             const u8 bottomRed = pixels[(23 * size + 8) * channels + 2];
@@ -1294,6 +1345,17 @@ INSTANTIATE_TEST_SUITE_P(
                   .intensity = 4.0f,
                   .range = 6.0f}},
             .comparePointShadows = true,
+        },
+        ShadowReceiverCase{.name = "HdrDielectric", .lit = 118, .hdr = true},
+        ShadowReceiverCase{
+            .name = "HdrPointAndDirectionalShadows",
+            .pointLights =
+                {{.position = {-0.46875f, 0.85f, 1.4f},
+                  .color = {1.0f, 0.0f, 0.0f},
+                  .intensity = 4.0f,
+                  .range = 6.0f}},
+            .comparePointShadows = true,
+            .hdr = true,
         }
     ),
     [](const ::testing::TestParamInfo<ShadowReceiverCase>& info) {

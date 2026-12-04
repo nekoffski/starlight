@@ -28,6 +28,10 @@ class ReadbackPassRecorder : public RenderPassRecorder {
         return m_recorder.acquireSampledColorTexture(description);
     }
 
+    Result<Vec2u> acquireDrawableSize(SurfaceHandle surface) override {
+        return m_recorder.acquireDrawableSize(surface);
+    }
+
     Result<void> renderPass(
         const RenderPassDescription& pass, const RenderPassCallback& record
     ) override {

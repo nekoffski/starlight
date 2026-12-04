@@ -15,6 +15,7 @@ struct RenderView {
     // Shared blocks selected by name from each item's shader reflection.
     std::vector<ShaderParameterBlock> parameters;
     Opt<CameraMatrices> camera;
+    Vec2u drawableSize{};
 };
 
 struct RenderRequest {

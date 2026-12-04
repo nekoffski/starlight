@@ -126,6 +126,15 @@ Result<void> Renderer::submit(
 }
 
 Result<void> Renderer::validateFrame(const PreparedFrame& frame) {
+    if (const auto& drawable = frame.requiredDrawable) {
+        if (drawable->size.x == 0 || drawable->size.y == 0 ||
+            not m_device.hasSurface(drawable->surface)) {
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument,
+                "Invalid required frame drawable"
+            );
+        }
+    }
     FrameColorValidation colorPlan{frame.colorTextures, frame.depthTextures};
     for (const auto& pass : frame.passes) {
         if (const auto r = colorPlan.validatePass(pass.description); not r) {

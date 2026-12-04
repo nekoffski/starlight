@@ -89,6 +89,10 @@ class TestRecorder : public RenderPassRecorder {
     Opt<TextureFormat> resolvedColorFormat{TextureFormat::bgra8unorm};
     std::vector<Opt<DepthAttachment>> depthAttachments;
 
+    Result<Vec2u> acquireDrawableSize(SurfaceHandle) override {
+        return Error::unexpected(ErrorCode::notImplemented, "No drawable");
+    }
+
     Result<TextureHandle> acquireSampledDepthTexture(
         const DepthTextureDescription&
     ) override {

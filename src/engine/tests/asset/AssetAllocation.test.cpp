@@ -276,6 +276,10 @@ class PipelineDevice : public RenderDevice,
         }
         return r;
     }
+    Result<Vec2u> acquireDrawableSize(SurfaceHandle) override {
+        return Error::unexpected(ErrorCode::notImplemented, "No drawable");
+    }
+
     Result<TextureHandle> acquireSampledDepthTexture(
         const DepthTextureDescription&
     ) override {

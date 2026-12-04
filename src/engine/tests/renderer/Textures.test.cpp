@@ -191,15 +191,31 @@ class CapturedFrame : public sl::RenderPassRecorder,
     sl::TextureHandle frameColorTexture{27, 4};
     sl::TextureHandle frameDepthTexture{19, 3};
     sl::Opt<sl::RenderTarget> unavailableTarget;
+    sl::Opt<sl::Vec2u> drawableSize;
+    std::vector<sl::SurfaceHandle> drawableAcquisitions;
     sl::Error parameterError;
     bool pipelineBound{false};
     size_t indexedDraws{0};
 
+    sl::Result<sl::Vec2u> acquireDrawableSize(
+        sl::SurfaceHandle surface
+    ) override {
+        drawableAcquisitions.push_back(surface);
+        if (drawableSize) {
+            return *drawableSize;
+        }
+        return sl::Error::unexpected(
+            sl::ErrorCode::renderSurfaceNotDrawable, "No drawable"
+        );
+    }
+
     sl::Result<sl::TextureHandle> acquireSampledDepthTexture(
         const sl::DepthTextureDescription& description
     ) override {
+        const auto id =
+            frameDepthTexture.id + sl::u32(depthAcquisitions.size());
         depthAcquisitions.push_back(description);
-        return frameDepthTexture;
+        return sl::TextureHandle{id, frameDepthTexture.generation};
     }
 
     sl::Result<sl::TextureHandle> acquireSampledColorTexture(
@@ -1301,6 +1317,27 @@ TEST(RenderGraph, PublishesOneCubeAfterAllFacesStoreInTheCurrentRecording) {
     );
     EXPECT_EQ(frame.depthAcquisitions.size(), 2);
     EXPECT_TRUE(received.empty());
+
+    RenderGraph discardedCube;
+    for (const auto face : faces) {
+        discardedCube.addRenderPass(
+            {.frameDepthOutput =
+                 FrameDepthOutput{
+                     .id = cube,
+                     .target = face,
+                     .storeOp = face == CubeFace::negativeZ ? StoreOp::discard
+                                                            : StoreOp::store
+                 }},
+            recordFace
+        );
+    }
+    discardedCube.addRenderPass({.frameDepthReads = {read}}, recordRead);
+    const auto discarded = discardedCube.record(frame, depthTextures);
+    ASSERT_FALSE(discarded);
+    EXPECT_EQ(
+        discarded.error().message(), "Invalid frame depth store operation"
+    );
+    EXPECT_TRUE(received.empty());
 }
 
 TEST(RenderViews, ResolvesFrameDepthAfterABusySlotAndBindsItToTheConsumer) {
@@ -1923,6 +1960,184 @@ class ShadowDevice final : public RecordingDevice {
         EXPECT_EQ(programs.erase(handle), 1);
     }
 };
+
+TEST(ForwardHdr, DrawsOpaqueIntoMatchingColorAndDepthBeforeToneMapping) {
+    using namespace sl;
+    const auto hdr =
+        ForwardRenderPath::hdr({.shader = {2}, .fullscreenTriangle = {3}});
+    const SurfaceHandle surface{2};
+    const Vec4f clear{0.25f, 0.5f, 2.0f, 1.0f};
+    const auto sceneBlock =
+        ShaderParameterBlock::fromValue("scene", Vec4f{0.5f});
+    const CameraMatrices camera{.worldToView = Mat4f{2.0f}};
+    const RenderRequest request{
+        .scene = {.items = {{.shader = ShaderHandle{1}}}},
+        .views = {{
+            .target = surface,
+            .parameters = {sceneBlock},
+            .camera = camera,
+            .drawableSize = {80, 60},
+        }},
+        .clearColor = clear,
+    };
+
+    const auto frame = hdr.prepare(request, {});
+    ASSERT_TRUE(frame) << frame.error().message();
+    ASSERT_EQ(frame->passes.size(), 2);
+    ASSERT_EQ(frame->items.size(), 2);
+    EXPECT_EQ(frame->items[0].shader, ShaderHandle{1});
+    EXPECT_EQ(frame->items[1].shader, ShaderHandle{2});
+    EXPECT_EQ(
+        frame->colorTextures,
+        (std::vector<ColorTextureDescription>{{.width = 80, .height = 60}})
+    );
+    EXPECT_EQ(
+        frame->depthTextures,
+        (std::vector<DepthTextureDescription>{{.width = 80, .height = 60}})
+    );
+
+    const auto& opaque = frame->passes[0];
+    EXPECT_TRUE(opaque.description.colorAttachments.empty());
+    EXPECT_FALSE(opaque.description.depthAttachment);
+    ASSERT_TRUE(opaque.description.frameColorOutput);
+    EXPECT_EQ(opaque.description.frameColorOutput->clearColor, clear);
+    EXPECT_EQ(opaque.description.frameColorOutput->storeOp, StoreOp::store);
+    ASSERT_TRUE(opaque.description.frameDepthOutput);
+    EXPECT_EQ(opaque.description.frameDepthOutput->id.value, 0);
+    EXPECT_EQ(opaque.description.frameDepthOutput->storeOp, StoreOp::discard);
+    EXPECT_EQ(opaque.depth.compare, DepthCompare::less);
+    EXPECT_TRUE(opaque.depth.writeEnabled);
+    EXPECT_EQ(opaque.firstItem, 0);
+    EXPECT_EQ(opaque.itemCount, 1);
+    ASSERT_EQ(opaque.parameters.size(), 4);
+    EXPECT_EQ(opaque.parameters[0].bytes, sceneBlock.bytes);
+    EXPECT_EQ(
+        opaque.parameters[1].bytes,
+        ShaderParameterBlock::fromValue("view", camera).bytes
+    );
+
+    const auto& composite = frame->passes[1];
+    ASSERT_TRUE(composite.description.frameColorRead);
+    EXPECT_EQ(
+        composite.description.frameColorRead->id,
+        opaque.description.frameColorOutput->id
+    );
+    ASSERT_EQ(composite.description.colorAttachments.size(), 1);
+    const auto& output = composite.description.colorAttachments.front();
+    EXPECT_EQ(std::get<SurfaceHandle>(output.target), surface);
+    EXPECT_EQ(output.storeOp, StoreOp::store);
+    EXPECT_EQ(composite.firstItem, 1);
+    EXPECT_EQ(composite.itemCount, 1);
+}
+
+TEST(ForwardHdr, RejectsInvalidViewsBeforeQueueing) {
+    using namespace sl;
+    RecordingDevice device;
+    Renderer renderer{{}, device};
+    const auto hdr = ForwardRenderPath::hdr({});
+    const auto rejects = [&](const RenderRequest& request,
+                             std::string_view message) {
+        const auto r = renderer.submit(request, hdr);
+        ASSERT_FALSE(r);
+        EXPECT_EQ(r.error().message(), message);
+        EXPECT_FALSE(renderer.tick());
+        EXPECT_TRUE(device.frame.drawableAcquisitions.empty());
+    };
+    rejects({}, "HDR requires exactly one view");
+    rejects(
+        {.views = {{.target = {0}}, {.target = {1}}}},
+        "HDR requires exactly one view"
+    );
+    rejects({.views = {{.target = {0}}}}, "Invalid color texture description");
+}
+
+TEST(ForwardHdr, DropsUnavailableAndResizedFramesBeforeAnyAllocation) {
+    using namespace sl;
+    ShadowDevice device;
+    const ShaderHandle compositeShader{14, 1};
+    device.programs.emplace(
+        compositeShader, ShaderDescription{
+                             .vertexInputs = ShaderVertexInputs{},
+                             .uniforms =
+                                 {{1, sizeof(Vec4u), "sceneColorIndex"},
+                                  {2, sizeof(Vec4f), "toneMapping"}},
+                             .resourceTables = {
+                                 {.arrays = {
+                                      {.kind = ShaderResourceKind::colorTexture,
+                                       .count = resourceTableCapacity}
+                                  }}
+                             },
+                         }
+    );
+    Renderer renderer{{}, device};
+    const auto primitive = renderer.createPrimitive(ProceduralGeometry::cube());
+    ASSERT_TRUE(primitive) << primitive.error().message();
+    const auto path = ForwardRenderPath::hdr(
+        {.shader = compositeShader, .fullscreenTriangle = *primitive},
+        testShadowSettings
+    );
+    auto request = shadowRequest(*primitive);
+    request.views.front().drawableSize = {80, 60};
+    const auto queued = renderer.submit(request, path);
+    ASSERT_TRUE(queued) << queued.error().message();
+
+    device.busyAttempts = 1;
+    EXPECT_TRUE(renderer.tick());
+    EXPECT_TRUE(device.frame.drawableAcquisitions.empty());
+    EXPECT_TRUE(renderer.tick());
+    EXPECT_FALSE(renderer.tick());
+    ASSERT_EQ(device.frame.drawableAcquisitions.size(), 1);
+    EXPECT_FALSE(device.recordingError.valid());
+    EXPECT_TRUE(device.frame.colorAcquisitions.empty());
+    EXPECT_TRUE(device.frame.depthAcquisitions.empty());
+
+    const auto resized = renderer.submit(request, path);
+    ASSERT_TRUE(resized) << resized.error().message();
+    device.frame.drawableSize = Vec2u{120, 90};
+    EXPECT_TRUE(renderer.tick());
+    EXPECT_FALSE(renderer.tick());
+    ASSERT_EQ(device.frame.drawableAcquisitions.size(), 2);
+    EXPECT_FALSE(device.recordingError.valid());
+    EXPECT_TRUE(device.frame.colorAcquisitions.empty());
+    EXPECT_TRUE(device.frame.depthAcquisitions.empty());
+    EXPECT_TRUE(device.frame.targets.empty());
+
+    request.views.front().drawableSize = *device.frame.drawableSize;
+    const auto recovered = renderer.submit(request, path);
+    ASSERT_TRUE(recovered) << recovered.error().message();
+    EXPECT_TRUE(renderer.tick());
+    EXPECT_FALSE(renderer.tick());
+    EXPECT_FALSE(device.recordingError.valid())
+        << device.recordingError.message();
+    EXPECT_EQ(
+        device.frame.drawableAcquisitions,
+        (std::vector<SurfaceHandle>{{0}, {0}, {0}})
+    );
+    EXPECT_EQ(
+        device.frame.colorAcquisitions,
+        (std::vector<ColorTextureDescription>{{.width = 120, .height = 90}})
+    );
+    EXPECT_EQ(
+        device.frame.depthAcquisitions,
+        (std::vector<DepthTextureDescription>{
+            {.width = 32, .height = 32}, {.width = 120, .height = 90}
+        })
+    );
+    ASSERT_EQ(device.frame.depthAttachments.size(), 2);
+    EXPECT_EQ(device.frame.depthAttachments.front().storeOp, StoreOp::store);
+    EXPECT_EQ(device.frame.depthAttachments.back().storeOp, StoreOp::discard);
+    EXPECT_EQ(
+        device.frame.targets,
+        (std::vector<RenderTarget>{
+            device.frame.frameColorTexture, SurfaceHandle{0}
+        })
+    );
+    ASSERT_FALSE(device.frame.sampledResources.empty());
+    EXPECT_EQ(
+        device.frame.sampledResources.back().textures,
+        std::vector{device.frame.frameColorTexture}
+    );
+}
 
 TEST(
     ForwardShadows,

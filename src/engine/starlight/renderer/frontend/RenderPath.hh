@@ -15,6 +15,11 @@ struct PreparedPass {
     u64 itemCount{0};
 };
 
+struct DrawableExtent {
+    SurfaceHandle surface;
+    Vec2u size;
+};
+
 struct PreparedFrame {
     std::vector<RenderItem> items;
     std::vector<PreparedPass> passes;
@@ -23,6 +28,8 @@ struct PreparedFrame {
     ShaderResourceDependencies resources;
     // FrameColorId is an index into this list.
     std::vector<ColorTextureDescription> colorTextures;
+    // Drop this frame if the acquired drawable differs from the view snapshot.
+    Opt<DrawableExtent> requiredDrawable;
 };
 
 class RenderPath {

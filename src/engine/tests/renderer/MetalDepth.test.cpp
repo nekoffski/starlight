@@ -83,6 +83,13 @@ TEST(MetalDepth, RecordsDepthPassThroughSurfaceRecorder) {
     auto* commands = context.commandQueue().commandBuffer();
     sl::MetalFrameTextures depthTextures{resources};
     sl::MetalRenderPassRecorder recorder{resources, commands, depthTextures};
+    const auto preflight = recorder.acquireDrawableSize(*surface);
+    ASSERT_TRUE(preflight) << preflight.error().message();
+    EXPECT_EQ(*preflight, (sl::Vec2u{8, 8}));
+    provider->getLayer()->setDrawableSize(CGSize{16, 16});
+    const auto acquired = recorder.acquireDrawableSize(*surface);
+    ASSERT_TRUE(acquired) << acquired.error().message();
+    EXPECT_EQ(*acquired, *preflight);
     const sl::RenderPassDescription pass{
         .colorAttachments = std::span(&color, 1),
         .depthAttachment = sl::DepthAttachment{}

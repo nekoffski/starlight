@@ -14,6 +14,9 @@ class RenderPassRecorder : public kc::NonCopyable, public kc::NonMovable {
    public:
     virtual ~RenderPassRecorder() = default;
 
+    // Reserve the drawable for this recording and return its actual pixel size.
+    virtual Result<Vec2u> acquireDrawableSize(SurfaceHandle surface) = 0;
+
     // Each acquisition returns a distinct handle within this frame's recording.
     // The backend retains the allocation through GPU completion.
     virtual Result<TextureHandle> acquireSampledDepthTexture(

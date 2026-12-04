@@ -15,6 +15,19 @@ DrawListEncoder::DrawListEncoder(
 Result<void> DrawListEncoder::encode(
     RenderPassRecorder& recorder, const PreparedFrame& frame
 ) {
+    if (const auto& drawable = frame.requiredDrawable) {
+        const auto size = recorder.acquireDrawableSize(drawable->surface);
+        if (not size) {
+            if (size.error().code() == ErrorCode::renderSurfaceNotDrawable) {
+                return {};
+            }
+            return Error::unexpected(size.error());
+        }
+        if (*size != drawable->size) {
+            return {};
+        }
+    }
+
     RenderGraph graph;
     for (const auto& pass : frame.passes) {
         const auto items =

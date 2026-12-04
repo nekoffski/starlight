@@ -1,5 +1,6 @@
 #include "MetalRenderPassRecorder.hh"
 
+#include <algorithm>
 #include <kcore/Functional.hh>
 
 #include "MetalRenderPass.hh"
@@ -13,6 +14,17 @@ MetalRenderPassRecorder::MetalRenderPassRecorder(
     : m_resourcePool(resourcePool),
       m_commandBuffer(commandBuffer),
       m_textures(textures) {}
+
+Result<Vec2u> MetalRenderPassRecorder::acquireDrawableSize(
+    SurfaceHandle surface
+) {
+    const auto drawable = acquireSurface(surface);
+    if (not drawable) {
+        return Error::unexpected(drawable.error());
+    }
+    const auto* texture = (*drawable)->texture();
+    return Vec2u{u32(texture->width()), u32(texture->height())};
+}
 
 Result<TextureHandle> MetalRenderPassRecorder::acquireSampledDepthTexture(
     const DepthTextureDescription& description
@@ -229,12 +241,31 @@ Result<void> MetalRenderPassRecorder::renderPass(
     MetalRenderPassEncoder encoder{
         m_resourcePool, nativeEncoder, *renderPass, depthTexture
     };
-    return record(encoder);
+    if (const auto r = record(encoder); not r) {
+        return r;
+    }
+
+    for (const auto& attachment : description.colorAttachments) {
+        if (const auto* surface =
+                std::get_if<SurfaceHandle>(&attachment.target)) {
+            const auto acquired = std::ranges::find(
+                m_acquiredSurfaces, *surface, &AcquiredSurface::handle
+            );
+            log::expect(
+                acquired != m_acquiredSurfaces.end(),
+                "Missing acquired drawable"
+            );
+            acquired->shouldPresent = attachment.storeOp == StoreOp::store;
+        }
+    }
+    return {};
 }
 
 void MetalRenderPassRecorder::schedulePresentations() {
     for (const auto& surface : m_acquiredSurfaces) {
-        m_commandBuffer->presentDrawable(surface.drawable);
+        if (surface.shouldPresent) {
+            m_commandBuffer->presentDrawable(surface.drawable);
+        }
     }
 }
 

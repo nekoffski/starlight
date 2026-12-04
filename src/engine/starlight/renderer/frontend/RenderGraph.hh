@@ -23,6 +23,7 @@ struct FrameDepthOutput {
     FrameDepthId id;
     std::variant<WholeTexture2D, CubeFace> target{WholeTexture2D{}};
     f32 clearDepth{1.0f};
+    StoreOp storeOp{StoreOp::store};
 
     Result<void> validate(
         std::span<const DepthTextureDescription> depthTextures

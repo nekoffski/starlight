@@ -83,7 +83,7 @@ Result<DepthAttachment> resolveFrameDepthWrite(
         .target = DepthTexture2D{*state.handle},
         .format = description.format,
         .clearDepth = output.clearDepth,
-        .storeOp = StoreOp::store,
+        .storeOp = output.storeOp,
     };
     if (face) {
         attachment.target = DepthCubeFace{*state.handle, *face};
@@ -223,6 +223,14 @@ Result<void> FrameDepthOutput::validate(
     if (face && u32(*face) >= cubeFaceCount) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument, "Invalid frame depth cube face"
+        );
+    }
+    const bool validStoreOp =
+        storeOp == StoreOp::store || (not face && storeOp == StoreOp::discard);
+    if (not validStoreOp) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Invalid frame depth store operation"
         );
     }
     return texture.validate();

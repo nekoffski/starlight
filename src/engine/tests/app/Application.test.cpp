@@ -6,6 +6,7 @@
 
 #include "starlight/camera/EulerCamera.hh"
 #include "starlight/platform/metal/Metal.hh"
+#include "starlight/renderer/frontend/ForwardRenderPath.hh"
 #include "starlight/scene/Scene.hh"
 #include "starlight/window/Window.hh"
 
@@ -99,12 +100,19 @@ TEST(Application, UsesTheSuppliedWindowSizeAndTargetForDrawing) {
     const RenderWindow renderWindow{window, SurfaceHandle{}};
     const Scene scene;
     const EulerCamera camera;
+    const DrawOptions hdr{
+        .path = std::make_shared<const ForwardRenderPath>(
+            ForwardRenderPath::hdr({})
+        )
+    };
 
     for (const auto size : {Vec2u{0, 1}, Vec2u{1, 0}}) {
         window.drawable = size;
-        const auto draw = app.draw(renderWindow, scene, camera);
-        ASSERT_TRUE(draw);
-        EXPECT_EQ(*draw, DrawOutcome::zeroDrawableSize);
+        for (const auto& options : {DrawOptions{}, hdr}) {
+            const auto draw = app.draw(renderWindow, scene, camera, options);
+            ASSERT_TRUE(draw);
+            EXPECT_EQ(*draw, DrawOutcome::zeroDrawableSize);
+        }
     }
 
     window.drawable = {16, 9};
@@ -112,6 +120,10 @@ TEST(Application, UsesTheSuppliedWindowSizeAndTargetForDrawing) {
     ASSERT_FALSE(draw);
     EXPECT_EQ(draw.error().code(), kc::ErrorCode::invalidArgument);
     EXPECT_EQ(draw.error().message(), "Invalid view surface");
+
+    const auto hdrDraw = app.draw(renderWindow, scene, camera, hdr);
+    ASSERT_FALSE(hdrDraw);
+    EXPECT_EQ(hdrDraw.error().message(), "Invalid required frame drawable");
 }
 
 }  // namespace

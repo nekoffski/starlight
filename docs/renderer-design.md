@@ -138,7 +138,8 @@ The one-argument submission uses an ordinary `ForwardRenderPath`.
 During acceptance, the path prepares a `PreparedFrame` with owned attachments,
 pass parameters, draw items and sampled dependencies. Each pass selects a range
 from the frame's draw items. The renderer validates and queues this plan. The
-graph resolves depth dependencies and records the prepared passes.
+graph resolves frame-local color and depth dependencies and records the
+prepared passes.
 
 [`ForwardRenderPath`](../src/engine/starlight/renderer/frontend/ForwardRenderPath.cpp)
 packs finite typed camera matrices into each view's `view` block and orders the
@@ -158,13 +159,26 @@ The forward path also accepts up to one [`PointLight`](../src/engine/starlight/r
 by value in `RenderScene::pointLights`. The lighting module validates the
 descriptor and packs the world position, range, color, and intensity into
 `forwardPointLight` for opaque draws. An empty list supplies zero point-light
-intensity. See the
-[shader pipeline](shader-pipeline.md#point-light) for attenuation and binding.
+intensity. See the [shader pipeline](shader-pipeline.md#point-light) for
+attenuation and binding.
 
 For each view, the path adds one opaque pass and supplies its depth-test and
 write policy. Its attachment uses the request's clear color, `LoadOp::clear`,
 and `StoreOp::store`. The path schedules shared point-shadow passes first and
 each directional-shadow pass before the opaque pass that samples it.
+
+The direct recipe draws opaque items to the surface with surface depth.
+Callers can choose `ForwardRenderPath::hdr(toneMapping)` in `DrawOptions.path`
+and optionally supply shadow settings. The HDR recipe requires one view with
+a valid pixel extent, captured by `Application::draw()` with the camera
+matrices. Its opaque pass stores linear color in an `RGBA16Float` target and
+discards its matching D32 attachment after depth testing. Shadow maps keep
+their stored depth. The frontend passes the stored color ID and the view
+surface to the tone-mapping helper, which builds the final fullscreen pass.
+The caller retains the tone-mapping shader and triangle through acceptance.
+[Forward path](../src/engine/starlight/renderer/frontend/ForwardRenderPath.cpp) ·
+[Application draw](../src/engine/starlight/app/Application.cpp) ·
+[Tone-mapping shader contract](shader-pipeline.md#tone-mapping)
 
 The sandbox creates its own `ForwardRenderPath` after its shader assets are
 published and supplies it through
@@ -298,12 +312,20 @@ For a surface pass, the Metal recorder gets a drawable from the surface layer
 when it needs the attachment. It reuses that drawable if another pass in the
 same frame uses the same surface. It creates a Metal render encoder, translates
 the pass's load and store operations, records the callback, and ends the
-encoder. After all passes are recorded, it schedules presentation of acquired
-drawables and commits the command buffer. Submission returns after commit;
-GPU completion happens later.
+encoder. It schedules presentation when a drawable's last successful surface
+pass stores color, then commits the command buffer. Submission returns after
+commit. GPU completion happens later.
 
-If a surface has no drawable, the recorder returns `renderSurfaceNotDrawable`.
-The forward path marks its opaque surface passes to skip on this error. Required
+HDR recording reserves the drawable before graph execution and compares its
+actual size with the queued view. A missing or differently sized drawable
+consumes the queued frame without allocating HDR or shadow textures or
+presenting. A later frame uses its own view snapshot.
+[Drawable check](../src/engine/starlight/renderer/frontend/DrawListEncoder.cpp) ·
+[Presentation](../src/engine/starlight/platform/metal/MetalRenderPassRecorder.cpp)
+
+If a direct surface has no drawable, the recorder returns
+`renderSurfaceNotDrawable`. The forward path marks its direct opaque passes
+to skip on this error. Required
 passes propagate the error, and other recording failures stop the frame.
 Metal commits the command buffer only after successful recording. On shutdown,
 `RenderingSystem` stops the executor and waits for the device's frame slots to

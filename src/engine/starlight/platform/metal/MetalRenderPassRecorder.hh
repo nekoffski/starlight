@@ -12,6 +12,7 @@ class MetalRenderPassRecorder : public RenderPassRecorder {
     struct AcquiredSurface {
         SurfaceHandle handle;
         CA::MetalDrawable* drawable;
+        bool shouldPresent{false};
     };
 
    public:
@@ -19,6 +20,8 @@ class MetalRenderPassRecorder : public RenderPassRecorder {
         MetalResourcePool& resourcePool, MTL::CommandBuffer* commandBuffer,
         MetalFrameTextures& textures
     );
+
+    Result<Vec2u> acquireDrawableSize(SurfaceHandle surface) override;
 
     Result<TextureHandle> acquireSampledDepthTexture(
         const DepthTextureDescription& description

@@ -92,12 +92,15 @@ Result<DrawOutcome> Application::draw(
         return Error::unexpected(matrices.error());
     }
 
-    const auto request =
-        RenderRequestBuilder{}
-            .addView({.target = renderWindow.target, .camera = *matrices})
-            .setClearColor(options.clearColor)
-            .addScene(scene)
-            .build();
+    const auto request = RenderRequestBuilder{}
+                             .addView(
+                                 {.target = renderWindow.target,
+                                  .camera = *matrices,
+                                  .drawableSize = size}
+                             )
+                             .setClearColor(options.clearColor)
+                             .addScene(scene)
+                             .build();
     if (not request) {
         return Error::unexpected(request.error());
     }
