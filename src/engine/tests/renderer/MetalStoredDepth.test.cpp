@@ -1082,8 +1082,13 @@ TEST_P(ShadowReceivers, PreparedForwardPassesMoveTheShadowWithTheCaster) {
             .resolution = 128,
         };
     }
-    const auto path = sample.hdr ? ForwardRenderPath::hdr(toneMapping, settings)
-                                 : ForwardRenderPath{settings};
+    ForwardRenderPathBuilder builder;
+    builder.enableShadows(settings);
+    if (sample.hdr) {
+        builder.useToneMapping(toneMapping);
+    }
+    const auto path = builder.build();
+    ASSERT_TRUE(path) << path.error().message();
     const RenderPath::ShaderLookup lookupShader =
         [&](ShaderHandle handle) -> const ShaderDescription* {
         const auto* shader = resources.getShader(handle);
@@ -1162,7 +1167,7 @@ TEST_P(ShadowReceivers, PreparedForwardPassesMoveTheShadowWithTheCaster) {
             // Draw the far receiver second so the foreground needs depth.
             std::swap(items.front(), items.back());
         }
-        const auto frame = path.prepare(
+        const auto frame = path->prepare(
             {
                 .scene =
                     {

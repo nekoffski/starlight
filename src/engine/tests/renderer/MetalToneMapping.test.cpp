@@ -35,7 +35,7 @@ Result<GraphicsPipelineHandle> createHdrProducer(
                 float3(as_type<float>(0x7fc00000u), 0.25, -2)
             };
             const uint2 texel(uint(position.x), uint(position.y));
-            return float4(patches[texel.y * 4 + texel.x], 0);
+            return float4(patches[min(texel.y, 1u) * 4 + texel.x], 0);
         }
     )";
     NS::Error* error = nullptr;
@@ -69,6 +69,26 @@ struct TestTriangle {
     DeviceBufferHandle vertices;
     DeviceBufferHandle indices;
 };
+
+Result<TestTriangle> uploadIndexedFullscreenTriangle(
+    MetalResourcePool& resources
+) {
+    const auto vertices = test::uploadFullscreenTriangle(resources);
+    if (not vertices) {
+        return Error::unexpected(vertices.error());
+    }
+    const std::array<u32, 3> indices{0, 1, 2};
+    Bytes indexBytes(sizeof(indices));
+    std::memcpy(indexBytes.data(), indices.data(), indexBytes.size());
+    const auto indexBuffer = resources.createBuffer(
+        {.usage = DeviceBufferUsage::indexBuffer,
+         .bytes = std::move(indexBytes)}
+    );
+    if (not indexBuffer) {
+        return Error::unexpected(indexBuffer.error());
+    }
+    return TestTriangle{*vertices, *indexBuffer};
+}
 
 Result<void> drawTriangle(
     RenderPassEncoder& encoder, GraphicsPipelineHandle pipeline,
@@ -126,17 +146,8 @@ TEST(MetalToneMapping, MapsHdrPatchesToLinearAndSrgbTargets) {
     ASSERT_TRUE(shader) << shader.error().message();
     const auto consumer = resources.createShader(*shader);
     ASSERT_TRUE(consumer) << consumer.error().message();
-    const auto vertices = test::uploadFullscreenTriangle(resources);
-    ASSERT_TRUE(vertices) << vertices.error().message();
-    const std::array<u32, 3> indices{0, 1, 2};
-    Bytes indexBytes(sizeof(indices));
-    std::memcpy(indexBytes.data(), indices.data(), indexBytes.size());
-    const auto indexBuffer = resources.createBuffer(
-        {.usage = DeviceBufferUsage::indexBuffer,
-         .bytes = std::move(indexBytes)}
-    );
-    ASSERT_TRUE(indexBuffer) << indexBuffer.error().message();
-    const TestTriangle triangle{*vertices, *indexBuffer};
+    const auto triangle = uploadIndexedFullscreenTriangle(resources);
+    ASSERT_TRUE(triangle) << triangle.error().message();
 
     // Rounded RGB from the Khronos equations, in source patch order.
     const std::array cases{
@@ -184,21 +195,26 @@ TEST(MetalToneMapping, MapsHdrPatchesToLinearAndSrgbTargets) {
     for (const auto& testCase : cases) {
         SCOPED_TRACE(testCase.nativeFormat);
         SCOPED_TRACE(testCase.exposure);
+        const ToneMappingInputs inputs{
+            .destination = {0},
+            .sceneColor = sceneColor,
+            .bloomColor = sceneColor
+        };
         const auto toneMapping = prepareToneMapping(
-            {0}, sceneColor, 0,
-            {.shader = *consumer,
-             .fullscreenTriangle = {0},
-             .exposure = testCase.exposure}
+            inputs, {.shader = *consumer,
+                     .fullscreenTriangle = {0},
+                     .exposure = testCase.exposure}
         );
         ASSERT_TRUE(toneMapping) << toneMapping.error().message();
         const auto& description = toneMapping->pass.description;
-        ASSERT_EQ(description.frameColorReads.size(), 1);
-        const auto indexBlock = std::ranges::find(
-            shader->uniforms, description.frameColorReads.front().parameterName,
-            &ShaderUniform::name
-        );
-        ASSERT_NE(indexBlock, shader->uniforms.end());
-        EXPECT_EQ(indexBlock->size, sizeof(Vec4u));
+        ASSERT_EQ(description.frameColorReads.size(), 2);
+        for (const auto& read : description.frameColorReads) {
+            const auto indexBlock = std::ranges::find(
+                shader->uniforms, read.parameterName, &ShaderUniform::name
+            );
+            ASSERT_NE(indexBlock, shader->uniforms.end());
+            EXPECT_EQ(indexBlock->size, sizeof(Vec4u));
+        }
         ASSERT_EQ(shader->resourceTables.size(), 1);
         ASSERT_EQ(shader->resourceTables.front().arrays.size(), 1);
         const auto& array = shader->resourceTables.front().arrays.front();
@@ -231,22 +247,26 @@ TEST(MetalToneMapping, MapsHdrPatchesToLinearAndSrgbTargets) {
             {.frameColorOutput = FrameColorOutput{.id = sceneColor}},
             [&](
                 RenderPassEncoder& encoder, std::span<const FrameTextureBinding>
-            ) { return drawTriangle(encoder, *producer, triangle, {}); }
+            ) { return drawTriangle(encoder, *producer, *triangle, {}); }
         );
         graph.addRenderPass(
             description,
             [&](RenderPassEncoder& encoder,
                 std::span<const FrameTextureBinding> bindings) -> Result<void> {
-                if (bindings.size() != 1) {
+                if (bindings.size() != 2 ||
+                    bindings.front().texture != bindings.back().texture) {
                     return Error::unexpected(
                         ErrorCode::renderEncodingFailed,
-                        "Expected a stored HDR color binding"
+                        "Expected both tone-mapping inputs to bind HDR scene "
+                        "color"
                     );
                 }
                 auto blocks = toneMapping->item.parameters;
-                blocks.push_back(bindings.front().parameter);
+                for (const auto& binding : bindings) {
+                    blocks.push_back(binding.parameter);
+                }
                 return drawTriangle(
-                    encoder, *pipeline, triangle, blocks,
+                    encoder, *pipeline, *triangle, blocks,
                     {.textures = {bindings.front().texture}}
                 );
             }
@@ -279,6 +299,143 @@ TEST(MetalToneMapping, MapsHdrPatchesToLinearAndSrgbTargets) {
                 );
             }
             EXPECT_EQ(bytes[pixel * 4 + 3], 255);
+        }
+    }
+}
+
+TEST(MetalToneMapping, UpsamplesAndAddsBloomBeforeExposure) {
+    auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+    auto available = NS::TransferPtr(MTL::CreateSystemDefaultDevice());
+    if (not available || not available->supportsFamily(MTL::GPUFamilyMetal3)) {
+        GTEST_SKIP() << "A Metal 3 device is required";
+    }
+    if (not kc::FileSystem{}.isFile(STARLIGHT_TONE_MAPPING_SHADER)) {
+        GTEST_SKIP() << "Compile the tone-mapping shader";
+    }
+    MetalContext context;
+    MetalResourcePool resources{{}, context};
+    const auto producer = createHdrProducer(context, resources);
+    ASSERT_TRUE(producer) << producer.error().message();
+    const auto triangle = uploadIndexedFullscreenTriangle(resources);
+    ASSERT_TRUE(triangle) << triangle.error().message();
+    const auto shader =
+        ShaderLoader::loadShaderDescription(STARLIGHT_TONE_MAPPING_SHADER);
+    ASSERT_TRUE(shader) << shader.error().message();
+    const auto composite = resources.createShader(*shader);
+    ASSERT_TRUE(composite) << composite.error().message();
+    const auto pipeline = resources.createGraphicsPipeline({
+        .attachmentFormats = {.color = TextureFormat::bgra8unorm},
+        .shader = *composite,
+        .vertexLayout = test::fullscreenTriangleLayout(),
+    });
+    ASSERT_TRUE(pipeline) << pipeline.error().message();
+
+    constexpr ColorTextureDescription oddScene{.width = 4, .height = 3};
+    auto* description = MTL::TextureDescriptor::texture2DDescriptor(
+        MTL::PixelFormatBGRA8Unorm, oddScene.width, oddScene.height, false
+    );
+    description->setUsage(MTL::TextureUsageRenderTarget);
+    description->setStorageMode(MTL::StorageModeShared);
+    const auto output =
+        NS::TransferPtr(context.device().newTexture(description));
+    ASSERT_TRUE(output);
+    auto* pass = MTL::RenderPassDescriptor::renderPassDescriptor();
+    pass->colorAttachments()->object(0)->setTexture(output.get());
+    pass->colorAttachments()->object(0)->setStoreAction(MTL::StoreActionStore);
+
+    struct Sample {
+        f32 strength;
+        f32 exposure;
+        int nearHighlight;
+        Rgb centerBlend;
+    };
+    // At (1, 0) the scene has 0.5 and reconstruction yields 0.125 bloom.
+    // At (1, 1) it also interpolates between differently tinted bloom rows.
+    constexpr std::array samples{
+        Sample{0.0f, 1.0f, 117, {0, 191, 32}},
+        Sample{0.5f, 1.0f, 133, {135, 214, 37}},
+        Sample{0.5f, 0.5f, 62, {66, 107, 14}},
+    };
+    constexpr FrameColorId bloomColor{1};
+    constexpr std::array colors{
+        oddScene, ColorTextureDescription{.width = 2, .height = 2}
+    };
+    const auto writeHdr = [&](RenderPassEncoder& encoder,
+                              std::span<const FrameTextureBinding>) {
+        return drawTriangle(encoder, *producer, *triangle, {});
+    };
+    MetalFrameTextures textures{resources};
+    for (const auto& sample : samples) {
+        SCOPED_TRACE(sample.exposure);
+        SCOPED_TRACE(sample.strength);
+        const ToneMappingInputs inputs{
+            .destination = {0},
+            .sceneColor = sceneColor,
+            .bloomColor = bloomColor,
+            .bloomStrength = sample.strength,
+        };
+        const ToneMappingSettings settings{
+            .shader = *composite,
+            .fullscreenTriangle = {0},
+            .exposure = sample.exposure,
+        };
+        const auto toneMapping = prepareToneMapping(inputs, settings);
+        ASSERT_TRUE(toneMapping) << toneMapping.error().message();
+        RenderGraph graph;
+        graph.addRenderPass(
+            {.frameColorOutput = FrameColorOutput{.id = sceneColor}}, writeHdr
+        );
+        graph.addRenderPass(
+            {.frameColorOutput = FrameColorOutput{.id = bloomColor}}, writeHdr
+        );
+        graph.addRenderPass(
+            toneMapping->pass.description,
+            [&](RenderPassEncoder& encoder,
+                std::span<const FrameTextureBinding> bindings) -> Result<void> {
+                auto blocks = toneMapping->item.parameters;
+                ShaderResourceDependencies sampled;
+                for (const auto& binding : bindings) {
+                    blocks.push_back(binding.parameter);
+                    sampled.textures.push_back(binding.texture);
+                }
+                return drawTriangle(
+                    encoder, *pipeline, *triangle, blocks, sampled
+                );
+            }
+        );
+
+        auto* commands = context.commandQueue().commandBuffer();
+        ASSERT_NE(commands, nullptr);
+        MetalRenderPassRecorder recorder{resources, commands, textures};
+        test::ReadbackPassRecorder readback{
+            recorder, resources, *commands, *pass
+        };
+        const auto r = graph.record(readback, {}, colors);
+        ASSERT_TRUE(r) << r.error().message();
+        textures.finishRecording();
+        commands->commit();
+        commands->waitUntilCompleted();
+        ASSERT_EQ(commands->status(), MTL::CommandBufferStatusCompleted);
+
+        constexpr u32 rowBytes = oddScene.width * rgba8BytesPerPixel;
+        constexpr u32 tintedPixel = rowBytes + rgba8BytesPerPixel;
+        std::array<u8, 2 * rowBytes> pixels{};
+        output->getBytes(
+            pixels.data(), rowBytes, MTL::Region(0, 0, oddScene.width, 2), 0
+        );
+        for (u32 channel = 0; channel < 3; ++channel) {
+            EXPECT_EQ(pixels[channel], 0);
+            EXPECT_NEAR(
+                pixels[rgba8BytesPerPixel + channel], sample.nearHighlight, 1
+            );
+            EXPECT_NEAR(
+                pixels[tintedPixel + (2 - channel)],
+                sample.centerBlend[channel], 1
+            );
+        }
+        if (sample.strength == 0.0f) {
+            EXPECT_NEAR(pixels[2 * rgba8BytesPerPixel + 2], 245, 1);
+            EXPECT_NEAR(pixels[3 * rgba8BytesPerPixel + 2], 251, 1);
         }
     }
 }

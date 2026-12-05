@@ -100,10 +100,10 @@ TEST(Application, UsesTheSuppliedWindowSizeAndTargetForDrawing) {
     const RenderWindow renderWindow{window, SurfaceHandle{}};
     const Scene scene;
     const EulerCamera camera;
+    auto path = ForwardRenderPathBuilder{}.useToneMapping({}).build();
+    ASSERT_TRUE(path) << path.error().message();
     const DrawOptions hdr{
-        .path = std::make_shared<const ForwardRenderPath>(
-            ForwardRenderPath::hdr({})
-        )
+        .path = std::make_shared<const ForwardRenderPath>(std::move(*path))
     };
 
     for (const auto size : {Vec2u{0, 1}, Vec2u{1, 0}}) {

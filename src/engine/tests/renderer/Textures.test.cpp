@@ -1027,25 +1027,28 @@ TEST(Bloom, PlansFiltersAfterExistingFrameTargetsAndItems) {
 TEST(ToneMapping, ValidatesExposureBeforePreparingTheDraw) {
     using namespace sl;
     constexpr auto belowRange = 1.0f / 32.0f;
+    const ToneMappingInputs inputs{
+        .destination = {0}, .sceneColor = {2}, .bloomColor = {2}, .firstItem = 4
+    };
     for (const auto exposure :
          {belowRange, -1.0f, 0.0f, 17.0f, std::numeric_limits<f32>::infinity(),
           std::numeric_limits<f32>::quiet_NaN()}) {
         const auto toneMapping =
-            prepareToneMapping({0}, {0}, 4, {.exposure = exposure});
+            prepareToneMapping(inputs, {.exposure = exposure});
         ASSERT_FALSE(toneMapping);
         EXPECT_EQ(toneMapping.error().code(), kc::ErrorCode::invalidArgument);
     }
 
     for (const auto exposure : {1.0f / 16.0f, 1.0f, 16.0f}) {
         const auto toneMapping = prepareToneMapping(
-            {0}, {2}, 4,
+            inputs,
             {.shader = {5}, .fullscreenTriangle = {7}, .exposure = exposure}
         );
         ASSERT_TRUE(toneMapping) << toneMapping.error().message();
         EXPECT_EQ(toneMapping->pass.firstItem, 4);
         EXPECT_EQ(toneMapping->pass.itemCount, 1);
         EXPECT_EQ(toneMapping->pass.depth, DepthState{});
-        ASSERT_EQ(toneMapping->pass.description.frameColorReads.size(), 1);
+        ASSERT_EQ(toneMapping->pass.description.frameColorReads.size(), 2);
         EXPECT_EQ(
             toneMapping->pass.description.frameColorReads.front().id,
             FrameColorId{2}
@@ -2091,7 +2094,10 @@ class ShadowDevice final : public RecordingDevice {
 TEST(ForwardHdr, DrawsOpaqueIntoMatchingColorAndDepthBeforeToneMapping) {
     using namespace sl;
     const auto hdr =
-        ForwardRenderPath::hdr({.shader = {2}, .fullscreenTriangle = {3}});
+        ForwardRenderPathBuilder{}
+            .useToneMapping({.shader = {2}, .fullscreenTriangle = {3}})
+            .build();
+    ASSERT_TRUE(hdr) << hdr.error().message();
     const SurfaceHandle surface{2};
     const Vec4f clear{0.25f, 0.5f, 2.0f, 1.0f};
     const auto sceneBlock =
@@ -2108,7 +2114,7 @@ TEST(ForwardHdr, DrawsOpaqueIntoMatchingColorAndDepthBeforeToneMapping) {
         .clearColor = clear,
     };
 
-    const auto frame = hdr.prepare(request, {});
+    const auto frame = hdr->prepare(request, {});
     ASSERT_TRUE(frame) << frame.error().message();
     ASSERT_EQ(frame->passes.size(), 2);
     ASSERT_EQ(frame->items.size(), 2);
@@ -2144,11 +2150,13 @@ TEST(ForwardHdr, DrawsOpaqueIntoMatchingColorAndDepthBeforeToneMapping) {
     );
 
     const auto& composite = frame->passes[1];
-    ASSERT_EQ(composite.description.frameColorReads.size(), 1);
-    EXPECT_EQ(
-        composite.description.frameColorReads.front().id,
-        opaque.description.frameColorOutput->id
-    );
+    const auto& reads = composite.description.frameColorReads;
+    ASSERT_EQ(reads.size(), 2);
+    EXPECT_EQ(reads.front().parameterName, "sceneColorIndex");
+    EXPECT_EQ(reads.back().parameterName, "bloomColorIndex");
+    for (const auto& read : reads) {
+        EXPECT_EQ(read.id, opaque.description.frameColorOutput->id);
+    }
     ASSERT_EQ(composite.description.colorAttachments.size(), 1);
     const auto& output = composite.description.colorAttachments.front();
     EXPECT_EQ(std::get<SurfaceHandle>(output.target), surface);
@@ -2161,10 +2169,11 @@ TEST(ForwardHdr, RejectsInvalidViewsBeforeQueueing) {
     using namespace sl;
     RecordingDevice device;
     Renderer renderer{{}, device};
-    const auto hdr = ForwardRenderPath::hdr({});
+    const auto hdr = ForwardRenderPathBuilder{}.useToneMapping({}).build();
+    ASSERT_TRUE(hdr) << hdr.error().message();
     const auto rejects = [&](const RenderRequest& request,
                              std::string_view message) {
-        const auto r = renderer.submit(request, hdr);
+        const auto r = renderer.submit(request, *hdr);
         ASSERT_FALSE(r);
         EXPECT_EQ(r.error().message(), message);
         EXPECT_FALSE(renderer.tick());
@@ -2178,6 +2187,176 @@ TEST(ForwardHdr, RejectsInvalidViewsBeforeQueueing) {
     rejects({.views = {{.target = {0}}}}, "Invalid color texture description");
 }
 
+TEST(ForwardRenderPathBuilder, ValidatesSettingsOnBuild) {
+    using namespace sl;
+    ForwardRenderPathBuilder builder;
+    builder.enableBloom({});
+    const auto missingToneMapping = builder.build();
+    ASSERT_FALSE(missingToneMapping);
+    EXPECT_EQ(
+        missingToneMapping.error().message(), "Bloom requires tone mapping"
+    );
+
+    builder.useToneMapping({});
+    for (const f32 strength :
+         {-0.1f, 1.1f, std::numeric_limits<f32>::infinity(),
+          std::numeric_limits<f32>::quiet_NaN()}) {
+        const auto path = builder.enableBloom({.strength = strength}).build();
+        ASSERT_FALSE(path);
+        EXPECT_EQ(
+            path.error().message(),
+            "Bloom strength must be finite and in [0, 1]"
+        );
+    }
+
+    const auto invalidExposure =
+        builder.disableBloom().useToneMapping({.exposure = 0.0f}).build();
+    ASSERT_FALSE(invalidExposure);
+    EXPECT_EQ(invalidExposure.error().code(), kc::ErrorCode::invalidArgument);
+}
+
+TEST(ForwardRenderPathBuilder, BloomToggleKeepsExistingPathsAndShader) {
+    using namespace sl;
+    constexpr ShaderHandle composite{2};
+    const ToneMappingSettings toneMapping{
+        .shader = composite, .fullscreenTriangle = {3}
+    };
+    const BloomSettings bloom{.filters = {.extract = {4}, .blur = {5}}};
+    const RenderRequest request{
+        .views = {{.target = {0}, .drawableSize = {3, 5}}}
+    };
+    ForwardRenderPathBuilder builder;
+    const auto hdr = builder.useToneMapping(toneMapping).build();
+    ASSERT_TRUE(hdr) << hdr.error().message();
+    const auto withBloom = builder.enableBloom(bloom).build();
+    ASSERT_TRUE(withBloom) << withBloom.error().message();
+    const auto withoutBloom = builder.disableBloom().build();
+    ASSERT_TRUE(withoutBloom) << withoutBloom.error().message();
+    const auto direct = builder.useSurfaceOutput().build();
+    ASSERT_TRUE(direct) << direct.error().message();
+
+    const auto directFrame = direct->prepare(request, {});
+    ASSERT_TRUE(directFrame) << directFrame.error().message();
+    EXPECT_EQ(directFrame->passes.size(), 1);
+    EXPECT_TRUE(directFrame->colorTextures.empty());
+
+    for (const ForwardRenderPath* path : {&*hdr, &*withoutBloom, &*withBloom}) {
+        const bool usesBloom = path == &*withBloom;
+        SCOPED_TRACE(usesBloom);
+        const auto frame = path->prepare(request, {});
+        ASSERT_TRUE(frame) << frame.error().message();
+        EXPECT_EQ(frame->passes.size(), usesBloom ? 5 : 2);
+        EXPECT_EQ(frame->colorTextures.size(), usesBloom ? 4 : 1);
+        ASSERT_FALSE(frame->items.empty());
+        const auto& item = frame->items.back();
+        EXPECT_EQ(item.shader, composite);
+        const auto& reads = frame->passes.back().description.frameColorReads;
+        ASSERT_EQ(reads.size(), 2);
+        EXPECT_EQ(reads.front().id, FrameColorId{0});
+        EXPECT_EQ(reads.back().id, FrameColorId{usesBloom ? 3u : 0u});
+        const auto expected = ShaderParameterBlock::fromValue(
+            "toneMapping",
+            Vec4f{1.0f, usesBloom ? bloom.strength : 0.0f, 0.0f, 0.0f}
+        );
+        ASSERT_FALSE(item.parameters.empty());
+        EXPECT_EQ(item.parameters.front().bytes, expected.bytes);
+    }
+}
+
+TEST(ForwardBloom, DefersAllFiltersUntilDrawablePreflightSucceeds) {
+    using namespace sl;
+    ShadowDevice device;
+    constexpr ShaderHandle composite{14, 1};
+    constexpr BloomFilterShaders filters{.extract = {15, 1}, .blur = {16, 1}};
+    const ShaderResourceTable colorTable{
+        "resources",
+        0,
+        resourceTableCapacity * 8,
+        {{ShaderResourceKind::colorTexture, resourceTableCapacity, 0, 8, 0}}
+    };
+    const ShaderDescription extract{
+        .vertexInputs = ShaderVertexInputs{},
+        .uniforms = {{1, sizeof(Vec4u), "bloomSource"}},
+        .resourceTables = {colorTable},
+    };
+    auto blur = extract;
+    blur.uniforms.push_back({2, sizeof(Vec4i), "bloomAxis"});
+    device.programs.emplace(filters.extract, extract);
+    device.programs.emplace(filters.blur, std::move(blur));
+    device.programs.emplace(
+        composite, ShaderDescription{
+                       .vertexInputs = ShaderVertexInputs{},
+                       .uniforms =
+                           {
+                               {1, sizeof(Vec4u), "sceneColorIndex"},
+                               {2, sizeof(Vec4u), "bloomColorIndex"},
+                               {3, sizeof(Vec4f), "toneMapping"},
+                           },
+                       .resourceTables = {colorTable},
+                   }
+    );
+
+    Renderer renderer{{}, device};
+    const auto primitive = renderer.createPrimitive(ProceduralGeometry::cube());
+    ASSERT_TRUE(primitive) << primitive.error().message();
+    const ToneMappingSettings toneMapping{
+        .shader = composite, .fullscreenTriangle = *primitive
+    };
+    const auto path = ForwardRenderPathBuilder{}
+                          .enableBloom({.filters = filters, .strength = 0.5f})
+                          .enableShadows(testShadowSettings)
+                          .useToneMapping(toneMapping)
+                          .build();
+    ASSERT_TRUE(path) << path.error().message();
+    auto request = shadowRequest(*primitive);
+    request.views.front().drawableSize = {80, 60};
+    auto r = renderer.submit(request, *path);
+    ASSERT_TRUE(r) << r.error().message();
+
+    device.busyAttempts = 1;
+    EXPECT_TRUE(renderer.tick());
+    EXPECT_TRUE(device.frame.drawableAcquisitions.empty());
+    EXPECT_TRUE(device.frame.colorAcquisitions.empty());
+    EXPECT_TRUE(renderer.tick());
+    EXPECT_EQ(device.frame.drawableAcquisitions.size(), 1);
+    EXPECT_TRUE(device.frame.colorAcquisitions.empty());
+    EXPECT_TRUE(device.frame.depthAcquisitions.empty());
+
+    device.frame.drawableSize = Vec2u{101, 79};
+    r = renderer.submit(request, *path);
+    ASSERT_TRUE(r) << r.error().message();
+    EXPECT_TRUE(renderer.tick());
+    EXPECT_EQ(device.frame.drawableAcquisitions.size(), 2);
+    EXPECT_TRUE(device.frame.colorAcquisitions.empty());
+    EXPECT_TRUE(device.frame.depthAcquisitions.empty());
+    EXPECT_TRUE(device.frame.targets.empty());
+
+    request.views.front().drawableSize = *device.frame.drawableSize;
+    r = renderer.submit(request, *path);
+    ASSERT_TRUE(r) << r.error().message();
+    EXPECT_TRUE(renderer.tick());
+    EXPECT_FALSE(renderer.tick());
+    EXPECT_FALSE(device.recordingError.valid())
+        << device.recordingError.message();
+    EXPECT_EQ(device.frame.drawableAcquisitions.size(), 3);
+    const ColorTextureDescription half{.width = 51, .height = 40};
+    EXPECT_EQ(
+        device.frame.colorAcquisitions,
+        (std::vector<ColorTextureDescription>{
+            {.width = 101, .height = 79}, half, half, half
+        })
+    );
+    const auto scene = device.frame.frameColorTexture;
+    const TextureHandle bloom{scene.id + 3, scene.generation};
+    ASSERT_FALSE(device.frame.sampledResources.empty());
+    EXPECT_EQ(
+        device.frame.sampledResources.back().textures,
+        (std::vector{scene, bloom})
+    );
+    ASSERT_FALSE(device.frame.targets.empty());
+    EXPECT_EQ(device.frame.targets.back(), RenderTarget{SurfaceHandle{0}});
+}
+
 TEST(ForwardHdr, DropsUnavailableAndResizedFramesBeforeAnyAllocation) {
     using namespace sl;
     ShadowDevice device;
@@ -2187,7 +2366,8 @@ TEST(ForwardHdr, DropsUnavailableAndResizedFramesBeforeAnyAllocation) {
                              .vertexInputs = ShaderVertexInputs{},
                              .uniforms =
                                  {{1, sizeof(Vec4u), "sceneColorIndex"},
-                                  {2, sizeof(Vec4f), "toneMapping"}},
+                                  {2, sizeof(Vec4f), "toneMapping"},
+                                  {3, sizeof(Vec4u), "bloomColorIndex"}},
                              .resourceTables = {
                                  {.arrays = {
                                       {.kind = ShaderResourceKind::colorTexture,
@@ -2199,13 +2379,17 @@ TEST(ForwardHdr, DropsUnavailableAndResizedFramesBeforeAnyAllocation) {
     Renderer renderer{{}, device};
     const auto primitive = renderer.createPrimitive(ProceduralGeometry::cube());
     ASSERT_TRUE(primitive) << primitive.error().message();
-    const auto path = ForwardRenderPath::hdr(
-        {.shader = compositeShader, .fullscreenTriangle = *primitive},
-        testShadowSettings
-    );
+    const ToneMappingSettings toneMapping{
+        .shader = compositeShader, .fullscreenTriangle = *primitive
+    };
+    const auto path = ForwardRenderPathBuilder{}
+                          .useToneMapping(toneMapping)
+                          .enableShadows(testShadowSettings)
+                          .build();
+    ASSERT_TRUE(path) << path.error().message();
     auto request = shadowRequest(*primitive);
     request.views.front().drawableSize = {80, 60};
-    const auto queued = renderer.submit(request, path);
+    const auto queued = renderer.submit(request, *path);
     ASSERT_TRUE(queued) << queued.error().message();
 
     device.busyAttempts = 1;
@@ -2218,7 +2402,7 @@ TEST(ForwardHdr, DropsUnavailableAndResizedFramesBeforeAnyAllocation) {
     EXPECT_TRUE(device.frame.colorAcquisitions.empty());
     EXPECT_TRUE(device.frame.depthAcquisitions.empty());
 
-    const auto resized = renderer.submit(request, path);
+    const auto resized = renderer.submit(request, *path);
     ASSERT_TRUE(resized) << resized.error().message();
     device.frame.drawableSize = Vec2u{120, 90};
     EXPECT_TRUE(renderer.tick());
@@ -2230,7 +2414,7 @@ TEST(ForwardHdr, DropsUnavailableAndResizedFramesBeforeAnyAllocation) {
     EXPECT_TRUE(device.frame.targets.empty());
 
     request.views.front().drawableSize = *device.frame.drawableSize;
-    const auto recovered = renderer.submit(request, path);
+    const auto recovered = renderer.submit(request, *path);
     ASSERT_TRUE(recovered) << recovered.error().message();
     EXPECT_TRUE(renderer.tick());
     EXPECT_FALSE(renderer.tick());

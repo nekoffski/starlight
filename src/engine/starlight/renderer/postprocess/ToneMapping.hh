@@ -8,6 +8,8 @@ struct ToneMappingSettings {
     ShaderHandle shader;
     PrimitiveHandle fullscreenTriangle;
     f32 exposure{1.0f};
+
+    Result<void> validateExposure() const;
 };
 
 struct ToneMappingPass {
@@ -15,10 +17,18 @@ struct ToneMappingPass {
     RenderItem item;
 };
 
-// The source and destination must have matching pixel extents.
+struct ToneMappingInputs {
+    SurfaceHandle destination;
+    FrameColorId sceneColor;
+    FrameColorId bloomColor;
+    u64 firstItem{0};
+    f32 bloomStrength{0.0f};
+};
+
+// Scene color and destination must have matching pixel extents.
+// At zero strength, bloomColor may alias sceneColor.
 Result<ToneMappingPass> prepareToneMapping(
-    SurfaceHandle destination, FrameColorId source, u64 firstItem,
-    const ToneMappingSettings& settings
+    const ToneMappingInputs& inputs, const ToneMappingSettings& settings
 );
 
 }  // namespace sl

@@ -167,18 +167,31 @@ write policy. Its attachment uses the request's clear color, `LoadOp::clear`,
 and `StoreOp::store`. The path schedules shared point-shadow passes first and
 each directional-shadow pass before the opaque pass that samples it.
 
-The direct recipe draws opaque items to the surface with surface depth.
-Callers can choose `ForwardRenderPath::hdr(toneMapping)` in `DrawOptions.path`
-and optionally supply shadow settings. The HDR recipe requires one view with
-a valid pixel extent, captured by `Application::draw()` with the camera
-matrices. Its opaque pass stores linear color in an `RGBA16Float` target and
-discards its matching D32 attachment after depth testing. Shadow maps keep
-their stored depth. The frontend passes the stored color ID and the view
-surface to the tone-mapping helper, which builds the final fullscreen pass.
-The caller retains the tone-mapping shader and triangle through acceptance.
-[Forward path](../src/engine/starlight/renderer/frontend/ForwardRenderPath.cpp) ·
+The default path draws opaque items to the surface with surface depth.
+`ForwardRenderPathBuilder` selects surface output or tone mapping and configures
+shadows and bloom independently. `build()` copies the settings into a path
+that callers can supply through `DrawOptions.path`. Setter order is independent
+of pass order. The builder checks exposure, bloom strength, and bloom's
+requirement for tone mapping. Frame preparation and submission check the
+view and live resources.
+[Forward path and builder](../src/engine/starlight/renderer/frontend/ForwardRenderPath.hh)
+
+HDR requires one view with a valid pixel extent, captured by
+`Application::draw()` with the camera matrices. The opaque pass stores
+linear color in an RGBA16Float target and discards its matching D32 attachment
+after depth testing. Shadow maps keep their stored depth. The frontend passes
+the stored color ID and view surface to the tone-mapping helper, which builds
+the final fullscreen pass. The caller retains the shader and triangle through
+acceptance. [Forward path](../src/engine/starlight/renderer/frontend/ForwardRenderPath.cpp) ·
 [Application draw](../src/engine/starlight/app/Application.cpp) ·
 [Tone-mapping shader contract](shader-pipeline.md#tone-mapping)
+
+`enableBloom()` adds three half-resolution filter passes between opaque HDR
+and tone mapping. The final pass uses the same shader in either configuration.
+`disableBloom()` removes the filter passes and binds the scene texture to both
+color inputs at zero bloom strength. When enabled, the caller supplies the
+two filter shaders and retains them through acceptance.
+[Bloom shader contract](shader-pipeline.md#bloom-filters)
 
 The sandbox creates its own `ForwardRenderPath` after its shader assets are
 published and supplies it through
@@ -451,9 +464,9 @@ limits, independent camera transforms, and nearly vertical lights.
 The implemented backend is Metal. `Platform::createRenderDevice()` selects it
 for Metal builds; the Vulkan branch has no device implementation. The render
 graph accepts surface targets and frame-local sampled color and depth
-attachments. The stock forward path supports direct surface rendering and an
-opt-in HDR recipe. Both support one world-space directional light and one
-point light with shadows.
+attachments. The stock forward path supports direct surface rendering and
+HDR output with configurable bloom. The lighting module supports one
+world-space directional light and one point light with shadows.
 The sandbox's
 [material scene](../src/sandbox/MaterialScene.cpp) uses one shared sphere
 upload for three surfaces and casts hard shadows through the forward path.
@@ -462,7 +475,7 @@ shadow path. It retains a nearest, clamp-to-edge sampler when point shadows are
 enabled. [MaterialDemo](../src/sandbox/demo/MaterialDemo.cpp) and
 [PointLightDemo](../src/sandbox/demo/PointLightDemo.cpp) each own their camera
 and forward the scene and options to `Application::draw()`. `MaterialDemo`
-uses the same scene and shadow settings for both recipes. Its unlit comparison
+uses the same scene and shadow settings for both outputs. Its unlit comparison
 ramp produces linear values up to four, and the demo retains its tone-mapping
 shader and fullscreen triangle. `PointLightDemo` enables point shadows and
 updates the scene-owned light's position each frame.

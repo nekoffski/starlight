@@ -1,5 +1,6 @@
 #include "Bloom.hh"
 
+#include <cmath>
 #include <string_view>
 #include <utility>
 
@@ -40,6 +41,16 @@ BloomFilterPass makeBloomPass(
 }
 
 }  // namespace
+
+Result<void> validateBloomStrength(f32 strength) {
+    if (not std::isfinite(strength) || strength < 0.0f || strength > 1.0f) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Bloom strength must be finite and in [0, 1]"
+        );
+    }
+    return {};
+}
 
 Result<BloomFilterPlan> prepareBloomFilter(
     const BloomFilterInputs& inputs, BloomFilterShaders shaders

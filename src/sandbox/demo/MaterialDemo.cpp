@@ -132,10 +132,12 @@ void MaterialDemo::setExposureStops(i32 stops) {
         .fullscreenTriangle = kc::unwrap(m_fullscreenTriangle.handle()),
         .exposure = std::ldexp(1.0f, m_exposureStops),
     };
+    ForwardRenderPathBuilder builder;
+    builder.useToneMapping(toneMapping)
+        .enableShadows(m_materialScene.shadowSettings());
     m_hdrOptions = m_materialScene.drawOptions();
-    m_hdrOptions.path = std::make_shared<const ForwardRenderPath>(
-        ForwardRenderPath::hdr(toneMapping, m_materialScene.shadowSettings())
-    );
+    m_hdrOptions.path =
+        std::make_shared<const ForwardRenderPath>(kc::unwrap(builder.build()));
 }
 
 void MaterialDemo::handleControl(Key key) {

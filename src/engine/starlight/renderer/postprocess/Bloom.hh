@@ -2,6 +2,7 @@
 
 #include <array>
 #include <span>
+#include <variant>
 
 #include "starlight/renderer/frontend/RenderPath.hh"
 
@@ -11,6 +12,16 @@ struct BloomFilterShaders {
     ShaderHandle extract;
     ShaderHandle blur;
 };
+
+struct BloomSettings {
+    BloomFilterShaders filters;
+    f32 strength{0.1f};
+};
+
+struct DisabledBloom {};
+using BloomMode = std::variant<DisabledBloom, BloomSettings>;
+
+Result<void> validateBloomStrength(f32 strength);
 
 struct BloomFilterInputs {
     std::span<const ColorTextureDescription> colorTextures;

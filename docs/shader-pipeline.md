@@ -309,10 +309,12 @@ and reflection parsing do not constitute a working Vulkan backend.
 
 The renderer's post-process helper prepares a depth-disabled indexed fullscreen
 draw. It reads a stored frame-local color texture at the matching pixel
-coordinate and accepts a finite exposure multiplier in `[1/16, 16]`. The
-shader receives the color index in the first word of `sceneColorIndex` and
-the exposure multiplier in the first float of `toneMapping`. Both blocks
-occupy 16 bytes.
+coordinate and accepts a finite exposure multiplier in `[1/16, 16]`.
+The first word of `sceneColorIndex` holds the scene texture index and the
+first word of `bloomColorIndex` holds the bloom texture index. The first
+two floats of `toneMapping` hold exposure and bloom strength. Each block
+occupies 16 bytes. With bloom disabled, both indices refer to the scene
+texture and the shader skips bloom sampling.
 
 The shader maps NaN and negative channels to zero and positive infinity to
 the largest finite half-float value. It applies exposure and the Khronos PBR
@@ -322,7 +324,7 @@ surface encodes the output. [Pass preparation](../src/engine/starlight/renderer/
 [Khronos PBR Neutral](https://github.com/KhronosGroup/ToneMapping/tree/main/PBR_Neutral)
 
 The sandbox comparison uses an unlit linear ramp with values up to four.
-Direct rendering clips values above one at the sRGB surface. The HDR recipe
+Direct rendering clips values above one at the sRGB surface. The HDR output
 stores those values in a floating-point attachment for the tone-mapping pass.
 [Material demo](../src/sandbox/demo/MaterialDemo.cpp)
 
@@ -344,6 +346,15 @@ the filter passes through the render graph.
 [Extraction shader](../assets/shaders/postprocess/bloom_extract.slang) ·
 [Blur shader](../assets/shaders/postprocess/bloom_blur.slang) ·
 [Readback test](../src/engine/tests/renderer/MetalBloom.test.cpp)
+
+`ForwardRenderPathBuilder::enableBloom()` configures the extract and blur
+shaders and a finite strength in `[0, 1]`. The forward path schedules the
+filter outputs before the final fullscreen draw, which bilinearly upsamples
+the blurred color in normalized scene coordinates and clamps the taps at
+the edges. It adds the result scaled by strength in scene-linear space
+before applying exposure and PBR Neutral. With bloom enabled at zero
+strength the filter passes still run and the final shader skips sampling
+the blur. [Tone-mapping shader](../assets/shaders/postprocess/tone_mapping.slang)
 
 ## Device shaders and geometry
 

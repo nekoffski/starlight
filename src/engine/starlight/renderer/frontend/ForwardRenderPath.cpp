@@ -56,15 +56,20 @@ Result<PreparedPass> makeOpaquePass(
     };
 }
 
-struct HdrViewInputs {
-    const ToneMappingSettings& toneMapping;
+struct OpaqueViewParameters {
     const Vec4f& clearColor;
     std::span<const ShaderParameterBlock> lightParameters;
 };
 
-Result<PreparedFrame> prepareHdrView(
+struct HdrScene {
+    PreparedFrame frame;
+    SurfaceHandle surface;
+    FrameColorId color;
+};
+
+Result<HdrScene> prepareHdrScene(
     PreparedFrame&& frame, RenderView&& view, ForwardViewLighting&& lighting,
-    const HdrViewInputs& inputs
+    const OpaqueViewParameters& inputs
 ) {
     const auto surface = view.target;
     const auto size = view.drawableSize;
@@ -97,14 +102,72 @@ Result<PreparedFrame> prepareHdrView(
     }
     frame.passes.push_back(std::move(*opaque));
 
-    auto toneMapping = prepareToneMapping(
-        surface, sceneColor, frame.items.size(), inputs.toneMapping
-    );
-    if (not toneMapping) {
-        return Error::unexpected(toneMapping.error());
+    return HdrScene{
+        .frame = std::move(frame), .surface = surface, .color = sceneColor
+    };
+}
+
+Result<PreparedFrame> finishHdrView(
+    HdrScene&& scene, const ToneMappingSettings& toneMapping,
+    const BloomMode& bloomMode
+) {
+    auto& frame = scene.frame;
+    // Bind both shader inputs using the single scene texture when bloom is off.
+    ToneMappingInputs compositeInputs{
+        .destination = scene.surface,
+        .sceneColor = scene.color,
+        .bloomColor = scene.color,
+    };
+    if (const auto* settings = std::get_if<BloomSettings>(&bloomMode)) {
+        const BloomFilterInputs inputs{
+            .colorTextures = frame.colorTextures,
+            .source = scene.color,
+            .firstItem = frame.items.size(),
+            .fullscreenTriangle = toneMapping.fullscreenTriangle,
+        };
+        auto bloom = prepareBloomFilter(inputs, settings->filters);
+        if (not bloom) {
+            return Error::unexpected(bloom.error());
+        }
+        for (auto& filter : bloom->passes) {
+            frame.colorTextures.push_back(filter.texture);
+            frame.items.push_back(std::move(filter.item));
+            frame.passes.push_back(std::move(filter.pass));
+        }
+        compositeInputs.bloomColor = bloom->output;
+        compositeInputs.bloomStrength = settings->strength;
     }
-    frame.items.push_back(std::move(toneMapping->item));
-    frame.passes.push_back(std::move(toneMapping->pass));
+
+    compositeInputs.firstItem = frame.items.size();
+    auto composite = prepareToneMapping(compositeInputs, toneMapping);
+    if (not composite) {
+        return Error::unexpected(composite.error());
+    }
+    frame.items.push_back(std::move(composite->item));
+    frame.passes.push_back(std::move(composite->pass));
+    return std::move(scene.frame);
+}
+
+Result<PreparedFrame> prepareSurfaceViews(
+    PreparedFrame&& frame, std::vector<RenderView>&& views,
+    std::vector<ForwardViewLighting>&& lightingViews,
+    const OpaqueViewParameters& inputs
+) {
+    for (auto [view, lighting] : std::views::zip(views, lightingViews)) {
+        if (lighting.shadowPass) {
+            frame.passes.push_back(std::move(*lighting.shadowPass));
+        }
+
+        auto pass = makeOpaquePass(
+            std::move(view), std::move(lighting), inputs.lightParameters,
+            surfaceAttachments(view.target, inputs.clearColor)
+        );
+        if (not pass) {
+            return Error::unexpected(pass.error());
+        }
+        frame.passes.push_back(std::move(*pass));
+    }
+
     return std::move(frame);
 }
 
@@ -115,15 +178,6 @@ ForwardRenderPath::ForwardRenderPath(const ForwardShadowSettings& shadows)
 
 ForwardRenderPath::ForwardRenderPath(ForwardShadowSettings&& shadows)
     : m_lighting(std::move(shadows)) {}
-
-ForwardRenderPath ForwardRenderPath::hdr(
-    const ToneMappingSettings& toneMapping, ForwardLightingMode&& lighting
-) {
-    ForwardRenderPath path;
-    path.m_lighting = std::move(lighting);
-    path.m_recipe = HdrRecipe{.toneMapping = toneMapping};
-    return path;
-}
 
 Result<PreparedFrame> ForwardRenderPath::prepare(
     RenderRequest request, const ShaderLookup& lookupShader
@@ -151,44 +205,88 @@ Result<PreparedFrame> ForwardRenderPath::prepare(
         lighting->views.size() == request.views.size(),
         "Forward lighting must plan every view"
     );
-    if (const auto* hdr = std::get_if<HdrRecipe>(&m_recipe)) {
-        if (request.views.size() != 1) {
+    const OpaqueViewParameters inputs{
+        .clearColor = request.clearColor,
+        .lightParameters = lighting->parameters,
+    };
+    const auto* output = std::get_if<ToneMappedOutput>(&m_output);
+    if (not output) {
+        return prepareSurfaceViews(
+            std::move(frame), std::move(request.views),
+            std::move(lighting->views), inputs
+        );
+    }
+
+    if (request.views.size() != 1) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "HDR requires exactly one view"
+        );
+    }
+    auto scene = prepareHdrScene(
+        std::move(frame), std::move(request.views.front()),
+        std::move(lighting->views.front()), inputs
+    );
+    if (not scene) {
+        return Error::unexpected(scene.error());
+    }
+    return finishHdrView(std::move(*scene), output->settings, m_bloom);
+}
+
+ForwardRenderPathBuilder& ForwardRenderPathBuilder::useSurfaceOutput() {
+    m_path.m_output = ForwardRenderPath::SurfaceOutput{};
+    return *this;
+}
+
+ForwardRenderPathBuilder& ForwardRenderPathBuilder::useToneMapping(
+    const ToneMappingSettings& settings
+) {
+    m_path.m_output = ForwardRenderPath::ToneMappedOutput{settings};
+    return *this;
+}
+
+ForwardRenderPathBuilder& ForwardRenderPathBuilder::enableShadows(
+    const ForwardShadowSettings& settings
+) {
+    m_path.m_lighting = settings;
+    return *this;
+}
+
+ForwardRenderPathBuilder& ForwardRenderPathBuilder::disableShadows() {
+    m_path.m_lighting = Unshadowed{};
+    return *this;
+}
+
+ForwardRenderPathBuilder& ForwardRenderPathBuilder::enableBloom(
+    const BloomSettings& settings
+) {
+    m_path.m_bloom = settings;
+    return *this;
+}
+
+ForwardRenderPathBuilder& ForwardRenderPathBuilder::disableBloom() {
+    m_path.m_bloom = DisabledBloom{};
+    return *this;
+}
+
+Result<ForwardRenderPath> ForwardRenderPathBuilder::build() const {
+    const auto* output =
+        std::get_if<ForwardRenderPath::ToneMappedOutput>(&m_path.m_output);
+    if (const auto* bloom = std::get_if<BloomSettings>(&m_path.m_bloom)) {
+        if (not output) {
             return Error::unexpected(
-                kc::ErrorCode::invalidArgument, "HDR requires exactly one view"
+                kc::ErrorCode::invalidArgument, "Bloom requires tone mapping"
             );
         }
-        const HdrViewInputs inputs{
-            .toneMapping = hdr->toneMapping,
-            .clearColor = request.clearColor,
-            .lightParameters = lighting->parameters,
-        };
-        return prepareHdrView(
-            std::move(frame), std::move(request.views.front()),
-            std::move(lighting->views.front()), inputs
-        );
-    }
-
-    log::expect(
-        std::holds_alternative<SurfaceRecipe>(m_recipe),
-        "Invalid forward surface recipe"
-    );
-    for (auto [view, viewLighting] :
-         std::views::zip(request.views, lighting->views)) {
-        if (viewLighting.shadowPass) {
-            frame.passes.push_back(std::move(*viewLighting.shadowPass));
+        if (const auto r = validateBloomStrength(bloom->strength); not r) {
+            return Error::unexpected(r.error());
         }
-
-        auto pass = makeOpaquePass(
-            std::move(view), std::move(viewLighting), lighting->parameters,
-            surfaceAttachments(view.target, request.clearColor)
-        );
-        if (not pass) {
-            return Error::unexpected(pass.error());
-        }
-        frame.passes.push_back(std::move(*pass));
     }
-
-    return frame;
+    if (output) {
+        if (const auto r = output->settings.validateExposure(); not r) {
+            return Error::unexpected(r.error());
+        }
+    }
+    return m_path;
 }
 
 }  // namespace sl
