@@ -133,8 +133,9 @@ class AssetRecord {
     const std::thread::id m_thread{std::this_thread::get_id()};
 };
 
-// Keep the asset registry alive through every reference's lifetime. Reference
-// use, including copying and destruction, belongs to its engine thread.
+// Reference use belongs to the engine thread except for documented reads of
+// immutable metadata. Reference copying and destruction stay on the engine
+// thread.
 template <typename Record>
 class AssetRef {
    public:

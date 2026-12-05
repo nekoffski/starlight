@@ -93,6 +93,7 @@ class BusyDevice : public sl::RenderDevice {
     std::vector<std::string> events;
     sl::ShaderHandle shader{7, 2};
     sl::ShaderDescription shaderDescription;
+    sl::ShaderResourceKind textureKind{sl::ShaderResourceKind::colorTexture};
     std::unordered_set<sl::SurfaceHandle> surfaces{{0}, {1}};
     sl::u32 nextSurfaceId{2};
     sl::u32 nextBufferId{0};
@@ -112,6 +113,11 @@ class BusyDevice : public sl::RenderDevice {
     void destroyTexture(sl::TextureHandle) override {
         events.push_back("destroy");
         alive = false;
+    }
+    sl::Result<sl::ShaderResourceKind> sampledTextureKind(
+        sl::TextureHandle
+    ) const override {
+        return textureKind;
     }
     sl::Result<void> validateResources(
         const sl::ShaderResourceDependencies&
@@ -2693,17 +2699,121 @@ TEST(RenderViews, RecordingErrorStopsTheFrameAndAllowsLaterRequests) {
     EXPECT_EQ(device.frame.indexedDraws, 4);
 }
 
-TEST(TextureLifetime, DrainsAcceptedFramesAndWaitsBeforeRelease) {
+TEST(TextureUpload, ValidatesLinearHdrCubeLayout) {
+    using namespace sl;
+    constexpr u32 edge = 2;
+    constexpr auto rowBytes = edge * rgba16floatBytesPerPixel;
+    constexpr auto faceBytes = rowBytes * edge;
+    const TextureUploadData cube{
+        .width = edge,
+        .height = edge,
+        .format = TextureFormat::rgba16float,
+        .pixels = Bytes(cubeFaceCount * faceBytes),
+        .shape = TextureShape::cube,
+    };
+    const auto layout = cube.layout();
+    ASSERT_TRUE(layout) << layout.error().message();
+    EXPECT_EQ(layout->bytesPerRow, rowBytes);
+    EXPECT_EQ(layout->bytesPerSlice, faceBytes);
+    EXPECT_EQ(layout->sliceCount, cubeFaceCount);
+
+    auto invalid = cube;
+    invalid.height = 1;
+    EXPECT_FALSE(invalid.layout());
+    invalid = cube;
+    invalid.width = maxTextureDimension2D + 1;
+    invalid.height = invalid.width;
+    EXPECT_FALSE(invalid.layout());
+    invalid = cube;
+    invalid.shape = TextureShape::texture2D;
+    EXPECT_FALSE(invalid.layout());
+    invalid = cube;
+    invalid.format = TextureFormat::rgba8unormSrgb;
+    EXPECT_FALSE(invalid.layout());
+    invalid = cube;
+    invalid.pixels.resize((cubeFaceCount - 1) * faceBytes);
+    EXPECT_FALSE(invalid.layout());
+    invalid = cube;
+    invalid.pixels.push_back(0);
+    EXPECT_FALSE(invalid.layout());
+}
+
+TEST(TextureBindings, RejectsIncompatibleCubeRequirementsBeforeQueueing) {
+    using namespace sl;
     BusyDevice device;
+    Renderer renderer{{}, device};
+    constexpr TextureHandle texture{1, 2};
+    const ShaderResourceDependencies resources{.textures = {texture}};
+    RenderRequest request{.resources = resources};
+    auto& item = request.scene.items.emplace_back();
+    item.shader = device.shader;
+    item.textureRequirements = {{texture, ShaderResourceKind::colorCube}};
+    const auto rejects = [&](std::string_view message) {
+        const auto r = renderer.submit(request);
+        ASSERT_FALSE(r);
+        EXPECT_EQ(r.error().message(), message);
+        EXPECT_FALSE(renderer.tick());
+    };
+    rejects("Texture kind requirement needs a declared draw dependency");
+
+    item.sampledResources = resources;
+    rejects("Sampled texture kind mismatch");
+
+    device.textureKind = ShaderResourceKind::colorCube;
+    rejects("Shader lacks sampled resource array");
+
+    device.shaderDescription.resourceTables = {
+        {.arrays = {{.kind = ShaderResourceKind::colorCube, .count = 1}}}
+    };
+    rejects("Sampled resource index exceeds shader array capacity");
+
+    auto& arrays = device.shaderDescription.resourceTables.front().arrays;
+    arrays.front().count = 2;
+    request.resources.samplers.push_back(SamplerHandle{1});
+    item.sampledResources.samplers = request.resources.samplers;
+    rejects("Shader lacks sampled resource array");
+
+    arrays.push_back({.kind = ShaderResourceKind::sampler, .count = 1});
+    rejects("Sampled resource index exceeds shader array capacity");
+}
+
+TEST(TextureLifetime, DrainsAcceptedCubeDrawsAndWaitsBeforeRelease) {
+    RecordingDevice device;
+    device.busyAttempts = 1;
+    device.textureKind = sl::ShaderResourceKind::colorCube;
+    device.shaderDescription.resourceTables = {
+        {.arrays = {{.kind = sl::ShaderResourceKind::colorCube, .count = 1}}}
+    };
     sl::Renderer renderer{{}, device};
-    sl::RenderRequest request;
-    request.resources.textures = {sl::TextureHandle{0}};
-    ASSERT_TRUE(renderer.submit(request));
-    renderer.tick();
-    renderer.destroyTexture(sl::TextureHandle{0});
+    constexpr sl::TextureHandle cube{0};
+    const sl::ShaderResourceDependencies resources{.textures = {cube}};
+    const auto primitive =
+        renderer.createPrimitive(sl::ProceduralGeometry::cube());
+    ASSERT_TRUE(primitive);
+    const sl::RenderItem item{
+        .primitives = {{.primitive = *primitive}},
+        .shader = device.shader,
+        .sampledResources = resources,
+        .textureRequirements = {{cube, sl::ShaderResourceKind::colorCube}},
+    };
+    const sl::RenderRequest request{
+        .scene = {.items = {item}},
+        .views = {{.target = {0}}},
+        .resources = resources,
+    };
+    const auto accepted = renderer.submit(request);
+    ASSERT_TRUE(accepted) << accepted.error().message();
+    ASSERT_TRUE(renderer.tick());
+    EXPECT_EQ(device.frame.indexedDraws, 0);
+    renderer.destroyTexture(cube);
     EXPECT_EQ(
         device.events,
         (std::vector<std::string>{"busy", "submit", "idle", "destroy"})
+    );
+    EXPECT_EQ(device.frame.indexedDraws, 1);
+    ASSERT_EQ(device.frame.sampledResources.size(), 1);
+    EXPECT_EQ(
+        device.frame.sampledResources.front().textures, resources.textures
     );
     EXPECT_FALSE(renderer.submit(request));
     renderer.destroySampler(sl::SamplerHandle{0});

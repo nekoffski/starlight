@@ -11,12 +11,19 @@
 
 namespace sl {
 
+struct SampledTextureRequirement {
+    TextureHandle texture;
+    ShaderResourceKind kind;
+};
+
 struct RenderItem {
     std::vector<PrimitiveDraw> primitives;
     ShaderHandle shader;
     std::vector<ShaderParameterBlock> parameters;
     ShaderResourceDependencies sampledResources;
     bool castsShadows{false};
+    // Type requirements for declared draw dependencies.
+    std::vector<SampledTextureRequirement> textureRequirements;
 };
 
 struct RenderScene {

@@ -24,17 +24,29 @@ enum class CubeFace : u32 {
     positiveZ,
     negativeZ,
 };
+constexpr u32 cubeFaceCount = u32(CubeFace::negativeZ) + 1;
 
 // Texture/sampler handle IDs are stable shader table indices until destruction.
 constexpr u32 resourceTableCapacity = 64;
 constexpr u32 maxTextureDimension2D = 16384;
 constexpr u32 rgba8BytesPerPixel = 4;
+constexpr u32 rgba16floatBytesPerPixel = 8;
+
+struct TextureUploadLayout {
+    u64 bytesPerRow;
+    u64 bytesPerSlice;
+    u32 sliceCount;
+};
 
 struct TextureUploadData {
     u32 width{0};
     u32 height{0};
     TextureFormat format{TextureFormat::rgba8unorm};
+    // Tightly packed rows, top row first. Cube slices follow CubeFace order.
     Bytes pixels;
+    TextureShape shape{TextureShape::texture2D};
+
+    Result<TextureUploadLayout> layout() const;
 };
 
 struct ColorTextureDescription {

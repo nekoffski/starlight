@@ -96,6 +96,11 @@ class MetalDevice : public RenderDevice {
     void destroyTexture(TextureHandle handle) override {
         m_resourcePool.destroyTexture(handle);
     }
+    Result<ShaderResourceKind> sampledTextureKind(
+        TextureHandle handle
+    ) const override {
+        return m_resourcePool.sampledTextureKind(handle);
+    }
     Result<SamplerHandle> createSampler(
         const SamplerDescription& description
     ) override {

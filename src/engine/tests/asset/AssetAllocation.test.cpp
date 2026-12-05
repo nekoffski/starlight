@@ -352,6 +352,11 @@ class PipelineDevice : public RenderDevice,
         return TextureHandle{};
     }
     void destroyTexture(TextureHandle) override {}
+    Result<ShaderResourceKind> sampledTextureKind(
+        TextureHandle
+    ) const override {
+        return ShaderResourceKind::colorTexture;
+    }
     Result<SamplerHandle> createSampler(const SamplerDescription&) override {
         return SamplerHandle{};
     }

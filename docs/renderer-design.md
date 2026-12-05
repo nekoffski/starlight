@@ -110,8 +110,9 @@ for the material contract and its non-owning resource handles.
   [allocation tests](../src/engine/tests/asset/AssetAllocation.test.cpp) exercise
   these failure paths without native GPU allocations.
 
-- **Texture and sampler:** The proxy creates immutable 2D RGBA8 textures from
-  owned pixel bytes, and separate reusable nearest/linear, repeat/clamp samplers.
+- **Texture and sampler:** The proxy creates immutable 2D RGBA8 textures and
+  linear RGBA16F color cubemaps from owned pixel bytes. Samplers are separate
+  reusable nearest/linear, repeat/clamp resources.
   The asset system retains shader/texture/sampler handles behind strong references;
   its engine-thread `update()` publishes replacements and processes cleanup.
   Handles identify stable shader table indices; generations reject stale CPU
@@ -496,7 +497,7 @@ the registered shadow receiver add emission after lighting. This affects the
 surface color, while scene lights illuminate nearby geometry.
 [Material parameters](shader-pipeline.md#cpu-materials-and-draw-preparation)
 Uploaded color textures have one mip level and take pixel bytes at creation.
-Metal samples both linear and sRGB RGBA8 uploads.
+Metal samples linear and sRGB RGBA8 2D uploads and linear RGBA16F cube uploads.
 See [shader texture sampling](shader-pipeline.md#mixed-resource-binding) for
 format selection.
 The current `Vertex3` contains position/normal `float3` fields and `float2`

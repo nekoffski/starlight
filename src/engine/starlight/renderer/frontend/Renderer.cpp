@@ -78,6 +78,33 @@ Result<void> validateFrameColorTable(
     return {};
 }
 
+Result<void> validateSampledResourceIndex(
+    const ShaderDescription& shader, ShaderResourceKind kind, u32 index
+) {
+    bool hasArray = false;
+    for (const auto& table : shader.resourceTables) {
+        for (const auto& array : table.arrays) {
+            if (array.kind != kind) {
+                continue;
+            }
+            hasArray = true;
+            if (index >= array.count) {
+                return Error::unexpected(
+                    kc::ErrorCode::invalidArgument,
+                    "Sampled resource index exceeds shader array capacity"
+                );
+            }
+        }
+    }
+    if (not hasArray) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Shader lacks sampled resource array"
+        );
+    }
+    return {};
+}
+
 }  // namespace
 
 Renderer::Renderer(const Config& config, RenderDevice& device)
@@ -238,6 +265,10 @@ Result<void> Renderer::validateItem(const PreparedFrame& frame, u64 itemIndex) {
             kc::ErrorCode::invalidArgument, "Invalid shader dependency"
         );
     }
+
+    if (const auto r = validateTextureRequirements(item, *shader); not r) {
+        return r;
+    }
     const auto r =
         validateItemParameters(*shader, item, frame.passes, itemIndex);
     if (not r) {
@@ -246,6 +277,48 @@ Result<void> Renderer::validateItem(const PreparedFrame& frame, u64 itemIndex) {
 
     for (const auto& draw : item.primitives) {
         if (const auto r = validatePrimitive(*shader, draw); not r) {
+            return r;
+        }
+    }
+    return {};
+}
+
+Result<void> Renderer::validateTextureRequirements(
+    const RenderItem& item, const ShaderDescription& shader
+) const {
+    if (item.textureRequirements.empty()) {
+        return {};
+    }
+    for (const auto& requirement : item.textureRequirements) {
+        if (not std::ranges::contains(
+                item.sampledResources.textures, requirement.texture
+            )) {
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument,
+                "Texture kind requirement needs a declared draw dependency"
+            );
+        }
+        const auto kind = m_device.sampledTextureKind(requirement.texture);
+        if (not kind) {
+            return Error::unexpected(kind.error());
+        }
+        if (*kind != requirement.kind) {
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument, "Sampled texture kind mismatch"
+            );
+        }
+
+        const auto r =
+            validateSampledResourceIndex(shader, *kind, requirement.texture.id);
+        if (not r) {
+            return r;
+        }
+    }
+    for (const auto sampler : item.sampledResources.samplers) {
+        const auto r = validateSampledResourceIndex(
+            shader, ShaderResourceKind::sampler, sampler.id
+        );
+        if (not r) {
             return r;
         }
     }

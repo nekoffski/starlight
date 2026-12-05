@@ -57,6 +57,9 @@ class Renderer : public kc::NonCopyable, public kc::NonMovable {
         const PreparedPass& pass, const PreparedFrame& frame
     ) const;
     Result<void> validateItem(const PreparedFrame& frame, u64 itemIndex);
+    Result<void> validateTextureRequirements(
+        const RenderItem& item, const ShaderDescription& shader
+    ) const;
     Result<void> validateItemParameters(
         const ShaderDescription& shader, const RenderItem& item,
         std::span<const PreparedPass> passes, u64 itemIndex

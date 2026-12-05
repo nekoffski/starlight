@@ -8,8 +8,6 @@
 namespace sl {
 namespace {
 
-constexpr u32 cubeFaceCount = u32(CubeFace::negativeZ) + 1;
-
 enum class FaceWrite : u8 { unwritten, attempted, stored };
 
 struct FrameDepthState {

@@ -4,11 +4,27 @@ namespace sl {
 
 TextureAsset::TextureAsset(RendererProxy proxy) : m_proxy(std::move(proxy)) {}
 
+Result<void> TextureAsset::initialize(const TextureUploadData& data) {
+    if (data.shape != TextureShape::texture2D &&
+        data.shape != TextureShape::cube) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Invalid texture asset shape"
+        );
+    }
+    m_shape = data.shape;
+    return replace(data);
+}
+
 Result<void> TextureAsset::replace(const TextureUploadData& data) {
     checkThread();
     if (pending()) {
         return Error::unexpected(
             ErrorCode::assetBusy, "Texture creation or replacement is pending"
+        );
+    }
+    if (data.shape != m_shape) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Cannot change texture asset shape"
         );
     }
     auto future = m_proxy.createTextureAsync(data);

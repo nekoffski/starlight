@@ -15,9 +15,9 @@ policy (including no ADRs), see [Maintaining knowledge nodes](README.md#maintain
   implements the render device selected by
   [Platform](../src/engine/starlight/platform/Platform.cpp) for Metal builds.
 - **Sampled textures:** [RendererProxy](../src/engine/starlight/renderer/RendererProxy.cpp)
-  creates immutable RGBA8 textures and separate samplers. Metal uses indexed
-  resource tables plus explicit parameter blocks; the sandbox uploads a procedural
-  checkerboard. See [Shader pipeline](shader-pipeline.md) for limits.
+  creates immutable RGBA8 2D textures, RGBA16F color cubemaps, and separate
+  samplers. Metal uses indexed resource tables and explicit parameter blocks.
+  See [Shader pipeline](shader-pipeline.md) for limits.
 - **Asset lifecycle:** [AssetSystem](../src/engine/starlight/asset/AssetSystem.cpp)
   stores shader/texture/sampler/geometry records behind strong references. Engine-thread updates
   publish asynchronous renderer creation/replacement and release unused resources.

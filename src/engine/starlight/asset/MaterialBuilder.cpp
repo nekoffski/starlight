@@ -39,6 +39,12 @@ MaterialBuilder& MaterialBuilder::withShadowCasting(bool enabled) {
 }
 
 Result<MaterialRef> MaterialBuilder::build() const {
+    const auto& bindings = m_description.textureBindings;
+    if (not bindings.empty() && bindings.front().texture.isCube()) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Base color requires a 2D texture"
+        );
+    }
     return Material::create(m_description);
 }
 

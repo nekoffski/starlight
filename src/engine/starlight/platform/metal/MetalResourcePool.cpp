@@ -206,33 +206,26 @@ MetalBuffer* MetalResourcePool::getBuffer(DeviceBufferHandle handle) {
 Result<TextureHandle> MetalResourcePool::createTexture(
     const TextureUploadData& data
 ) {
-    auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
-    const bool validDimensions = validTextureSize(data.width, data.height);
-    const bool srgb = data.format == TextureFormat::rgba8unormSrgb;
-    const bool supportedFormat =
-        srgb || data.format == TextureFormat::rgba8unorm;
-    const u64 bytesPerRow = u64(data.width) * rgba8BytesPerPixel;
-    const bool tightlyPackedPixels =
-        validDimensions && data.pixels.size() == bytesPerRow * data.height;
-
-    if (not validDimensions || not supportedFormat || not tightlyPackedPixels) {
-        return Error::unexpected(
-            kc::ErrorCode::invalidArgument,
-            "Expected a nonempty, tightly packed RGBA8 image (at most {} x {})",
-            maxTextureDimension2D, maxTextureDimension2D
-        );
+    const auto layout = data.layout();
+    if (not layout) {
+        return Error::unexpected(layout.error());
     }
-
     const auto handle = availableTextureHandle();
     if (not handle) {
         return Error::unexpected(handle.error());
     }
 
-    const auto format =
-        srgb ? MTL::PixelFormatRGBA8Unorm_sRGB : MTL::PixelFormatRGBA8Unorm;
-    auto* descriptor = MTL::TextureDescriptor::texture2DDescriptor(
-        format, data.width, data.height, false
-    );
+    auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+    const bool cube = data.shape == TextureShape::cube;
+    const auto format = data.format == TextureFormat::rgba8unormSrgb
+                            ? MTL::PixelFormatRGBA8Unorm_sRGB
+                            : MTL::PixelFormatRGBA8Unorm;
+    auto* descriptor = cube ? MTL::TextureDescriptor::textureCubeDescriptor(
+                                  MTL::PixelFormatRGBA16Float, data.width, false
+                              )
+                            : MTL::TextureDescriptor::texture2DDescriptor(
+                                  format, data.width, data.height, false
+                              );
     const auto storageMode = m_ctx.device().hasUnifiedMemory()
                                  ? MTL::StorageModeShared
                                  : MTL::StorageModeManaged;
@@ -244,10 +237,13 @@ Result<TextureHandle> MetalResourcePool::createTexture(
             ErrorCode::metalError, "Failed to create texture"
         );
     }
-    texture->replaceRegion(
-        MTL::Region(0, 0, data.width, data.height), 0, data.pixels.data(),
-        bytesPerRow
-    );
+    const MTL::Region region{0, 0, data.width, data.height};
+    for (u32 slice = 0; slice < layout->sliceCount; ++slice) {
+        const auto* pixels = data.pixels.data() + slice * layout->bytesPerSlice;
+        texture->replaceRegion(
+            region, 0, slice, pixels, layout->bytesPerRow, 0
+        );
+    }
     m_textures[handle->id].resource = std::move(texture);
     return handle;
 }
@@ -330,6 +326,37 @@ MTL::Texture* MetalResourcePool::getTexture(TextureHandle handle) const {
     const auto& entry = m_textures[handle.id];
     return handle.generation == entry.generation ? entry.resource.get()
                                                  : nullptr;
+}
+
+Result<ShaderResourceKind> MetalResourcePool::sampledTextureKind(
+    TextureHandle handle
+) const {
+    const auto* texture = getTexture(handle);
+    if (not texture) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Invalid texture dependency"
+        );
+    }
+    return sampledTextureKind(*texture);
+}
+
+Result<ShaderResourceKind> MetalResourcePool::sampledTextureKind(
+    const MTL::Texture& texture
+) {
+    const bool depth = texture.pixelFormat() == MTL::PixelFormatDepth32Float;
+    switch (texture.textureType()) {
+        case MTL::TextureType2D:
+            return depth ? ShaderResourceKind::depthTexture
+                         : ShaderResourceKind::colorTexture;
+        case MTL::TextureTypeCube:
+            return depth ? ShaderResourceKind::depthCube
+                         : ShaderResourceKind::colorCube;
+        default:
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument,
+                "Unsupported indexed texture format or shape"
+            );
+    }
 }
 
 void MetalResourcePool::destroyTexture(TextureHandle handle) {

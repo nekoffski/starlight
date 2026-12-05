@@ -66,6 +66,10 @@ class MetalResourcePool : public kc::NonCopyable, public kc::NonMovable {
     );
     void destroyTexture(TextureHandle handle);
     MTL::Texture* getTexture(TextureHandle handle) const;
+    Result<ShaderResourceKind> sampledTextureKind(TextureHandle handle) const;
+    static Result<ShaderResourceKind> sampledTextureKind(
+        const MTL::Texture& texture
+    );
 
     Result<SamplerHandle> createSampler(const SamplerDescription& description);
     void destroySampler(SamplerHandle handle);

@@ -86,22 +86,6 @@ Result<void> storeResourceId(
     return {};
 }
 
-Result<ShaderResourceKind> textureResourceKind(const MTL::Texture& texture) {
-    const auto shape = texture.textureType();
-    const bool depth = texture.pixelFormat() == MTL::PixelFormatDepth32Float;
-    if (shape == MTL::TextureType2D) {
-        return depth ? ShaderResourceKind::depthTexture
-                     : ShaderResourceKind::colorTexture;
-    }
-    if (shape == MTL::TextureTypeCube && depth) {
-        return ShaderResourceKind::depthCube;
-    }
-    return Error::unexpected(
-        kc::ErrorCode::invalidArgument,
-        "Unsupported indexed texture format or shape"
-    );
-}
-
 Result<void> encodeResourceArray(
     Bytes& bytes, const ShaderResourceArray& array,
     MetalResourcePool& resourcePool,
@@ -123,7 +107,7 @@ Result<void> encodeResourceArray(
 
     for (auto texture : dependencies.textures) {
         auto* resource = resourcePool.getTexture(texture);
-        const auto kind = textureResourceKind(*resource);
+        const auto kind = MetalResourcePool::sampledTextureKind(*resource);
         if (not kind) {
             return Error::unexpected(kind.error());
         }

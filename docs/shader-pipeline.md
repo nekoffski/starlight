@@ -59,6 +59,7 @@ not prescribe the geometry's stride or offsets.
 
 Global parameters support constant buffers and parameter blocks containing
 ordinary data, or blocks containing arrays of sampled 2D color textures,
+sampled `TextureCube<float4>` color textures,
 sampled 2D and cube depth textures, and samplers.
 The loader validates names, counts, and nested layout fields and rejects
 unsupported/malformed resource layouts as `shaderParsingError`. Arrays of
@@ -276,12 +277,26 @@ dependencies; they do not change native resource-table binding.
 named parameter bytes and declares the texture/sampler handles to bind for
 its draws. The whole frame declares the union, including indirect candidates.
 See [Renderer messaging](renderer-messaging.md) for retention and caller duties.
-Uploaded color textures are immutable, tightly packed RGBA8 2D images with one mip level.
-[`TextureUploadData`](../src/engine/starlight/renderer/core/Texture.hh) defaults
-to `rgba8unorm` for linear bytes. Choose `rgba8unormSrgb` when RGB bytes are
-sRGB-encoded. Metal decodes RGB before filtering, and alpha stays linear for
-both formats. Samplers independently select nearest/linear filtering and
-repeat/clamp addressing. [Metal upload](../src/engine/starlight/platform/metal/MetalResourcePool.cpp)
+Uploaded color textures are immutable and have one mip level.
+`TextureUploadData` defaults to 2D `rgba8unorm` for linear bytes. Choose
+`rgba8unormSrgb` when 2D RGB bytes are sRGB-encoded. Metal decodes RGB before
+filtering and keeps alpha linear. A cube upload uses linear `rgba16float`
+and six equal square faces packed in `CubeFace` order (+X, −X, +Y, −Y, +Z, −Z).
+Each face starts with its top row. Metal uploads all six slices before
+publishing one texture handle. Asset replacement preserves texture shape.
+The base-color material builder requires a 2D texture.
+Samplers independently select nearest/linear filtering and repeat/clamp
+addressing. [Upload contract](../src/engine/starlight/renderer/core/Texture.hh) ·
+[Metal upload](../src/engine/starlight/platform/metal/MetalResourcePool.cpp) ·
+[Cube readback](../src/engine/tests/renderer/MetalColorCube.test.cpp)
+
+A draw can declare a texture kind requirement for a sampled dependency.
+Frame acceptance checks the live handle's kind and that the shader's
+matching arrays cover its index and the indices of its declared samplers.
+Metal resolves 2D color, cube color, 2D
+depth and cube depth independently when populating the reflected arrays.
+[Frame validation](../src/engine/starlight/renderer/frontend/Renderer.cpp)
+
 Renderer-owned depth textures use the same indexed binding. A depth cube
 can be sampled by direction with an indexed sampler and explicit LOD zero.
 See [depth attachments](renderer-design.md#depth-attachments-and-draw-state)
@@ -451,8 +466,11 @@ through an injected proxy; immutable geometry initialization uses the existing
 primitive creation command. References forward resource-specific
 operations to their asset object. The store constructs references independently
 of `AssetSystem`. References preserve logical asset identity across
-renderer-resource replacement. All asset operations, reference copies, and
+renderer-resource replacement. Asset operations, reference copies, and
 reference destruction belong to the constructing engine thread.
+`TextureRef::isCube()` only reads shape, which is set before a reference is
+returned. A worker can query it through a synchronized reference that stays
+alive at the same address for the duration of the read.
 
 `loadShader()` reads files and parses reflection synchronously, then queues
 renderer creation. Cache keys remove `.` components while preserving `..`, so

@@ -5,6 +5,36 @@
 
 namespace sl {
 
+Result<TextureUploadLayout> TextureUploadData::layout() const {
+    const bool validDimensions = width > 0 && width <= maxTextureDimension2D &&
+                                 height > 0 && height <= maxTextureDimension2D;
+    const bool validImage = shape == TextureShape::texture2D &&
+                            (format == TextureFormat::rgba8unorm ||
+                             format == TextureFormat::rgba8unormSrgb);
+    const bool validCube = shape == TextureShape::cube && width == height &&
+                           format == TextureFormat::rgba16float;
+    if (not validDimensions || (not validImage && not validCube)) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Invalid texture upload description"
+        );
+    }
+
+    const auto pixelBytes =
+        validCube ? rgba16floatBytesPerPixel : rgba8BytesPerPixel;
+    const u64 rowBytes = u64(width) * pixelBytes;
+    const TextureUploadLayout layout{
+        .bytesPerRow = rowBytes,
+        .bytesPerSlice = rowBytes * height,
+        .sliceCount = validCube ? cubeFaceCount : 1,
+    };
+    if (pixels.size() != layout.bytesPerSlice * layout.sliceCount) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Invalid texture upload byte count"
+        );
+    }
+    return layout;
+}
+
 Result<void> ColorTextureDescription::validate() const {
     const bool validSize = width > 0 && width <= maxTextureDimension2D &&
                            height > 0 && height <= maxTextureDimension2D;

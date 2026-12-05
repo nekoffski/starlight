@@ -192,6 +192,19 @@ class TestDevice : public RenderDevice {
         events.push_back("destroy texture");
         textures.erase(handle);
     }
+    Result<ShaderResourceKind> sampledTextureKind(
+        TextureHandle handle
+    ) const override {
+        const auto texture = textures.find(handle);
+        if (texture == textures.end()) {
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument, "Stale texture"
+            );
+        }
+        return texture->second.shape == TextureShape::cube
+                   ? ShaderResourceKind::colorCube
+                   : ShaderResourceKind::colorTexture;
+    }
     Result<GraphicsPipelineHandle> createGraphicsPipeline(
         const GraphicsPipelineDescription& description
     ) override {
@@ -2771,6 +2784,64 @@ TEST_F(Assets, FailedInitialCreationCanBeRetriedThroughReplacement) {
     publish();
     EXPECT_TRUE(texture->handle());
     EXPECT_EQ(texture->version(), 1);
+}
+
+TEST_F(Assets, BaseColorMaterialRejectsCubemaps) {
+    const auto cube = assets->createTexture({
+        .width = 1,
+        .height = 1,
+        .format = TextureFormat::rgba16float,
+        .pixels = Bytes(cubeFaceCount * rgba16floatBytesPerPixel),
+        .shape = TextureShape::cube,
+    });
+    const auto shader = assets->loadShader("shader.bin");
+    const auto sampler = assets->createSampler({});
+    ASSERT_TRUE(cube);
+    ASSERT_TRUE(shader);
+    ASSERT_TRUE(sampler);
+    publish();
+
+    const auto material = MaterialBuilder{}
+                              .withShader(*shader)
+                              .withBaseColorTexture(*cube, *sampler)
+                              .build();
+    ASSERT_FALSE(material);
+    EXPECT_EQ(material.error().message(), "Base color requires a 2D texture");
+}
+
+TEST_F(Assets, CubemapReplacementPreservesTextureShape) {
+    TextureUploadData cube{
+        .width = 1,
+        .height = 1,
+        .format = TextureFormat::rgba16float,
+        .pixels = Bytes(cubeFaceCount * rgba16floatBytesPerPixel),
+        .shape = TextureShape::cube,
+    };
+    auto texture = assets->createTexture(cube);
+    ASSERT_TRUE(texture);
+    publish();
+    const auto original = texture->handle();
+    ASSERT_TRUE(original);
+    const auto rejected = texture->replace(*makeCheckerboard(4, 2));
+    ASSERT_FALSE(rejected);
+    EXPECT_EQ(rejected.error().code(), kc::ErrorCode::invalidArgument);
+    EXPECT_FALSE(texture->pending());
+    const auto retained = texture->handle();
+    ASSERT_TRUE(retained);
+    EXPECT_EQ(*retained, *original);
+
+    cube.pixels.front() = 32;
+    ASSERT_TRUE(texture->replace(cube));
+    bool isCube = false;
+    std::jthread reader{[&] { isCube = texture->isCube(); }};
+    reader.join();
+    EXPECT_TRUE(isCube);
+    publish();
+    const auto replacement = texture->handle();
+    ASSERT_TRUE(replacement);
+    EXPECT_NE(*replacement, *original);
+    EXPECT_EQ(device.textures.at(*replacement).pixels, cube.pixels);
+    EXPECT_FALSE(device.textures.contains(*original));
 }
 
 TEST_F(Assets, ReloadReadsShaderAgainAndPreservesTheLastGoodVersionOnFailure) {

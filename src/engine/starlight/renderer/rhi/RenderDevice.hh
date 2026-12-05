@@ -54,6 +54,9 @@ class RenderDevice : public kc::NonCopyable, public kc::NonMovable {
         const DepthTextureDescription& description
     ) = 0;
     virtual void destroyTexture(TextureHandle handle) = 0;
+    virtual Result<ShaderResourceKind> sampledTextureKind(
+        TextureHandle handle
+    ) const = 0;
     virtual Result<SamplerHandle> createSampler(
         const SamplerDescription& description
     ) = 0;

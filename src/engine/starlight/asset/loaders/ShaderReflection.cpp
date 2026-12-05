@@ -151,6 +151,15 @@ Result<ShaderResourceKind> parseResourceKind(const kc::Json& field) {
     if (shape == "texture2D") {
         return ShaderResourceKind::colorTexture;
     }
+    if (shape == "textureCube") {
+        const auto& sample = resource.at("resultType");
+        const bool float4Sample =
+            sample.at("kind") == "vector" && sample.at("elementCount") == 4 &&
+            sample.at("elementType").at("scalarType") == "float32";
+        if (float4Sample) {
+            return ShaderResourceKind::colorCube;
+        }
+    }
     if (kind == "samplerState") {
         return ShaderResourceKind::sampler;
     }

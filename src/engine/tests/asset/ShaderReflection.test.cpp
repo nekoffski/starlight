@@ -287,6 +287,32 @@ TEST(ShaderReflection, IdentifiesAnnotatedDepthTextureArrays) {
     expectInvalid(metadataWithBlock(block));
 }
 
+TEST(ShaderReflection, IdentifiesReadOnlyFloat4ColorCubeArrays) {
+    auto block = resourceBlock();
+    auto& type = block["type"]["elementVarLayout"]["type"]["fields"][0]["type"]
+                      ["elementType"];
+    type["baseShape"] = "textureCube";
+    type["resultType"] = {
+        {"kind", "vector"},
+        {"elementCount", 4},
+        {"elementType", {{"kind", "scalar"}, {"scalarType", "float32"}}},
+    };
+
+    const auto reflection = ShaderReflection::parse(metadataWithBlock(block));
+    ASSERT_TRUE(reflection) << reflection.error().message();
+    const auto& arrays = reflection->resourceTables.front().arrays;
+    ASSERT_EQ(arrays.size(), 2);
+    EXPECT_EQ(arrays.front().kind, sl::ShaderResourceKind::colorCube);
+    EXPECT_EQ(arrays.front().count, 64);
+    EXPECT_EQ(arrays.back().kind, sl::ShaderResourceKind::sampler);
+
+    type["resultType"]["elementType"]["scalarType"] = "uint32";
+    expectInvalid(metadataWithBlock(block));
+    type["resultType"]["elementType"]["scalarType"] = "float32";
+    type["access"] = "readWrite";
+    expectInvalid(metadataWithBlock(block));
+}
+
 TEST(ShaderReflection, RejectsMalformedDocumentsAndOptionalGlobalFields) {
     for (const auto& metadata :
          {Json{}, Json::array(), Json(42), Json::object(),

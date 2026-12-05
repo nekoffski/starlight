@@ -81,7 +81,8 @@ enum class ShaderResourceKind {
     colorTexture,
     depthTexture,
     sampler,
-    depthCube
+    depthCube,
+    colorCube
 };
 
 struct ShaderResourceArray {
