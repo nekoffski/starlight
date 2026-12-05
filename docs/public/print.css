@@ -1,0 +1,137 @@
+@page {
+  size: A4;
+  margin: 18mm 22mm 21mm;
+
+  @bottom-left {
+    color: #536071;
+    font: 9pt "Avenir Next", "Liberation Sans", sans-serif;
+  }
+
+  @bottom-right {
+    content: counter(page);
+    color: #223f58;
+    font: 9pt "Avenir Next", "Liberation Sans", sans-serif;
+  }
+}
+
+:root {
+  --ink: #172633;
+  --accent: #20546b;
+  --muted: #4a5a68;
+  --line: #c9d6dd;
+  --paper: #f0f5f7;
+  --sans: "Avenir Next", "Liberation Sans", sans-serif;
+  --mono: "Menlo", "Liberation Mono", monospace;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  color: var(--ink);
+  font: 11pt/1.53 "Georgia", "Liberation Serif", serif;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+
+.book-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 10mm;
+  padding: 0 0 2.7mm;
+  border-bottom: 1.2pt solid var(--accent);
+  color: var(--accent);
+  font: 650 16pt/1 var(--sans);
+}
+
+.contents + main { break-before: page; }
+
+.contents ul {
+  margin: 0;
+  padding: 0;
+  font: 11pt/1.4 var(--sans);
+  list-style: none;
+}
+
+.contents li {
+  margin: 0;
+  border-bottom: 0.6pt solid var(--line);
+}
+
+.contents a {
+  display: block;
+  padding: 2.8mm 0;
+}
+
+article + article { break-before: page; }
+
+h1, h2, h3 {
+  break-after: avoid;
+  color: var(--ink);
+  font-family: var(--sans);
+  line-height: 1.15;
+}
+
+h1 { margin: 0 0 4mm; font-size: 30pt; letter-spacing: -0.035em; }
+h2 { margin: 6mm 0 2.2mm; font-size: 15pt; }
+h3 { margin: 4mm 0 1.5mm; font-size: 11.5pt; }
+
+h1 + p {
+  margin-bottom: 6mm;
+  color: var(--muted);
+  font-size: 13pt;
+  line-height: 1.42;
+}
+
+p, ul, ol { margin: 0 0 3mm; orphans: 3; widows: 3; }
+li { margin-bottom: 1mm; }
+
+a { color: #155370; text-decoration-thickness: 0.55pt; text-underline-offset: 0.12em; }
+code { font: 0.87em var(--mono); }
+
+pre {
+  margin: 3mm 0 4mm;
+  padding: 3mm 4mm;
+  border-left: 2pt solid var(--accent);
+  background: var(--paper);
+  break-inside: avoid;
+  font: 9pt/1.5 var(--mono);
+  white-space: pre-wrap;
+}
+
+pre code { font: inherit; }
+
+table {
+  margin: 3mm 0 4mm;
+  width: 100%;
+  border-collapse: collapse;
+  font: 10pt/1.4 var(--sans);
+}
+
+tr { break-inside: avoid; }
+
+th, td {
+  padding: 2mm 3mm;
+  border-bottom: 0.6pt solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+th { background: var(--paper); color: var(--accent); font-weight: 650; }
+
+figure {
+  margin: 4mm 0;
+  break-inside: avoid;
+}
+
+figure img { display: block; width: 100%; height: auto; }
+
+figcaption {
+  margin-top: 2mm;
+  color: var(--muted);
+  font: 9.5pt/1.4 var(--sans);
+}
+
+.page-start { break-before: page; }
+.page-start > h2:first-child { margin-top: 0; }

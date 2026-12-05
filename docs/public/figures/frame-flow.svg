@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="476" viewBox="0 0 760 476" role="img" aria-labelledby="title description">
+  <title id="title">Sequence of a successful Metal frame</title>
+  <desc id="description">Application sends RendererSubmit and waits for acceptance. Renderer prepares and validates the plan before it replies. Later it calls MetalDevice to record the passes. Metal commits the command buffer. GPU completion releases the frame slot.</desc>
+  <defs>
+    <marker id="signal" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M1 1 9 5 1 9" fill="none" stroke="#26485b" stroke-width="1.25"/>
+    </marker>
+    <marker id="call" markerWidth="9" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 1 9 5 0 9Z" fill="#26485b"/>
+    </marker>
+  </defs>
+
+  <rect x="1" y="1" width="758" height="474" fill="#fff" stroke="#c9d6dd"/>
+  <g stroke="#98adb9" stroke-width="1.1" stroke-dasharray="5 5">
+    <path d="M84 49v411 M287 49v411 M493 49v411 M683 49v411"/>
+  </g>
+  <g fill="#edf4f6" stroke="#678393" stroke-width="1.1">
+    <rect x="15" y="15" width="138" height="34"/>
+    <rect x="218" y="15" width="138" height="34"/>
+    <rect x="424" y="15" width="138" height="34"/>
+    <rect x="625" y="15" width="116" height="34"/>
+  </g>
+  <g fill="#fff" stroke="#678393" stroke-width="1.1">
+    <rect x="78" y="67" width="12" height="120"/>
+    <rect x="281" y="96" width="12" height="91"/>
+    <rect x="281" y="210" width="12" height="111"/>
+    <rect x="487" y="230" width="12" height="141"/>
+    <rect x="287" y="267" width="12" height="49"/>
+    <rect x="677" y="372" width="12" height="67"/>
+    <rect x="487" y="439" width="12" height="22"/>
+  </g>
+
+  <g fill="none" stroke="#26485b" stroke-width="1.25">
+    <g marker-end="url(#signal)">
+      <path d="M90 96H281"/>
+      <path d="M499 372H677"/>
+      <path d="M677 439H499"/>
+    </g>
+    <g stroke-dasharray="6 4" marker-end="url(#signal)">
+      <path d="M281 174H90"/>
+      <path d="M299 315H487"/>
+    </g>
+    <g marker-end="url(#call)">
+      <path d="M293 112h30v39h-30"/>
+      <path d="M293 230H487"/>
+      <path d="M487 267H299"/>
+    </g>
+  </g>
+
+  <g fill="#172633" font-family="Avenir Next, Liberation Sans, sans-serif" font-size="16" text-anchor="middle" font-weight="650">
+    <text x="84" y="37">Application</text>
+    <text x="287" y="37">Renderer</text>
+    <text x="493" y="37">MetalDevice</text>
+    <text x="683" y="37">GPU</text>
+  </g>
+  <g fill="#223f51" font-family="Menlo, Liberation Mono, monospace" font-size="14.5">
+    <g text-anchor="middle">
+      <text x="185" y="87">RendererSubmit</text>
+      <text x="185" y="165">reply: accepted</text>
+      <text x="390" y="221">trySubmitFrame(record)</text>
+      <text x="393" y="258">record(recorder)</text>
+      <text x="393" y="306">recorded</text>
+      <text x="588" y="363">commit()</text>
+    </g>
+    <text x="336" y="123">prepare(request)</text>
+    <text x="336" y="145">validateFrame(plan)</text>
+  </g>
+  <g fill="#385367" font-family="Avenir Next, Liberation Sans, sans-serif" font-size="14">
+    <text x="308" y="167">Queue frame plan</text>
+    <text x="306" y="286">Encode passes in order</text>
+    <text x="506" y="345">Install completion handler</text>
+    <text x="588" y="429" text-anchor="middle">Command buffer completes</text>
+    <text x="511" y="457">Release slot latch</text>
+  </g>
+</svg>

@@ -49,8 +49,7 @@ configuring CMake to exclude it. Profiling uses kcore's option:
 cmake --preset conan-debug -DKCORE_ENABLE_PROFILING=ON
 ```
 
-See [repository knowledge](docs/README.md) for implementation documentation and
-[AGENTS.md](AGENTS.md) for coding-agent instructions.
+See the [Starlight documentation](docs/README.md) for engine usage and architecture.
 
 ## Sandbox shaders
 
@@ -79,7 +78,7 @@ start enabled. Use WASD to orbit the camera and Q/E to zoom.
 - **Backspace** deletes the lantern entity. Later lantern controls report that
   the selection has expired. The reference marker stays visible.
 
-The Vulkan backend is a stub. See the [skybox source and license](docs/geometry.md#hdr-skybox-panorama).
+The Vulkan backend is a stub. See the [skybox source and license](docs/public/manual/08-scenes.md#84-skybox-asset-credit).
 
 The [model import demo](src/sandbox/demo/ModelImportDemo.cpp) opens the GLB by
 default. To use the separate export, change `modelPath` to

@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="552" viewBox="0 0 760 552" role="img" aria-labelledby="title description">
+  <title id="title">Creation, publication, and retirement of a texture</title>
+  <desc id="description">The caller receives a pending TextureRef when creation is queued. The render thread creates the texture and fulfills its future. An engine-thread update collects the handle and publishes it. After the last external reference is dropped, another update queues destruction. The render thread drains accepted frames, waits for Metal frame slots to become idle, and destroys the texture.</desc>
+  <defs>
+    <marker id="signal" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M1 1 9 5 1 9" fill="none" stroke="#26485b" stroke-width="1.25"/>
+    </marker>
+    <marker id="call" markerWidth="9" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 1 9 5 0 9Z" fill="#26485b"/>
+    </marker>
+  </defs>
+
+  <rect x="1" y="1" width="758" height="550" fill="#fff" stroke="#c9d6dd"/>
+  <g stroke="#98adb9" stroke-width="1.1" stroke-dasharray="5 5">
+    <path d="M74 47v491 M222 47v491 M370 47v491 M522 47v491 M678 47v491"/>
+  </g>
+  <g fill="#edf4f6" stroke="#678393" stroke-width="1.1">
+    <rect x="14" y="13" width="120" height="34"/>
+    <rect x="154" y="13" width="136" height="34"/>
+    <rect x="302" y="13" width="136" height="34"/>
+    <rect x="452" y="13" width="140" height="34"/>
+    <rect x="610" y="13" width="136" height="34"/>
+  </g>
+  <g fill="#fff" stroke="#678393" stroke-width="1.1">
+    <path d="M216 73h12v55h-12z M516 98h12v99h-12z M672 127h12v28h-12z M364 182h12v12h-12z"/>
+    <path d="M216 218h12v70h-12z M364 244h12v26h-12z"/>
+    <path d="M216 377h12v55h-12z M516 403h12v137h-12z M522 455h12v16h-12z M672 485h12v23h-12z M672 530h12v8h-12z"/>
+  </g>
+
+  <g fill="none" stroke="#26485b" stroke-width="1.25">
+    <g marker-end="url(#call)">
+      <path d="M74 73H216"/>
+      <path d="M528 127H672"/>
+      <path d="M516 182H376"/>
+      <path d="M74 218H216"/>
+      <path d="M228 244H364"/>
+      <path d="M74 377H216"/>
+      <path d="M528 438h27v17h-21"/>
+      <path d="M528 485H672"/>
+      <path d="M528 530H672"/>
+    </g>
+    <g marker-end="url(#signal)">
+      <path d="M228 98H516"/>
+      <path d="M228 403H516"/>
+    </g>
+    <g stroke-dasharray="6 4" marker-end="url(#signal)">
+      <path d="M216 128H74"/>
+      <path d="M672 155H528"/>
+      <path d="M364 270H228"/>
+      <path d="M216 288H74"/>
+      <path d="M216 432H74"/>
+      <path d="M672 508H528"/>
+    </g>
+  </g>
+
+  <path d="M74 323H97 M97 307H338l10 10v32H97z M338 307v10h10"
+        fill="#f3f7f8" stroke="#678393" stroke-width="1.1"/>
+
+  <g fill="#172633" font-family="Avenir Next, Liberation Sans, sans-serif" font-size="16" text-anchor="middle" font-weight="650">
+    <text x="74" y="36">Caller</text>
+    <text x="222" y="36">AssetSystem</text>
+    <text x="370" y="36">Creation future</text>
+    <text x="522" y="36">Render thread</text>
+    <text x="678" y="36">MetalDevice</text>
+  </g>
+  <g fill="#223f51" font-family="Menlo, Liberation Mono, monospace" font-size="14.5" text-anchor="middle">
+    <text x="145" y="66">createTexture()</text>
+    <text x="372" y="91" paint-order="stroke fill" stroke="#fff" stroke-width="4">RendererCreateTexture</text>
+    <text x="145" y="121">TextureRef</text>
+    <text x="600" y="120">createTexture()</text>
+    <text x="600" y="148">TextureHandle</text>
+    <text x="446" y="175">set_value()</text>
+    <text x="145" y="211">update()</text>
+    <text x="296" y="237">get()</text>
+    <text x="296" y="263">TextureHandle</text>
+    <text x="145" y="370">update()</text>
+    <text x="372" y="396" paint-order="stroke fill" stroke="#fff" stroke-width="4">RendererDestroyTexture</text>
+    <text x="570" y="431">flush()</text>
+    <text x="600" y="478">waitIdle()</text>
+    <text x="600" y="523">destroyTexture()</text>
+  </g>
+  <g fill="#385367" font-family="Avenir Next, Liberation Sans, sans-serif" font-size="15">
+    <text x="145" y="281" text-anchor="middle">success</text>
+    <text x="237" y="286">Publish handle</text>
+    <text x="108" y="324">Frame accepted. Caller releases</text>
+    <text x="108" y="342">the last external texture reference.</text>
+    <text x="145" y="425" text-anchor="middle">success</text>
+    <text x="600" y="501" text-anchor="middle">Frame slots idle</text>
+  </g>
+</svg>

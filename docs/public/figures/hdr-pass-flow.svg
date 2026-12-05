@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="350" viewBox="0 0 760 350" role="img" aria-labelledby="title description">
+  <title id="title">HDR render pass dataflow</title>
+  <desc id="description">Full-size HDR scene color feeds tone mapping directly. With bloom, it also feeds extraction, horizontal blur, then vertical blur. The blurred texture joins scene color before exposure and tone mapping. The sRGB surface encodes the linear SDR output.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="9" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 1 9 5 0 9Z" fill="#26485b"/>
+    </marker>
+  </defs>
+  <rect x="1" y="1" width="758" height="348" fill="#fff" stroke="#c9d6dd"/>
+  <rect x="338" y="19" width="400" height="190" fill="#f3f7f8" stroke="#78909e" stroke-dasharray="5 4"/>
+  <g fill="#edf4f6" stroke="#678393" stroke-width="1.1">
+    <rect x="27" y="37" width="199" height="51"/>
+    <rect x="27" y="218" width="199" height="49"/>
+    <rect x="27" y="295" width="199" height="34"/>
+  </g>
+  <g fill="#fff" stroke="#678393" stroke-width="1.1">
+    <rect x="467" y="41" width="243" height="36"/>
+    <rect x="467" y="98" width="243" height="36"/>
+    <rect x="467" y="155" width="243" height="36"/>
+  </g>
+  <g fill="none" stroke="#26485b" stroke-width="1.4" marker-end="url(#arrow)">
+    <path d="M226 59H467"/>
+    <path d="M126 88v130"/>
+    <path d="M589 77v21"/>
+    <path d="M589 134v21"/>
+    <path d="M589 191v52H226"/>
+    <path d="M126 267v28"/>
+  </g>
+  <g fill="#172633" font-family="Avenir Next, Liberation Sans, sans-serif" font-size="16" font-weight="650" text-anchor="middle">
+    <text x="126" y="59">HDR scene pass</text>
+    <text x="126" y="239">Tone mapping</text>
+    <text x="126" y="317">sRGB surface</text>
+    <text x="588" y="65">Bright extraction</text>
+    <text x="588" y="122">Horizontal blur</text>
+    <text x="588" y="179">Vertical blur</text>
+  </g>
+  <g fill="#385367" font-family="Avenir Next, Liberation Sans, sans-serif" font-size="14">
+    <text x="126" y="77" text-anchor="middle">Full size · RGBA16F</text>
+    <text x="126" y="257" text-anchor="middle">Composite, expose, map</text>
+    <text x="351" y="40" font-weight="650">Optional bloom</text>
+    <text x="351" y="90">Half size</text>
+    <text x="137" y="154">Scene color</text>
+    <text x="412" y="232">Blurred light</text>
+    <text x="138" y="286">Linear SDR</text>
+  </g>
+</svg>

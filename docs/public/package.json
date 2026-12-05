@@ -1,0 +1,11 @@
+{
+  "name": "starlight-public-docs",
+  "private": true,
+  "scripts": {
+    "pdf": "node render-pdfs.cjs"
+  },
+  "dependencies": {
+    "marked": "17.0.5",
+    "pdf-lib": "1.17.1"
+  }
+}

@@ -45,12 +45,12 @@ dist/
 logs
 bench-logs
 
-.agents
-.codex
-
 .pytest_cache
 
 agent-out
+
+# Public documentation build
+/docs/public/node_modules/
 
 # Shaders output
 
