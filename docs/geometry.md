@@ -202,6 +202,14 @@ space. This CPU operation shares the cubemap loader's RGBE validation and
 orientation. [Panorama loader](../src/engine/starlight/asset/loaders/HdrPanoramaLoader.cpp) ·
 [Irradiance coefficients](../src/engine/starlight/renderer/lighting/DiffuseIrradiance.hh)
 
+`AssetSystem::loadEnvironmentMap(path)` decodes the panorama once and returns
+its diffuse irradiance and a texture reference for the queued radiance cube.
+The material demo uses both results. Its lighting toggle changes the scene's
+diffuse irradiance while leaving the visible skybox in place.
+[Asset system](../src/engine/starlight/asset/AssetSystem.cpp) ·
+[Environment map](../src/engine/starlight/asset/EnvironmentMap.hh) ·
+[Material demo](../src/sandbox/demo/MaterialDemo.cpp)
+
 The lantern and material demos project a 1K copy of *Industrial Sunset
 (Pure Sky)* onto 256-pixel cube faces. The bundled HDRI is distributed under CC0.
 [Sandbox skybox setup](../src/sandbox/demo/SkyboxAssets.cpp) ·

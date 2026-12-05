@@ -81,10 +81,14 @@ MaterialDemo::MaterialDemo(Application& app, WindowId windowId)
     );
     m_fullscreenTriangle =
         kc::unwrap(assets.createGeometry(fullscreenTriangle()));
-    kc::unwrap(assets.waitForPending());
-    kc::unwrap(m_materialScene.scene().setSkybox(
-        loadSkybox(assets, m_fullscreenTriangle)
-    ));
+    const auto environment =
+        kc::unwrap(assets.loadEnvironmentMap(sandboxPanoramaPath));
+    const auto skybox =
+        makeSkybox(assets, environment.radiance, m_fullscreenTriangle);
+    auto& scene = m_materialScene.scene();
+    kc::unwrap(scene.setSkybox(skybox));
+    m_environmentIrradiance = environment.diffuseIrradiance;
+    kc::unwrap(scene.setDiffuseIrradiance(m_environmentIrradiance));
     setExposureStops(0);
 
     const Vec3f cameraOffset{0.0f, 2.0f, 8.8f};
@@ -102,7 +106,8 @@ MaterialDemo::MaterialDemo(Application& app, WindowId windowId)
         }
     });
     log::info(
-        "HDR enabled at 1x exposure. H toggles HDR and [ / ] adjust exposure."
+        "HDR enabled at 1x exposure. H toggles HDR, [ / ] adjust exposure, "
+        "and I toggles diffuse environment lighting."
     );
 }
 
@@ -123,6 +128,20 @@ void MaterialDemo::setExposureStops(i32 stops) {
 
 void MaterialDemo::handleControl(Key key) {
     switch (key) {
+        case Key::i: {
+            auto& scene = m_materialScene.scene();
+            if (m_environmentLightingEnabled) {
+                kc::unwrap(scene.clearDiffuseIrradiance());
+            } else {
+                kc::unwrap(scene.setDiffuseIrradiance(m_environmentIrradiance));
+            }
+            m_environmentLightingEnabled = not m_environmentLightingEnabled;
+            log::info(
+                "Diffuse environment lighting {}",
+                m_environmentLightingEnabled ? "enabled" : "disabled"
+            );
+            return;
+        }
         case Key::h:
             m_output = m_output == Output::hdr ? Output::direct : Output::hdr;
             break;

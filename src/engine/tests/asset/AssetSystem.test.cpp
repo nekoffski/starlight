@@ -2895,6 +2895,24 @@ TEST_F(Assets, LoadsTextureUsingThePathExtension) {
     EXPECT_EQ(unsupported.error().code(), kc::ErrorCode::invalidArgument);
 }
 
+TEST_F(Assets, LoadsRadianceAndDiffuseIrradianceFromOneEnvironmentMap) {
+    std::ofstream panorama(directory / "sky.hdr", std::ios::binary);
+    panorama << "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 1 +X 2\n";
+    constexpr std::array<Byte, 8> pixels{2, 4, 8, 136, 2, 4, 8, 136};
+    panorama.write(reinterpret_cast<const char*>(pixels.data()), pixels.size());
+    panorama.close();
+
+    const auto environment = assets->loadEnvironmentMap("sky.hdr");
+    ASSERT_TRUE(environment) << environment.error().message();
+    publish();
+    ASSERT_TRUE(environment->radiance.handle());
+    EXPECT_TRUE(environment->radiance.isCube());
+    const auto& dc = environment->diffuseIrradiance.coefficients[0];
+    EXPECT_GT(dc.r, 0.0f);
+    EXPECT_FLOAT_EQ(dc.g, 2.0f * dc.r);
+    EXPECT_FLOAT_EQ(dc.b, 4.0f * dc.r);
+}
+
 TEST_F(Assets, SkyboxCollectionRetainsAssetsAndSnapshotsPublishedHandles) {
     std::ofstream(directory / "shader.bin.json") << R"({
         "entryPoints": [

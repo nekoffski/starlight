@@ -351,11 +351,7 @@ Result<DiffuseIrradiance> bakeDiffuseIrradiance(
     return irradiance;
 }
 
-}  // namespace
-
-Result<TextureUploadData> HdrPanoramaLoader::load(
-    const kc::Path& path, u32 faceSize
-) {
+Result<Bytes> readPanorama(const kc::Path& path) {
     const kc::FileSystem filesystem;
     const auto size = filesystem.fileSize(path);
     if (not size) {
@@ -390,7 +386,46 @@ Result<TextureUploadData> HdrPanoramaLoader::load(
     if (*count != 0) {
         return invalidPanorama("HDR panorama file grew during read");
     }
-    return decode(bytes, faceSize);
+    return bytes;
+}
+
+}  // namespace
+
+Result<TextureUploadData> HdrPanoramaLoader::load(
+    const kc::Path& path, u32 faceSize
+) {
+    const auto bytes = readPanorama(path);
+    if (not bytes) {
+        return Error::unexpected(bytes.error());
+    }
+    return decode(*bytes, faceSize);
+}
+
+Result<EnvironmentMapData> HdrPanoramaLoader::loadEnvironmentMap(
+    const kc::Path& path, u32 faceSize
+) {
+    if (faceSize == 0 || faceSize > maxCubeFaceSize) {
+        return invalidPanorama("HDR cube face size must be between 1 and 1024");
+    }
+    const auto bytes = readPanorama(path);
+    if (not bytes) {
+        return Error::unexpected(bytes.error());
+    }
+    const auto panorama = decodePanorama(*bytes);
+    if (not panorama) {
+        return Error::unexpected(panorama.error());
+    }
+    const auto irradiance = bakeDiffuseIrradiance(*panorama);
+    if (not irradiance) {
+        return Error::unexpected(irradiance.error());
+    }
+    return EnvironmentMapData{
+        .radiance = projectCube(
+            {panorama->pixels, i32(panorama->width), i32(panorama->height)},
+            faceSize
+        ),
+        .diffuseIrradiance = *irradiance,
+    };
 }
 
 Result<TextureUploadData> HdrPanoramaLoader::decode(

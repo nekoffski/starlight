@@ -5,6 +5,7 @@
 #include <variant>
 
 #include "AssetStore.hh"
+#include "EnvironmentMap.hh"
 #include "Geometry.hh"
 #include "Model.hh"
 #include "Sampler.hh"
@@ -22,6 +23,7 @@ class AssetSystem : public kc::NonCopyable, public kc::NonMovable {
     Result<ShaderRef> loadShader(const kc::Path& path);
     Result<TextureRef> createTexture(const TextureUploadData& data);
     Result<TextureRef> loadTexture(const kc::Path& path);
+    Result<EnvironmentMap> loadEnvironmentMap(const kc::Path& path);
     Result<SamplerRef> createSampler(const SamplerDescription& description);
     Result<GeometryRef> createGeometry(const GeometryData& data);
 

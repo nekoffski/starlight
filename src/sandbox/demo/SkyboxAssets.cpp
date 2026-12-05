@@ -6,11 +6,11 @@
 
 namespace sl::sandbox {
 
-Skybox loadSkybox(AssetSystem& assets, const GeometryRef& triangle) {
+Skybox makeSkybox(
+    AssetSystem& assets, const TextureRef& radiance, const GeometryRef& triangle
+) {
     Skybox skybox{
-        .texture = kc::unwrap(
-            assets.loadTexture("skyboxes/industrial_sunset_puresky_1k.hdr")
-        ),
+        .texture = radiance,
         .sampler = kc::unwrap(assets.createSampler({
             .filter = TextureFilter::linear,
             .addressMode = TextureAddressMode::clampToEdge,
@@ -20,6 +20,11 @@ Skybox loadSkybox(AssetSystem& assets, const GeometryRef& triangle) {
     };
     kc::unwrap(assets.waitForPending());
     return skybox;
+}
+
+Skybox loadSkybox(AssetSystem& assets, const GeometryRef& triangle) {
+    const auto radiance = kc::unwrap(assets.loadTexture(sandboxPanoramaPath));
+    return makeSkybox(assets, radiance, triangle);
 }
 
 }  // namespace sl::sandbox

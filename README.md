@@ -100,6 +100,8 @@ gradient with tone mapping.
 - **H** switches between HDR tone mapping and direct rendering with the same
   scene and camera.
 - **[ / ]** halve or double HDR exposure, from 1/16× to 16×.
+- **I** toggles diffuse environment lighting at the same camera pose, skybox,
+  and exposure.
 - **WASD / Q/E** orbit and zoom. **Esc** closes the demo.
 
 The `point-light` and `shadow` arguments select the other demos. In

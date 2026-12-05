@@ -30,6 +30,8 @@ class MaterialDemo {
     DrawOptions m_hdrOptions;
     i32 m_exposureStops{0};
     Output m_output{Output::hdr};
+    DiffuseIrradiance m_environmentIrradiance;
+    bool m_environmentLightingEnabled{true};
     EventBus m_controls;
 };
 

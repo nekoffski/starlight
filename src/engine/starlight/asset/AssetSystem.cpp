@@ -11,6 +11,8 @@
 namespace sl {
 namespace {
 
+constexpr u32 panoramaCubeFaceSize = 256;
+
 Str shaderCacheKey(const kc::Path& path) {
     kc::Path key{path.isAbsolute() ? "/" : ""};
     for (const auto& component : kc::split(path.str(), "/")) {
@@ -163,7 +165,6 @@ Result<TextureRef> AssetSystem::loadTexture(const kc::Path& path) {
         );
     }
 
-    constexpr u32 panoramaCubeFaceSize = 256;
     const auto cube = HdrPanoramaLoader::load(fullPath, panoramaCubeFaceSize);
     if (not cube) {
         return Error::unexpected(
@@ -172,6 +173,36 @@ Result<TextureRef> AssetSystem::loadTexture(const kc::Path& path) {
         );
     }
     return createTexture(*cube);
+}
+
+Result<EnvironmentMap> AssetSystem::loadEnvironmentMap(const kc::Path& path) {
+    checkThread();
+    if (m_closed) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Asset system is closed"
+        );
+    }
+    const auto fullPath = kc::Path::join(m_assetPath, path);
+    if (not fullPath.endsWith(".hdr")) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Unsupported environment map format: {}", fullPath.str()
+        );
+    }
+
+    const auto map =
+        HdrPanoramaLoader::loadEnvironmentMap(fullPath, panoramaCubeFaceSize);
+    if (not map) {
+        return Error::unexpected(
+            map.error().code(), "Could not load environment map '{}': {}",
+            fullPath.str(), map.error().message()
+        );
+    }
+    auto radiance = createTexture(map->radiance);
+    if (not radiance) {
+        return Error::unexpected(radiance.error());
+    }
+    return EnvironmentMap{std::move(*radiance), map->diffuseIrradiance};
 }
 
 Result<SamplerRef> AssetSystem::createSampler(
