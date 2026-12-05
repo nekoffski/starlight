@@ -3,12 +3,12 @@
 ## Frame-local shadow depth
 
 - [x] **Support graph-local depth IDs for shadow producers and receivers.**
-  Carry the ID and its texture description in the prepared frame. Resolve it
+  Carry the ID and its texture description in the frame plan. Resolve it
   after acquiring a GPU frame slot, then use the same handle for the depth
   attachment, the receiver's sampled dependency, and its shader binding.
-  Verify that a busy slot leaves the prepared frame intact and that the
+  Verify that a busy slot leaves the frame plan intact and that the
   receiver samples the producer's stored depth.
-  [Prepared frame](../src/engine/starlight/renderer/frontend/RenderPath.hh) ·
+  [Frame plan](../src/engine/starlight/renderer/frontend/RenderPath.hh) ·
   [Render graph](../src/engine/starlight/renderer/frontend/RenderGraph.cpp)
 
 - [ ] **Skip shadow work for views with no shadow consumer.** Omit the shadow
@@ -83,7 +83,7 @@
   [Graph pass description](../src/engine/starlight/renderer/frontend/RenderGraph.hh) ·
   [RHI pass description](../src/engine/starlight/renderer/rhi/RenderPass.hh)
 
-- [ ] **Extract prepared-frame validation from `Renderer.cpp`.** Give the
+- [ ] **Extract frame plan validation from `Renderer.cpp`.** Give the
   frontend validator one entry point for checking attachment declarations,
   draw ranges, live resource dependencies, reflected shader parameters, and
   primitive compatibility before queueing. Pass in the device and resource
@@ -92,7 +92,7 @@
   Preserve recording-time checks for skipped producers and resolved native
   attachments. Use the existing rejection tests to verify that invalid
   frames fail before queueing with the same errors.
-  [Prepared-frame validation](../src/engine/starlight/renderer/frontend/Renderer.cpp) ·
+  [Frame plan validation](../src/engine/starlight/renderer/frontend/Renderer.cpp) ·
   [Draw encoding](../src/engine/starlight/renderer/frontend/DrawListEncoder.cpp) ·
   [Acceptance tests](../src/engine/tests/renderer/Textures.test.cpp)
 

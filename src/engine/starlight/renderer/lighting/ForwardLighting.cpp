@@ -182,26 +182,28 @@ Result<std::vector<RenderItem>> makeShadowCasters(
     return casters;
 }
 
-PreparedPass makeShadowPass(
+PassPlan makeShadowPass(
     std::string_view label, FrameDepthOutput output, ForwardDrawRange casters,
     const ShaderParameterBlock& projection
 ) {
-    return PreparedPass{
+    return PassPlan{
         .description = {.label = Str{label}, .frameDepthOutput = output},
-        .depth = depthWrite,
         .parameters = {projection},
-        .firstItem = casters.first,
-        .itemCount = casters.count,
+        .batches = {{
+            .firstItem = casters.first,
+            .itemCount = casters.count,
+            .depth = depthWrite,
+        }},
     };
 }
 
-struct PreparedPointShadow {
+struct PointShadowPlan {
     DepthTextureDescription texture;
-    std::vector<PreparedPass> passes;
+    std::vector<PassPlan> passes;
     PointShadowParameters parameters;
 };
 
-Result<PreparedPointShadow> makePointShadow(
+Result<PointShadowPlan> makePointShadow(
     const PointLight& light, const ForwardPointShadowSettings& settings,
     ForwardDrawRange casters, FrameDepthId id
 ) {
@@ -214,7 +216,7 @@ Result<PreparedPointShadow> makePointShadow(
         );
     }
 
-    PreparedPointShadow shadow{
+    PointShadowPlan shadow{
         .texture =
             {.width = settings.resolution,
              .height = settings.resolution,
@@ -449,13 +451,13 @@ Result<ShadowDraws> prepareShadowDraws(
     return draws;
 }
 
-struct PreparedDirectionalShadow {
+struct DirectionalShadowPlan {
     DepthTextureDescription texture;
     ShaderParameterBlock view;
-    PreparedPass pass;
+    PassPlan pass;
 };
 
-Result<PreparedDirectionalShadow> makeDirectionalShadow(
+Result<DirectionalShadowPlan> makeDirectionalShadow(
     const CameraMatrices& camera, const Vec3f& directionTo,
     const ForwardShadowSettings& settings, ForwardDrawRange casters,
     FrameDepthId id
@@ -481,7 +483,7 @@ Result<PreparedDirectionalShadow> makeDirectionalShadow(
         "Directional Shadow Pass", FrameDepthOutput{.id = id}, casters,
         shadowView
     );
-    return PreparedDirectionalShadow{
+    return DirectionalShadowPlan{
         .texture = texture,
         .view = std::move(shadowView),
         .pass = std::move(pass)

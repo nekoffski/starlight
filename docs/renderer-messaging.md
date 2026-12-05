@@ -22,7 +22,7 @@ directional lights. Later edits and removals affect subsequent collections.
 Submission also copies primitive selections,
 which include a handle and optional index range. Handles identify GPU objects.
 The command also holds a shared reference to its render path through
-preparation. Accepted frames own their prepared passes and draws.
+preparation. Accepted frame plans own their passes and draws.
 
 [`RendererCommand`](../src/engine/starlight/renderer/executor/RendererCommand.hh)
 is a variant of payloads and promises.
@@ -104,11 +104,11 @@ not prove GPU resource liveness; render-thread validation remains authoritative.
 checks queue capacity and asks the submitted
 [`RenderPath`](../src/engine/starlight/renderer/frontend/RenderPath.hh) to
 prepare the request with access to live shader reflection. Before queueing the
-result it validates pass draw ranges,
+result it validates each batch's draw range and depth state,
 attachment handles, declared texture/sampler handles, inclusion of item
 dependencies in the frame list, and shader and primitive handles.
 Preparation errors reach the synchronous submission reply. For each item
-selected by a pass, validation combines the item's blocks with the pass
+selected by any batch in a pass, validation combines the item's blocks with the pass
 blocks named in the shader's reflected uniforms.
 Every required name must appear exactly once with the expected byte size.
 Unknown item blocks and duplicate view names are rejected. With no views, item blocks must be
@@ -146,7 +146,7 @@ written texture descriptions, and expected shader block names and sizes.
 During recording after a frame slot is available, the graph acquires each
 texture at its first writer. It resolves a 2D or cube read after the 2D
 attachment or all six cube faces store successfully in that recording.
-[Prepared frame](../src/engine/starlight/renderer/frontend/RenderPath.hh) ·
+[Frame plan](../src/engine/starlight/renderer/frontend/RenderPath.hh) ·
 [Graph resolution](../src/engine/starlight/renderer/frontend/RenderGraph.cpp)
 
 Queued frames also own frame-local color descriptions and the ID used by each

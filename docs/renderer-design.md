@@ -136,11 +136,11 @@ limits, and the sandbox's vertex texture coordinates.
 
 Each submission supplies a [`RenderPath`](../src/engine/starlight/renderer/frontend/RenderPath.hh).
 The one-argument submission uses an ordinary `ForwardRenderPath`.
-During acceptance, the path prepares a `PreparedFrame` with owned attachments,
-pass parameters, draw items and sampled dependencies. Each pass selects a range
-from the frame's draw items. The renderer validates and queues this plan. The
+During acceptance, the path prepares a `FramePlan` with owned attachments,
+pass parameters, draw items and sampled dependencies. Each draw batch selects a
+range from the frame's draw items. The renderer validates and queues this plan. The
 graph resolves frame-local color and depth dependencies and records the
-prepared passes.
+passes in the plan.
 
 [`ForwardRenderPath`](../src/engine/starlight/renderer/frontend/ForwardRenderPath.cpp)
 packs finite typed camera matrices into each view's `view` block and orders the
@@ -241,13 +241,15 @@ bounds and complete triangle alignment. Metal draws triangles with 32-bit
 indices and converts first-index offsets to bytes inside the backend.
 
 [`DrawListEncoder`](../src/engine/starlight/renderer/frontend/DrawListEncoder.cpp)
-turns the prepared passes into a graph and records each selected draw range.
+turns the pass plans into a graph and records each pass's draw batches
+in order. A batch selects a range of items and a depth state. Batches share
+the pass's attachments, view parameters, and resolved frame texture reads.
 It owns the pipeline cache, selects pipelines, binds parameters and buffers,
 and issues draws. A failed binding or draw stops recording the pass.
 The [Metal encoder](../src/engine/starlight/platform/metal/MetalRenderPass.cpp)
 gets the binding layout from the active pipeline's shader record. Switching
 shaders or failing a parameter bind requires a successful bind before drawing.
-Graph callbacks borrow the draw list encoder, view parameters, and scene items
+Graph callbacks borrow the draw list encoder, batches, parameters, and scene items
 for synchronous recording.
 [Renderer tests](../src/engine/tests/renderer/Textures.test.cpp)
 cover view snapshots, unavailable surfaces, and failed-frame recovery.
@@ -274,7 +276,7 @@ without an available producer. These declarations cover ordering. Draws still
 declare sampled texture handles in their shader resource dependencies for
 binding and residency.
 
-The prepared frame owns an ordered list of frame-local depth texture
+The frame plan owns an ordered list of frame-local depth texture
 descriptions. A `FrameDepthId` is an index into that list. A writing pass
 supplies the ID, a whole 2D or named cube-face target, and a clear value.
 The graph acquires one texture at the first writer. A description with no
@@ -289,7 +291,7 @@ shadow map. Texture index zero remains usable with availability set.
 The draw encoder adds the resolved texture to the sampled dependencies of
 draws whose shader declares that block.
 
-A prepared pass can declare one frame-local color output or target a surface.
+A pass plan can declare one frame-local color output or target a surface.
 A `FrameColorId` indexes the frame's owned color texture descriptions. Each ID
 has one writer, which clears the output and identifies it by ID. A frame-local
 color output uses explicit depth when needed, with equal extents for declared
@@ -315,7 +317,7 @@ implemented.
 
 ## Submitting and presenting
 
-`Renderer::submit()` queues at most `maxFramesInFlight` prepared frames
+`Renderer::submit()` queues at most `maxFramesInFlight` frame plans
 (default: 3). `tick()` tries the oldest. The Metal device has the same
 number of frame slots, each guarded by a latch released when its command buffer
 completes. If the next slot is busy, the device returns
@@ -411,7 +413,8 @@ releasing their caches.
 [Metal device submission](../src/engine/starlight/platform/metal/MetalDevice.cpp)
 
 [`DepthState`](../src/engine/starlight/renderer/core/Depth.hh) describes comparison
-and writes. The frontend chooses that policy when it builds the pass.
+and writes. The frontend chooses that policy per batch. Acceptance checks
+it against the pass's declared depth attachment.
 `always` with writes disabled
 produces no depth rejection or updates, even when a compatible attachment is
 present. Read-only testing uses a comparison such as `less` with writes disabled.

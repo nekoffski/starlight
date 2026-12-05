@@ -774,7 +774,7 @@ TEST(RenderViews, RetriesOwnedFramesInOrderBeforeRetiringAResource) {
         explicit ObservedPath(size_t& preparations)
             : m_preparations(preparations) {}
 
-        sl::Result<sl::PreparedFrame> prepare(
+        sl::Result<sl::FramePlan> prepare(
             sl::RenderRequest request, const ShaderLookup& lookupShader
         ) const override {
             ++m_preparations;
@@ -858,11 +858,11 @@ TEST(RenderViews, ReportsPreparationErrorsAndAcceptsFramesWithoutPasses) {
        public:
         explicit TestPath(bool returnEmpty) : m_returnEmpty(returnEmpty) {}
 
-        sl::Result<sl::PreparedFrame> prepare(
+        sl::Result<sl::FramePlan> prepare(
             sl::RenderRequest, const ShaderLookup&
         ) const override {
             if (m_returnEmpty) {
-                return sl::PreparedFrame{};
+                return sl::FramePlan{};
             }
             return sl::Error::unexpected(
                 kc::ErrorCode::invalidArgument, "Unsupported by fixture path"
@@ -892,14 +892,19 @@ TEST(RenderViews, ReportsPreparationErrorsAndAcceptsFramesWithoutPasses) {
     }
 }
 
-TEST(RenderViews, RejectsInvalidPreparedDrawRangesBeforeQueueing) {
+TEST(RenderViews, RejectsInvalidBatchRangesBeforeQueueing) {
     class InvalidPath final : public sl::RenderPath {
        public:
-        sl::Result<sl::PreparedFrame> prepare(
+        sl::Result<sl::FramePlan> prepare(
             sl::RenderRequest, const ShaderLookup&
         ) const override {
-            return sl::PreparedFrame{
-                .passes = {{.itemCount = 1}},
+            return sl::FramePlan{
+                .passes = {{
+                    .description =
+                        {.colorAttachments =
+                             {{.target = sl::SurfaceHandle{0}}}},
+                    .batches = {{.itemCount = 1}},
+                }},
             };
         }
     };
@@ -912,11 +917,111 @@ TEST(RenderViews, RejectsInvalidPreparedDrawRangesBeforeQueueing) {
     EXPECT_FALSE(renderer.tick());
 }
 
-TEST(RenderViews, ChecksPreparedDepthReadsBeforeRecordingTheConsumer) {
+TEST(RenderViews, RecordsOrderedBatchesWithDifferentDepthStatesInOnePass) {
+    using namespace sl;
+    class BatchPath final : public RenderPath {
+       public:
+        PassPlan pass;
+
+        Result<FramePlan> prepare(
+            RenderRequest request, const ShaderLookup&
+        ) const override {
+            return FramePlan{
+                .items = std::move(request.scene.items), .passes = {pass}
+            };
+        }
+    };
+    class BatchDevice final : public RecordingDevice {
+       public:
+        std::vector<DepthState> depths;
+
+        Result<GraphicsPipelineHandle> createGraphicsPipeline(
+            const GraphicsPipelineDescription& description
+        ) override {
+            depths.push_back(description.depth);
+            return GraphicsPipelineHandle{u32(depths.size())};
+        }
+    };
+
+    BatchDevice device;
+    device.shaderDescription.uniforms = {
+        {0, sizeof(u32), "view"}, {1, sizeof(u32), "draw"}
+    };
+    Renderer renderer{{}, device};
+    const auto primitive = renderer.createPrimitive(ProceduralGeometry::cube());
+    ASSERT_TRUE(primitive) << primitive.error().message();
+
+    const auto first = ShaderParameterBlock::fromValue("draw", u32{1});
+    const auto second = ShaderParameterBlock::fromValue("draw", u32{2});
+    const auto shared = ShaderParameterBlock::fromValue("view", u32{3});
+    const auto makeItem = [&](const ShaderParameterBlock& block) {
+        return RenderItem{
+            .primitives = {{.primitive = *primitive}},
+            .shader = device.shader,
+            .parameters = {block},
+        };
+    };
+    RenderRequest request{
+        .scene = {.items = {makeItem(first), makeItem(second)}}
+    };
+    const DepthState write{.compare = DepthCompare::less, .writeEnabled = true};
+    const DepthState read{.compare = DepthCompare::equal};
+    BatchPath path;
+    path.pass = {
+        .description =
+            {
+                .colorAttachments = {{.target = SurfaceHandle{0}}},
+                .depthAttachment = DepthAttachment{},
+            },
+        .parameters = {shared},
+        .batches = {
+            {.firstItem = 1, .itemCount = 1, .depth = write},
+            {.firstItem = 0, .itemCount = 1, .depth = read},
+        },
+    };
+    const auto rejects = [&](std::string_view message) {
+        const auto r = renderer.submit(request, path);
+        ASSERT_FALSE(r);
+        EXPECT_EQ(r.error().message(), message);
+        EXPECT_FALSE(renderer.tick());
+    };
+    path.pass.batches.back().itemCount = std::numeric_limits<u64>::max();
+    rejects("Invalid pass draw range");
+    path.pass.batches.back().itemCount = 1;
+
+    path.pass.batches.front().depth = DepthState{};
+    path.pass.description.depthAttachment.reset();
+    rejects("Depth testing or writes require a depth attachment");
+    path.pass.description.depthAttachment = DepthAttachment{};
+    path.pass.batches.front().depth = write;
+
+    request.scene.items.front().parameters.clear();
+    rejects("Missing shader parameter block: draw");
+    request.scene.items.front().parameters = {first};
+
+    const auto accepted = renderer.submit(request, path);
+    ASSERT_TRUE(accepted) << accepted.error().message();
+    ASSERT_TRUE(renderer.tick());
+    EXPECT_FALSE(device.recordingError.valid())
+        << device.recordingError.message();
+    EXPECT_EQ(device.frame.targets.size(), 1);
+    EXPECT_EQ(device.frame.depthAttachments.size(), 1);
+    EXPECT_EQ(device.frame.indexedDraws, 2);
+    EXPECT_EQ(device.depths, (std::vector{write, read}));
+    ASSERT_EQ(device.frame.bindings.size(), 2);
+    ASSERT_EQ(device.frame.bindings[0].size(), 2);
+    ASSERT_EQ(device.frame.bindings[1].size(), 2);
+    EXPECT_EQ(device.frame.bindings[0].front().bytes, second.bytes);
+    EXPECT_EQ(device.frame.bindings[1].front().bytes, first.bytes);
+    EXPECT_EQ(device.frame.bindings[0].back().bytes, shared.bytes);
+    EXPECT_EQ(device.frame.bindings[1].back().bytes, shared.bytes);
+}
+
+TEST(RenderViews, ChecksFrameDepthReadsBeforeRecordingTheConsumer) {
     using namespace sl;
     class ReadingPath final : public RenderPath {
        public:
-        Result<PreparedFrame> prepare(
+        Result<FramePlan> prepare(
             RenderRequest request, const ShaderLookup& lookupShader
         ) const override {
             auto frame =
@@ -952,10 +1057,10 @@ TEST(RenderViews, RejectsUndeclaredFrameDepthReadsAndWritesBeforeQueueing) {
         explicit DepthPath(RenderGraphPassDescription pass)
             : m_pass(std::move(pass)) {}
 
-        Result<PreparedFrame> prepare(
+        Result<FramePlan> prepare(
             RenderRequest, const ShaderLookup&
         ) const override {
-            return PreparedFrame{
+            return FramePlan{
                 .passes = {{.description = m_pass}},
                 .depthTextures = {{.width = 8, .height = 8}},
             };
@@ -1017,8 +1122,8 @@ TEST(Bloom, PlansFiltersAfterExistingFrameTargetsAndItems) {
         const auto& reads = filter.pass.description.frameColorReads;
         ASSERT_EQ(reads.size(), 1);
         EXPECT_EQ(reads.front().id, FrameColorId{1 + i});
-        EXPECT_EQ(filter.pass.firstItem, firstItem + i);
-        EXPECT_EQ(filter.pass.itemCount, 1);
+        EXPECT_EQ(filter.pass.batches.at(0).firstItem, firstItem + i);
+        EXPECT_EQ(filter.pass.batches.at(0).itemCount, 1);
         EXPECT_EQ(filter.item.shader, expectedShaders[i]);
         ASSERT_EQ(filter.item.primitives.size(), 1);
         EXPECT_EQ(filter.item.primitives.front().primitive, triangle);
@@ -1051,9 +1156,9 @@ TEST(ToneMapping, ValidatesExposureBeforePreparingTheDraw) {
             {.shader = {5}, .fullscreenTriangle = {7}, .exposure = exposure}
         );
         ASSERT_TRUE(toneMapping) << toneMapping.error().message();
-        EXPECT_EQ(toneMapping->pass.firstItem, 4);
-        EXPECT_EQ(toneMapping->pass.itemCount, 1);
-        EXPECT_EQ(toneMapping->pass.depth, DepthState{});
+        EXPECT_EQ(toneMapping->pass.batches.at(0).firstItem, 4);
+        EXPECT_EQ(toneMapping->pass.batches.at(0).itemCount, 1);
+        EXPECT_EQ(toneMapping->pass.batches.at(0).depth, DepthState{});
         ASSERT_EQ(toneMapping->pass.description.frameColorReads.size(), 2);
         EXPECT_EQ(
             toneMapping->pass.description.frameColorReads.front().id,
@@ -1097,10 +1202,10 @@ class TestColorPath final : public sl::RenderPath {
         reader.frameColorReads.push_back({{1}, "secondColorIndex"});
     }
 
-    sl::Result<sl::PreparedFrame> prepare(
+    sl::Result<sl::FramePlan> prepare(
         sl::RenderRequest request, const ShaderLookup&
     ) const override {
-        sl::PreparedFrame frame{
+        sl::FramePlan frame{
             .items = std::move(request.scene.items),
             .passes = {{.description = writer}},
             .depthTextures = depthTextures,
@@ -1116,7 +1221,7 @@ class TestColorPath final : public sl::RenderPath {
         frame.passes.push_back({
             .description = reader,
             .parameters = readerParameters,
-            .itemCount = frame.items.size(),
+            .batches = {{.itemCount = frame.items.size()}},
         });
         if (readFirst) {
             std::swap(frame.passes.front(), frame.passes.back());
@@ -1480,7 +1585,7 @@ TEST(RenderViews, ResolvesFrameDepthAfterABusySlotAndBindsItToTheConsumer) {
     using namespace sl;
     class DepthPath final : public RenderPath {
        public:
-        Result<PreparedFrame> prepare(
+        Result<FramePlan> prepare(
             RenderRequest request, const ShaderLookup&
         ) const override {
             const FrameDepthOutput output{.id = {0}, .clearDepth = 0.5f};
@@ -1488,12 +1593,12 @@ TEST(RenderViews, ResolvesFrameDepthAfterABusySlotAndBindsItToTheConsumer) {
                 .colorAttachments = {{.target = SurfaceHandle{0}}},
                 .frameDepthReads = {{output.id, "depthIndex"}},
             };
-            return PreparedFrame{
+            return FramePlan{
                 .items = std::move(request.scene.items),
                 .passes =
                     {
                         {.description = {.frameDepthOutput = output}},
-                        {.description = reader, .itemCount = 1},
+                        {.description = reader, .batches = {{.itemCount = 1}}},
                     },
                 .depthTextures = {{.width = 8, .height = 16}},
             };
@@ -1601,7 +1706,7 @@ ShadowPrograms makeShadowPrograms() {
     };
 }
 
-sl::Result<sl::PreparedFrame> prepareShadowFrame(
+sl::Result<sl::FramePlan> prepareShadowFrame(
     sl::RenderRequest request, const ShadowPrograms& programs,
     const sl::ForwardShadowSettings& settings = testShadowSettings
 ) {
@@ -1666,20 +1771,34 @@ TEST(ForwardShadows, SharesDrawsAndFitsIndependentMapsForTypedViews) {
     const auto& secondOpaque = frame->passes[3];
     const auto& ordinary = frame->passes[4];
 
-    EXPECT_EQ(firstDepth.itemCount, 1);
-    EXPECT_EQ(secondDepth.firstItem, firstDepth.firstItem);
-    const auto& caster = frame->items[firstDepth.firstItem];
+    EXPECT_EQ(firstDepth.batches.at(0).itemCount, 1);
+    EXPECT_EQ(
+        secondDepth.batches.at(0).firstItem, firstDepth.batches.at(0).firstItem
+    );
+    const auto& caster = frame->items[firstDepth.batches.at(0).firstItem];
     EXPECT_EQ(caster.shader, rigidDepthShader);
     EXPECT_EQ(caster.primitives, request.scene.items[1].primitives);
     EXPECT_EQ(
         caster.parameters.front().bytes,
         request.scene.items[1].parameters.front().bytes
     );
-    EXPECT_EQ(firstOpaque.itemCount, 3);
-    EXPECT_EQ(secondOpaque.firstItem, firstOpaque.firstItem);
-    EXPECT_EQ(frame->items[firstOpaque.firstItem].shader, shadowedLitShader);
-    EXPECT_EQ(frame->items[firstOpaque.firstItem + 1].shader, unlitShader);
-    EXPECT_EQ(frame->items[firstOpaque.firstItem + 2].shader, custom.shader);
+    EXPECT_EQ(firstOpaque.batches.at(0).itemCount, 3);
+    EXPECT_EQ(
+        secondOpaque.batches.at(0).firstItem,
+        firstOpaque.batches.at(0).firstItem
+    );
+    EXPECT_EQ(
+        frame->items[firstOpaque.batches.at(0).firstItem].shader,
+        shadowedLitShader
+    );
+    EXPECT_EQ(
+        frame->items[firstOpaque.batches.at(0).firstItem + 1].shader,
+        unlitShader
+    );
+    EXPECT_EQ(
+        frame->items[firstOpaque.batches.at(0).firstItem + 2].shader,
+        custom.shader
+    );
 
     ASSERT_TRUE(firstDepth.description.frameDepthOutput);
     ASSERT_TRUE(secondDepth.description.frameDepthOutput);
@@ -1714,7 +1833,7 @@ TEST(ForwardShadows, SharesDrawsAndFitsIndependentMapsForTypedViews) {
         EXPECT_EQ(projection->bytes, producer.parameters.front().bytes);
     }
     EXPECT_TRUE(ordinary.description.frameDepthReads.empty());
-    EXPECT_EQ(frame->items[ordinary.firstItem].shader, litShader);
+    EXPECT_EQ(frame->items[ordinary.batches.at(0).firstItem].shader, litShader);
 }
 
 TEST(ForwardShadows, ResolvesMultipleReceiverProgramsIndependentlyOfCasting) {
@@ -1737,13 +1856,20 @@ TEST(ForwardShadows, ResolvesMultipleReceiverProgramsIndependentlyOfCasting) {
     ASSERT_TRUE(frame) << frame.error().message();
     ASSERT_EQ(frame->passes.size(), 2);
     ASSERT_EQ(frame->items.size(), 4);
-    EXPECT_EQ(frame->passes[0].itemCount, 1);
+    EXPECT_EQ(frame->passes[0].batches.at(0).itemCount, 1);
     const auto& opaque = frame->passes[1];
-    ASSERT_EQ(opaque.itemCount, 3);
-    EXPECT_EQ(opaque.firstItem, 0);
-    EXPECT_EQ(frame->items[opaque.firstItem].shader, shadowedLitShader);
-    EXPECT_EQ(frame->items[opaque.firstItem + 1].shader, unlitShader);
-    EXPECT_EQ(frame->items[opaque.firstItem + 2].shader, alternateReceiver);
+    ASSERT_EQ(opaque.batches.at(0).itemCount, 3);
+    EXPECT_EQ(opaque.batches.at(0).firstItem, 0);
+    EXPECT_EQ(
+        frame->items[opaque.batches.at(0).firstItem].shader, shadowedLitShader
+    );
+    EXPECT_EQ(
+        frame->items[opaque.batches.at(0).firstItem + 1].shader, unlitShader
+    );
+    EXPECT_EQ(
+        frame->items[opaque.batches.at(0).firstItem + 2].shader,
+        alternateReceiver
+    );
 }
 
 TEST(ForwardShadows, RejectsIncompatibleReceiverProgramsDuringPreparation) {
@@ -1798,8 +1924,10 @@ TEST(ForwardShadows, SuppliesDisabledPointInputsToACombinedReceiver) {
     ASSERT_EQ(frame->depthTextures.size(), 1);
     const auto& shadowed = frame->passes[1];
     const auto& ordinary = frame->passes[2];
-    EXPECT_EQ(frame->items[shadowed.firstItem].shader, shadowedLitShader);
-    EXPECT_EQ(frame->items[ordinary.firstItem].shader, litShader);
+    EXPECT_EQ(
+        frame->items[shadowed.batches.at(0).firstItem].shader, shadowedLitShader
+    );
+    EXPECT_EQ(frame->items[ordinary.batches.at(0).firstItem].shader, litShader);
     ASSERT_EQ(shadowed.description.frameDepthReads.size(), 1);
     EXPECT_EQ(
         shadowed.description.frameDepthReads.front().parameterName,
@@ -1902,11 +2030,11 @@ TEST(
                 frame->passes[6u * unsigned(point) + unsigned(sun)];
             const auto& otherView = frame->passes.back();
             EXPECT_EQ(
-                frame->items[cameraView.firstItem].shader,
+                frame->items[cameraView.batches.at(0).firstItem].shader,
                 sun || point ? shadowedLitShader : litShader
             );
             EXPECT_EQ(
-                frame->items[otherView.firstItem].shader,
+                frame->items[otherView.batches.at(0).firstItem].shader,
                 point ? shadowedLitShader : litShader
             );
             EXPECT_EQ(frame->resources.samplers.size(), unsigned(point));
@@ -1927,10 +2055,11 @@ TEST(
                 ASSERT_NE(face, nullptr);
                 EXPECT_EQ(u32(*face), i);
                 EXPECT_EQ(
-                    faceWriter.firstItem, frame->passes.front().firstItem
+                    faceWriter.batches.at(0).firstItem,
+                    frame->passes.front().batches.at(0).firstItem
                 );
             }
-            const auto checkCubeRead = [](const PreparedPass& pass) {
+            const auto checkCubeRead = [](const PassPlan& pass) {
                 ASSERT_FALSE(pass.description.frameDepthReads.empty());
                 const auto& read = pass.description.frameDepthReads.back();
                 EXPECT_EQ(read.id.value, 0u);
@@ -1939,7 +2068,10 @@ TEST(
             };
             checkCubeRead(cameraView);
             checkCubeRead(otherView);
-            EXPECT_EQ(cameraView.firstItem, otherView.firstItem);
+            EXPECT_EQ(
+                cameraView.batches.at(0).firstItem,
+                otherView.batches.at(0).firstItem
+            );
             const auto inactiveSun = std::ranges::find(
                 otherView.parameters, "shadowDepth", &ShaderParameterBlock::name
             );
@@ -2015,12 +2147,13 @@ TEST(ForwardShadows, AddsThePointSamplerOnlyToPointCapableReceivers) {
     ASSERT_TRUE(frame) << frame.error().message();
     ASSERT_EQ(frame->passes.size(), 8);
     const auto& opaque = frame->passes.back();
-    EXPECT_EQ(opaque.itemCount, 3u);
-    EXPECT_EQ(frame->items[opaque.firstItem].shader, shadowedLitShader);
-    EXPECT_TRUE(
-        frame->items[opaque.firstItem].sampledResources.samplers.empty()
+    EXPECT_EQ(opaque.batches.at(0).itemCount, 3u);
+    EXPECT_EQ(
+        frame->items[opaque.batches.at(0).firstItem].shader, shadowedLitShader
     );
-    const auto& point = frame->items[opaque.firstItem + 2];
+    EXPECT_TRUE(frame->items[opaque.batches.at(0).firstItem]
+                    .sampledResources.samplers.empty());
+    const auto& point = frame->items[opaque.batches.at(0).firstItem + 2];
     EXPECT_EQ(point.shader, pointReceiver);
     EXPECT_EQ(
         point.sampledResources.samplers, (std::vector{testPointShadows.sampler})
@@ -2144,10 +2277,10 @@ TEST(ForwardHdr, DrawsOpaqueIntoMatchingColorAndDepthBeforeToneMapping) {
     ASSERT_TRUE(opaque.description.frameDepthOutput);
     EXPECT_EQ(opaque.description.frameDepthOutput->id.value, 0);
     EXPECT_EQ(opaque.description.frameDepthOutput->storeOp, StoreOp::discard);
-    EXPECT_EQ(opaque.depth.compare, DepthCompare::less);
-    EXPECT_TRUE(opaque.depth.writeEnabled);
-    EXPECT_EQ(opaque.firstItem, 0);
-    EXPECT_EQ(opaque.itemCount, 1);
+    EXPECT_EQ(opaque.batches.at(0).depth.compare, DepthCompare::less);
+    EXPECT_TRUE(opaque.batches.at(0).depth.writeEnabled);
+    EXPECT_EQ(opaque.batches.at(0).firstItem, 0);
+    EXPECT_EQ(opaque.batches.at(0).itemCount, 1);
     ASSERT_EQ(opaque.parameters.size(), 4);
     EXPECT_EQ(opaque.parameters[0].bytes, sceneBlock.bytes);
     EXPECT_EQ(
@@ -2167,8 +2300,8 @@ TEST(ForwardHdr, DrawsOpaqueIntoMatchingColorAndDepthBeforeToneMapping) {
     const auto& output = composite.description.colorAttachments.front();
     EXPECT_EQ(std::get<SurfaceHandle>(output.target), surface);
     EXPECT_EQ(output.storeOp, StoreOp::store);
-    EXPECT_EQ(composite.firstItem, 1);
-    EXPECT_EQ(composite.itemCount, 1);
+    EXPECT_EQ(composite.batches.at(0).firstItem, 1);
+    EXPECT_EQ(composite.batches.at(0).itemCount, 1);
 }
 
 TEST(ForwardHdr, RejectsInvalidViewsBeforeQueueing) {

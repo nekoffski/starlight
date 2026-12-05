@@ -221,11 +221,12 @@ TEST(MetalToneMapping, MapsHdrPatchesToLinearAndSrgbTargets) {
         EXPECT_EQ(array.kind, ShaderResourceKind::colorTexture);
         EXPECT_EQ(array.count, resourceTableCapacity);
 
+        ASSERT_EQ(toneMapping->pass.batches.size(), 1);
         const auto pipeline = resources.createGraphicsPipeline({
             .attachmentFormats = {.color = testCase.format},
             .shader = toneMapping->item.shader,
             .vertexLayout = test::fullscreenTriangleLayout(),
-            .depth = toneMapping->pass.depth,
+            .depth = toneMapping->pass.batches.front().depth,
         });
         ASSERT_TRUE(pipeline) << pipeline.error().message();
         auto* outputDescription = MTL::TextureDescriptor::texture2DDescriptor(

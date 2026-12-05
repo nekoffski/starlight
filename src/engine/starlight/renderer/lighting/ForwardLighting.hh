@@ -44,7 +44,7 @@ struct ForwardViewLighting {
     ForwardDrawRange draws;
     std::vector<ShaderParameterBlock> parameters;
     std::vector<FrameDepthRead> shadowReads;
-    Opt<PreparedPass> shadowPass;
+    Opt<PassPlan> shadowPass;
 };
 
 struct ForwardLightingPlan {
@@ -52,7 +52,7 @@ struct ForwardLightingPlan {
     std::array<ShaderParameterBlock, 2> parameters;
     std::vector<DepthTextureDescription> depthTextures;
     ShaderResourceDependencies resources;
-    std::vector<PreparedPass> sharedShadowPasses;
+    std::vector<PassPlan> sharedShadowPasses;
     // One entry per input view, in request order.
     std::vector<ForwardViewLighting> views;
 };

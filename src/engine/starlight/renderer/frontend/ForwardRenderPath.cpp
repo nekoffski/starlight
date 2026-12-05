@@ -22,7 +22,7 @@ RenderGraphPassDescription surfaceAttachments(
     };
 }
 
-Result<PreparedPass> makeOpaquePass(
+Result<PassPlan> makeOpaquePass(
     RenderView&& view, ForwardViewLighting&& viewLighting,
     std::span<const ShaderParameterBlock> lighting,
     RenderGraphPassDescription&& description
@@ -47,12 +47,14 @@ Result<PreparedPass> makeOpaquePass(
 
     description.label = "Opaque Pass";
     description.frameDepthReads = std::move(viewLighting.shadowReads);
-    return PreparedPass{
+    return PassPlan{
         .description = std::move(description),
-        .depth = {.compare = DepthCompare::less, .writeEnabled = true},
         .parameters = std::move(view.parameters),
-        .firstItem = viewLighting.draws.first,
-        .itemCount = viewLighting.draws.count,
+        .batches = {{
+            .firstItem = viewLighting.draws.first,
+            .itemCount = viewLighting.draws.count,
+            .depth = {.compare = DepthCompare::less, .writeEnabled = true},
+        }},
     };
 }
 
@@ -62,13 +64,13 @@ struct OpaqueViewParameters {
 };
 
 struct HdrScene {
-    PreparedFrame frame;
+    FramePlan frame;
     SurfaceHandle surface;
     FrameColorId color;
 };
 
 Result<HdrScene> prepareHdrScene(
-    PreparedFrame&& frame, RenderView&& view, ForwardViewLighting&& lighting,
+    FramePlan&& frame, RenderView&& view, ForwardViewLighting&& lighting,
     const OpaqueViewParameters& inputs
 ) {
     const auto surface = view.target;
@@ -107,7 +109,7 @@ Result<HdrScene> prepareHdrScene(
     };
 }
 
-Result<PreparedFrame> finishHdrView(
+Result<FramePlan> finishHdrView(
     HdrScene&& scene, const ToneMappingSettings& toneMapping,
     const BloomMode& bloomMode
 ) {
@@ -148,8 +150,8 @@ Result<PreparedFrame> finishHdrView(
     return std::move(scene.frame);
 }
 
-Result<PreparedFrame> prepareSurfaceViews(
-    PreparedFrame&& frame, std::vector<RenderView>&& views,
+Result<FramePlan> prepareSurfaceViews(
+    FramePlan&& frame, std::vector<RenderView>&& views,
     std::vector<ForwardViewLighting>&& lightingViews,
     const OpaqueViewParameters& inputs
 ) {
@@ -179,7 +181,7 @@ ForwardRenderPath::ForwardRenderPath(const ForwardShadowSettings& shadows)
 ForwardRenderPath::ForwardRenderPath(ForwardShadowSettings&& shadows)
     : m_lighting(std::move(shadows)) {}
 
-Result<PreparedFrame> ForwardRenderPath::prepare(
+Result<FramePlan> ForwardRenderPath::prepare(
     RenderRequest request, const ShaderLookup& lookupShader
 ) const {
     auto lighting = planForwardLighting(
@@ -189,7 +191,7 @@ Result<PreparedFrame> ForwardRenderPath::prepare(
         return Error::unexpected(lighting.error());
     }
 
-    PreparedFrame frame{
+    FramePlan frame{
         .items = std::move(lighting->items),
         .passes = std::move(lighting->sharedShadowPasses),
         .depthTextures = std::move(lighting->depthTextures),

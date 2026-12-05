@@ -102,7 +102,7 @@ names are errors. With no views, acceptance requires complete material/draw
 blocks. This validation applies to raw and builder-produced requests.
 
 The builder stores views by value and retains shared materials. The queued frame
-owns the prepared view blocks even if the camera moves again.
+owns the copied view blocks even if the camera moves again.
 [`DrawListEncoder`](../src/engine/starlight/renderer/frontend/DrawListEncoder.cpp)
 uses the same view block selection as acceptance when binding parameters.
 Declare resources that view bytes can select in the affected items' sampled

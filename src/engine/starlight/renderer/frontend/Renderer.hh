@@ -52,17 +52,17 @@ class Renderer : public kc::NonCopyable, public kc::NonMovable {
     void destroyPrimitive(PrimitiveHandle handle);
 
    private:
-    Result<void> validateFrame(const PreparedFrame& frame);
+    Result<void> validateFrame(const FramePlan& frame);
     Result<void> validatePass(
-        const PreparedPass& pass, const PreparedFrame& frame
+        const PassPlan& pass, const FramePlan& frame
     ) const;
-    Result<void> validateItem(const PreparedFrame& frame, u64 itemIndex);
+    Result<void> validateItem(const FramePlan& frame, u64 itemIndex);
     Result<void> validateTextureRequirements(
         const RenderItem& item, const ShaderDescription& shader
     ) const;
     Result<void> validateItemParameters(
         const ShaderDescription& shader, const RenderItem& item,
-        std::span<const PreparedPass> passes, u64 itemIndex
+        std::span<const PassPlan> passes, u64 itemIndex
     ) const;
     Result<void> validatePrimitive(
         const ShaderDescription& shader, const PrimitiveDraw& draw
@@ -76,7 +76,7 @@ class Renderer : public kc::NonCopyable, public kc::NonMovable {
     RendererResourcePool m_resourcePool;
     DrawListEncoder m_drawListEncoder;
 
-    std::queue<PreparedFrame> m_pendingFrames;
+    std::queue<FramePlan> m_pendingFrames;
 };
 
 }  // namespace sl

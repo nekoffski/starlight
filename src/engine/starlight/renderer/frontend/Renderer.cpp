@@ -11,7 +11,7 @@
 namespace sl {
 namespace {
 
-Result<void> validateViewParameterNames(const PreparedPass& pass) {
+Result<void> validateViewParameterNames(const PassPlan& pass) {
     std::unordered_set<std::string_view> names;
     const auto& description = pass.description;
     names.reserve(
@@ -105,6 +105,25 @@ Result<void> validateSampledResourceIndex(
     return {};
 }
 
+Result<void> validateDrawBatches(
+    std::span<const DrawBatch> batches, u64 itemCount,
+    Opt<DepthFormat> depthFormat
+) {
+    for (const auto& batch : batches) {
+        const bool validRange = batch.firstItem <= itemCount &&
+                                batch.itemCount <= itemCount - batch.firstItem;
+        if (not validRange) {
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument, "Invalid pass draw range"
+            );
+        }
+        if (const auto r = batch.depth.validate(depthFormat); not r) {
+            return r;
+        }
+    }
+    return {};
+}
+
 }  // namespace
 
 Renderer::Renderer(const Config& config, RenderDevice& device)
@@ -156,7 +175,7 @@ Result<void> Renderer::submit(
     return {};
 }
 
-Result<void> Renderer::validateFrame(const PreparedFrame& frame) {
+Result<void> Renderer::validateFrame(const FramePlan& frame) {
     if (const auto& drawable = frame.requiredDrawable) {
         if (drawable->size.x == 0 || drawable->size.y == 0 ||
             not m_device.hasSurface(drawable->surface)) {
@@ -189,17 +208,8 @@ Result<void> Renderer::validateFrame(const PreparedFrame& frame) {
 }
 
 Result<void> Renderer::validatePass(
-    const PreparedPass& pass, const PreparedFrame& frame
+    const PassPlan& pass, const FramePlan& frame
 ) const {
-    const u64 itemCount = frame.items.size();
-    const bool validRange = pass.firstItem <= itemCount &&
-                            pass.itemCount <= itemCount - pass.firstItem;
-    if (not validRange) {
-        return Error::unexpected(
-            kc::ErrorCode::invalidArgument, "Invalid pass draw range"
-        );
-    }
-
     const auto& description = pass.description;
     const bool hasDepth =
         description.depthAttachment || description.frameDepthOutput;
@@ -210,18 +220,27 @@ Result<void> Renderer::validatePass(
             kc::ErrorCode::invalidArgument, "Render pass requires an attachment"
         );
     }
-    if (description.frameDepthOutput) {
+    auto depthFormat =
+        description.depthAttachment.transform([](const DepthAttachment& depth) {
+            return depth.format;
+        });
+    if (const auto& depth = description.frameDepthOutput) {
         if (description.depthAttachment) {
             return Error::unexpected(
                 kc::ErrorCode::invalidArgument,
                 "Render pass requires a single depth attachment"
             );
         }
-        const auto r =
-            description.frameDepthOutput->validate(frame.depthTextures);
+        const auto r = depth->validate(frame.depthTextures);
         if (not r) {
             return r;
         }
+        depthFormat = frame.depthTextures[depth->id.value].format;
+    }
+    const auto r =
+        validateDrawBatches(pass.batches, frame.items.size(), depthFormat);
+    if (not r) {
+        return r;
     }
     for (const auto& read : description.frameDepthReads) {
         if (const auto r = read.validate(frame.depthTextures); not r) {
@@ -250,7 +269,7 @@ Result<void> Renderer::validatePass(
     return validateViewParameterNames(pass);
 }
 
-Result<void> Renderer::validateItem(const PreparedFrame& frame, u64 itemIndex) {
+Result<void> Renderer::validateItem(const FramePlan& frame, u64 itemIndex) {
     const auto& item = frame.items[itemIndex];
     if (not frame.resources.containsAll(item.sampledResources)) {
         return Error::unexpected(
@@ -327,7 +346,7 @@ Result<void> Renderer::validateTextureRequirements(
 
 Result<void> Renderer::validateItemParameters(
     const ShaderDescription& shader, const RenderItem& item,
-    std::span<const PreparedPass> passes, u64 itemIndex
+    std::span<const PassPlan> passes, u64 itemIndex
 ) const {
     if (passes.empty()) {
         return ShaderParameterValidator::validateAll(
@@ -335,8 +354,11 @@ Result<void> Renderer::validateItemParameters(
         );
     }
     for (const auto& pass : passes) {
-        const bool selected = itemIndex >= pass.firstItem &&
-                              itemIndex - pass.firstItem < pass.itemCount;
+        const bool selected = std::ranges::any_of(
+            pass.batches, [itemIndex](const DrawBatch& batch) {
+                return batch.contains(itemIndex);
+            }
+        );
         if (not selected) {
             continue;
         }

@@ -97,7 +97,7 @@ TEST(SceneAllocation, FailedModelCreationDoesNotPublishAnEntity) {
     FAIL() << "Never reached a model creation without an allocation failure";
 }
 
-TEST(SceneAllocation, PreparedEntityTransactionCommitsWithoutAllocation) {
+TEST(SceneAllocation, CommitsEntityTransactionWithoutAllocatingAfterStaging) {
     Scene scene;
     const auto entity = scene.addPointLight({});
     ASSERT_TRUE(entity);

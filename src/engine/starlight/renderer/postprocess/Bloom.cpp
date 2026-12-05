@@ -30,8 +30,7 @@ BloomFilterPass makeBloomPass(
                             FrameColorOutput{.id = inputs.output},
                         .frameColorReads = {{inputs.source, "bloomSource"}},
                     },
-                .firstItem = inputs.itemIndex,
-                .itemCount = 1,
+                .batches = {{.firstItem = inputs.itemIndex, .itemCount = 1}},
             },
         .item = {
             .primitives = {{.primitive = triangle}},

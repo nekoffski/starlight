@@ -13,7 +13,7 @@ class ForwardRenderPath final : public RenderPath {
     explicit ForwardRenderPath(const ForwardShadowSettings& shadows);
     explicit ForwardRenderPath(ForwardShadowSettings&& shadows);
 
-    Result<PreparedFrame> prepare(
+    Result<FramePlan> prepare(
         RenderRequest request, const ShaderLookup& lookupShader
     ) const override;
 

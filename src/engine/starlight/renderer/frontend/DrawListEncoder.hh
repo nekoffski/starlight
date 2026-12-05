@@ -15,9 +15,7 @@ class DrawListEncoder : public kc::NonCopyable, public kc::NonMovable {
     );
 
     // The renderer validates pass ranges before queueing the frame.
-    Result<void> encode(
-        RenderPassRecorder& recorder, const PreparedFrame& frame
-    );
+    Result<void> encode(RenderPassRecorder& recorder, const FramePlan& frame);
 
     void destroyPipelinesForShader(ShaderHandle handle);
 
@@ -29,7 +27,7 @@ class DrawListEncoder : public kc::NonCopyable, public kc::NonMovable {
     );
 
    private:
-    struct PassInputs {
+    struct DrawInputs {
         std::span<const ShaderParameterBlock> viewParameters;
         std::span<const FrameTextureBinding> textureBindings;
         DepthState depth;
@@ -41,12 +39,12 @@ class DrawListEncoder : public kc::NonCopyable, public kc::NonMovable {
 
     Result<void> encodeItems(
         RenderPassEncoder& encoder, std::span<const RenderItem> items,
-        const PassInputs& pass
+        const DrawInputs& inputs
     );
 
     Result<void> encodeItem(
         RenderPassEncoder& encoder, const RenderItem& item,
-        const PassInputs& pass
+        const DrawInputs& inputs
     );
 
     static Result<void> encodePrimitive(

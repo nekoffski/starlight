@@ -44,8 +44,7 @@ Result<ToneMappingPass> prepareToneMapping(
                             {{inputs.sceneColor, "sceneColorIndex"},
                              {inputs.bloomColor, "bloomColorIndex"}},
                     },
-                .firstItem = inputs.firstItem,
-                .itemCount = 1,
+                .batches = {{.firstItem = inputs.firstItem, .itemCount = 1}},
             },
         .item = {
             .primitives = {{.primitive = settings.fullscreenTriangle}},

@@ -261,7 +261,7 @@ submission acceptance and release them before asset shutdown. Geometry needs sep
 Backend validation still checks live resources and actual bindings. Previously accepted frames retain
 the shader, texture, sampler, and primitive retirement guarantee described in
 [Renderer messaging](renderer-messaging.md). Replacing a material value affects subsequent
-preparation; already prepared requests remain unchanged. Using a replacement
+preparation; existing requests retain their captured values. Using a replacement
 shader requires constructing a material with that shader's handle.
 
 ## Mixed resource binding

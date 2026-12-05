@@ -2,11 +2,17 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <kcore/io/FileSystem.hh>
 #include <limits>
 
+#include "starlight/asset/loaders/ShaderLoader.hh"
+#include "starlight/geometry/GeometryDataBuilder.hh"
+#include "starlight/geometry/Vertex.hh"
+#include "starlight/platform/metal/MetalDevice.hh"
 #include "starlight/platform/metal/MetalGraphicsPipeline.hh"
 #include "starlight/platform/metal/MetalRenderPassRecorder.hh"
 #include "starlight/platform/metal/MetalResourcePool.hh"
+#include "starlight/renderer/frontend/DrawListEncoder.hh"
 
 namespace {
 
@@ -19,6 +25,68 @@ class DepthSurface : public sl::MetalRenderSurfaceProvider {
    private:
     NS::SharedPtr<CA::MetalLayer> m_layer;
 };
+
+TEST(MetalDepth, RecordsTwoBatchesWithDifferentDepthStatesInOnePass) {
+    using namespace sl;
+    auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+    auto available = NS::TransferPtr(MTL::CreateSystemDefaultDevice());
+    if (not available || not available->supportsFamily(MTL::GPUFamilyMetal3)) {
+        GTEST_SKIP() << "A Metal 3 device is required";
+    }
+    if (not kc::FileSystem{}.isFile(STARLIGHT_TRIANGLE_SHADER)) {
+        GTEST_SKIP() << "Compile the triangle shader";
+    }
+
+    const Config config;
+    std::unique_ptr<RenderDevice> device = MetalDevice::create(config);
+    RendererResourcePool resources{config, *device};
+    DrawListEncoder encoder{*device, resources};
+    const auto description =
+        ShaderLoader::loadShaderDescription(STARLIGHT_TRIANGLE_SHADER);
+    ASSERT_TRUE(description) << description.error().message();
+    const auto shader = device->createShader(*description);
+    ASSERT_TRUE(shader) << shader.error().message();
+    const Vec3f normal{0, 0, 1};
+    const auto geometry = GeometryDataBuilder<Vertex3>{}
+                              .addVertex(Vec3f{-1, -1, 0}, normal)
+                              .addVertex(Vec3f{1, -1, 0}, normal)
+                              .addVertex(Vec3f{0, 1, 0}, normal)
+                              .addIndices({0, 1, 2})
+                              .build();
+    const auto triangle = resources.createPrimitive(geometry);
+    ASSERT_TRUE(triangle) << triangle.error().message();
+
+    const RenderItem item{
+        .primitives = {{.primitive = *triangle}}, .shader = *shader
+    };
+    const PassPlan pass{
+        .description =
+            {
+                .frameDepthOutput = FrameDepthOutput{.id = {0}},
+                .frameColorOutput = FrameColorOutput{.id = {0}},
+            },
+        .batches = {
+            {.itemCount = 1,
+             .depth = {.compare = DepthCompare::less, .writeEnabled = true}},
+            {.itemCount = 1, .depth = {.compare = DepthCompare::equal}},
+        },
+    };
+    const FramePlan frame{
+        .items = {item},
+        .passes = {pass},
+        .depthTextures = {{.width = 8, .height = 8}},
+        .colorTextures = {{.width = 8, .height = 8}},
+    };
+    const auto submitted =
+        device->trySubmitFrame([&](RenderPassRecorder& recorder) {
+            return encoder.encode(recorder, frame);
+        });
+    ASSERT_TRUE(submitted) << submitted.error().message();
+    device->waitIdle();
+    encoder.destroyPipelinesForShader(*shader);
+    resources.destroyPrimitive(*triangle);
+    device->destroyShader(*shader);
+}
 
 TEST(MetalDepth, ReusesResizesAndReleasesSurfaceAttachments) {
     auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());

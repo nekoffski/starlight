@@ -947,7 +947,7 @@ std::ostream& operator<<(
 
 class ShadowReceivers : public ::testing::TestWithParam<ShadowReceiverCase> {};
 
-TEST_P(ShadowReceivers, PreparedForwardPassesMoveTheShadowWithTheCaster) {
+TEST_P(ShadowReceivers, ForwardShadowsFollowMovingCasters) {
     auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
     auto available = NS::TransferPtr(MTL::CreateSystemDefaultDevice());
     if (not available || not available->supportsFamily(MTL::GPUFamilyMetal3)) {
@@ -1187,10 +1187,11 @@ TEST_P(ShadowReceivers, PreparedForwardPassesMoveTheShadowWithTheCaster) {
         ASSERT_EQ(frame->passes.size(), (pointShadows ? 8u : 2u) + sample.hdr);
 
         RenderGraph graph;
-        for (const auto& prepared : frame->passes) {
+        for (const auto& passPlan : frame->passes) {
+            ASSERT_EQ(passPlan.batches.size(), 1);
             graph.addRenderPass(
-                prepared.description,
-                [&, prepared](
+                passPlan.description,
+                [&, passPlan](
                     RenderPassEncoder& encoder,
                     std::span<const FrameTextureBinding> bindings
                 ) -> Result<void> {
@@ -1198,9 +1199,10 @@ TEST_P(ShadowReceivers, PreparedForwardPassesMoveTheShadowWithTheCaster) {
                     if (not formats) {
                         return Error::unexpected(formats.error());
                     }
+                    const auto& batch = passPlan.batches.front();
                     const auto items =
                         std::span(frame->items)
-                            .subspan(prepared.firstItem, prepared.itemCount);
+                            .subspan(batch.firstItem, batch.itemCount);
                     for (const auto& item : items) {
                         const auto primitive =
                             item.primitives.front().primitive;
@@ -1211,7 +1213,7 @@ TEST_P(ShadowReceivers, PreparedForwardPassesMoveTheShadowWithTheCaster) {
                             .vertexLayout =
                                 composite ? test::fullscreenTriangleLayout()
                                           : Vertex3::layout(),
-                            .depth = prepared.depth,
+                            .depth = batch.depth,
                         });
                         if (not pipeline) {
                             return Error::unexpected(pipeline.error());
@@ -1220,7 +1222,7 @@ TEST_P(ShadowReceivers, PreparedForwardPassesMoveTheShadowWithTheCaster) {
                         const auto& shader =
                             resources.getShader(item.shader)->description();
                         auto blocks = DrawListEncoder::resolveParameters(
-                            shader, item, prepared.parameters
+                            shader, item, passPlan.parameters
                         );
                         auto sampled = item.sampledResources;
                         for (const auto& binding : bindings) {

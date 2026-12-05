@@ -154,12 +154,12 @@ Result<RenderRequest> RenderRequestBuilder::build() const {
             return Error::unexpected(draws.error());
         }
         for (const auto& draw : *draws) {
-            auto prepared = prepareDraw(draw);
-            if (not prepared) {
-                return Error::unexpected(prepared.error());
+            auto item = prepareDraw(draw);
+            if (not item) {
+                return Error::unexpected(item.error());
             }
-            request.resources.mergeWith(prepared->sampledResources);
-            request.scene.items.push_back(std::move(*prepared));
+            request.resources.mergeWith(item->sampledResources);
+            request.scene.items.push_back(std::move(*item));
         }
     }
     return request;

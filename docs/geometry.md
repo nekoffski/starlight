@@ -221,7 +221,7 @@ components and copies data into the request.
 `entity.transaction(callback)` provides a callback-scoped `EntityWriter` with
 `add<T>()`, `set()`, and `remove<T>()`. It stages changes for that entity in
 call order. Scene and entity reads during the callback still see committed
-values. When the callback returns, the registry installs the prepared
+values. When the callback returns, the registry installs the staged
 component nodes together. A validation or component-presence error, an
 exception escaping the callback, a reentrant mutation attempt in the same
 scene, or scene destruction discards the staged edit. The transaction reports

@@ -13,7 +13,7 @@ struct ToneMappingSettings {
 };
 
 struct ToneMappingPass {
-    PreparedPass pass;
+    PassPlan pass;
     RenderItem item;
 };
 

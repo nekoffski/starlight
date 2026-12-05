@@ -7,12 +7,21 @@
 
 namespace sl {
 
-struct PreparedPass {
-    RenderGraphPassDescription description;
-    DepthState depth;
-    std::vector<ShaderParameterBlock> parameters;
+struct DrawBatch {
     u64 firstItem{0};
     u64 itemCount{0};
+    DepthState depth;
+
+    bool contains(u64 itemIndex) const {
+        return itemIndex >= firstItem && itemIndex - firstItem < itemCount;
+    }
+};
+
+struct PassPlan {
+    RenderGraphPassDescription description;
+    std::vector<ShaderParameterBlock> parameters;
+    // Recorded in order using the same attachments and pass parameters.
+    std::vector<DrawBatch> batches;
 };
 
 struct DrawableExtent {
@@ -20,9 +29,9 @@ struct DrawableExtent {
     Vec2u size;
 };
 
-struct PreparedFrame {
+struct FramePlan {
     std::vector<RenderItem> items;
-    std::vector<PreparedPass> passes;
+    std::vector<PassPlan> passes;
     // FrameDepthId is an index into this list.
     std::vector<DepthTextureDescription> depthTextures;
     ShaderResourceDependencies resources;
@@ -38,7 +47,7 @@ class RenderPath {
 
     virtual ~RenderPath() = default;
 
-    virtual Result<PreparedFrame> prepare(
+    virtual Result<FramePlan> prepare(
         RenderRequest request, const ShaderLookup& lookupShader
     ) const = 0;
 };

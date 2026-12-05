@@ -32,7 +32,7 @@ struct BloomFilterInputs {
 
 struct BloomFilterPass {
     ColorTextureDescription texture;
-    PreparedPass pass;
+    PassPlan pass;
     RenderItem item;
 };
 

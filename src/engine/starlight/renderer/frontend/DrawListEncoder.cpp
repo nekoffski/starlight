@@ -13,7 +13,7 @@ DrawListEncoder::DrawListEncoder(
     : m_device(device), m_resourcePool(resources) {}
 
 Result<void> DrawListEncoder::encode(
-    RenderPassRecorder& recorder, const PreparedFrame& frame
+    RenderPassRecorder& recorder, const FramePlan& frame
 ) {
     if (const auto& drawable = frame.requiredDrawable) {
         const auto size = recorder.acquireDrawableSize(drawable->surface);
@@ -29,22 +29,30 @@ Result<void> DrawListEncoder::encode(
     }
 
     RenderGraph graph;
+    const auto items = std::span(frame.items);
     for (const auto& pass : frame.passes) {
-        const auto items =
-            std::span(frame.items).subspan(pass.firstItem, pass.itemCount);
+        const auto batches = std::span(pass.batches);
         const auto parameters = std::span(pass.parameters);
         auto recordPass =
-            [this, items, parameters, depth = pass.depth](
+            [this, items, batches, parameters](
                 RenderPassEncoder& encoder,
                 std::span<const FrameTextureBinding> textureBindings
-            ) {
-                return encodeItems(
-                    encoder, items,
-                    {.viewParameters = parameters,
-                     .textureBindings = textureBindings,
-                     .depth = depth}
-                );
-            };
+            ) -> Result<void> {
+            for (const auto& batch : batches) {
+                const auto draws =
+                    items.subspan(batch.firstItem, batch.itemCount);
+                const DrawInputs inputs{
+                    .viewParameters = parameters,
+                    .textureBindings = textureBindings,
+                    .depth = batch.depth,
+                };
+                const auto r = encodeItems(encoder, draws, inputs);
+                if (not r) {
+                    return r;
+                }
+            }
+            return {};
+        };
         graph.addRenderPass(pass.description, std::move(recordPass));
     }
 
@@ -108,10 +116,10 @@ Result<GraphicsPipelineHandle> DrawListEncoder::resolveGraphicsPipeline(
 
 Result<void> DrawListEncoder::encodeItems(
     RenderPassEncoder& encoder, std::span<const RenderItem> items,
-    const PassInputs& pass
+    const DrawInputs& inputs
 ) {
     for (const auto& item : items) {
-        const auto r = encodeItem(encoder, item, pass);
+        const auto r = encodeItem(encoder, item, inputs);
         if (not r) {
             return r;
         }
@@ -120,7 +128,7 @@ Result<void> DrawListEncoder::encodeItems(
 }
 
 Result<void> DrawListEncoder::encodeItem(
-    RenderPassEncoder& encoder, const RenderItem& item, const PassInputs& pass
+    RenderPassEncoder& encoder, const RenderItem& item, const DrawInputs& inputs
 ) {
     if (item.primitives.empty()) {
         return {};
@@ -138,9 +146,9 @@ Result<void> DrawListEncoder::encodeItem(
         return Error::unexpected(formats.error());
     }
 
-    auto parameters = resolveParameters(*shader, item, pass.viewParameters);
+    auto parameters = resolveParameters(*shader, item, inputs.viewParameters);
     Opt<ShaderResourceDependencies> sampledFrameResources;
-    for (const auto& binding : pass.textureBindings) {
+    for (const auto& binding : inputs.textureBindings) {
         if (not usesParameter(*shader, binding.parameter.name)) {
             continue;
         }
@@ -170,7 +178,7 @@ Result<void> DrawListEncoder::encodeItem(
             .attachmentFormats = *formats,
             .shader = item.shader,
             .vertexLayout = primitive->vertexLayout,
-            .depth = pass.depth,
+            .depth = inputs.depth,
         });
         if (not pipeline) {
             return Error::unexpected(pipeline.error());
