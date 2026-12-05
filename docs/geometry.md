@@ -195,6 +195,13 @@ before assigning the texture to a scene.
 [Asset system](../src/engine/starlight/asset/AssetSystem.cpp) ·
 [Panorama loader](../src/engine/starlight/asset/loaders/HdrPanoramaLoader.cpp)
 
+The HDR loader can also bake diffuse irradiance from the decoded linear
+panorama. It weights samples by spherical texel area and stores three bands
+of cosine-convolved spherical harmonics as nine RGB coefficients in world
+space. This CPU operation shares the cubemap loader's RGBE validation and
+orientation. [Panorama loader](../src/engine/starlight/asset/loaders/HdrPanoramaLoader.cpp) ·
+[Irradiance coefficients](../src/engine/starlight/renderer/lighting/DiffuseIrradiance.hh)
+
 The lantern and material demos project a 1K copy of *Industrial Sunset
 (Pure Sky)* onto 256-pixel cube faces. The bundled HDRI is distributed under CC0.
 [Sandbox skybox setup](../src/sandbox/demo/SkyboxAssets.cpp) ·

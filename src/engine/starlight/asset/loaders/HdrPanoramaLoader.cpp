@@ -7,6 +7,7 @@
 #include <cstring>
 #include <glm/gtc/packing.hpp>
 #include <iterator>
+#include <limits>
 #include <numbers>
 #include <ranges>
 #include <span>
@@ -269,6 +270,87 @@ TextureUploadData projectCube(const PanoramaView& panorama, u32 faceSize) {
     return cube;
 }
 
+struct DecodedPanorama {
+    u32 width;
+    u32 height;
+    std::vector<Vec3f> pixels;
+};
+
+Result<DecodedPanorama> decodePanorama(CBytesView bytes) {
+    const auto source = parseHeader(bytes);
+    if (not source) {
+        return Error::unexpected(source.error());
+    }
+    constexpr std::array<Byte, 2> rleStart{2, 2};
+    constexpr u32 minRleWidth = 8;
+    const bool isRle = source->width >= minRleWidth &&
+                       source->pixels.size() >= 4 &&
+                       std::ranges::starts_with(source->pixels, rleStart) &&
+                       source->pixels[2] < 128;
+    auto pixels = isRle ? decodeRle(*source) : decodeFlat(*source);
+    if (not pixels) {
+        return Error::unexpected(pixels.error());
+    }
+    return DecodedPanorama{source->width, source->height, std::move(*pixels)};
+}
+
+Result<DiffuseIrradiance> bakeDiffuseIrradiance(
+    const DecodedPanorama& panorama
+) {
+    constexpr f64 pi = std::numbers::pi_v<f64>;
+    constexpr f64 sphereSolidAngle = 4.0 * pi;
+    constexpr std::array cosineBands{pi, 2.0 * pi / 3.0, pi / 4.0};
+    std::array<glm::dvec3, diffuseIrradianceCoefficientCount> projected;
+    projected.fill(glm::dvec3{0.0});
+    std::array<f64, diffuseIrradianceCoefficientCount> basisIntegrals{};
+    glm::dvec3 radianceIntegral{0.0};
+
+    const f64 longitudeStep = 2.0 * pi / panorama.width;
+    const f64 colatitudeStep = pi / panorama.height;
+    for (u32 row = 0; row < panorama.height; ++row) {
+        const f64 top = row * colatitudeStep;
+        const f64 colatitude = top + 0.5 * colatitudeStep;
+        const f64 solidAngle =
+            longitudeStep * (std::cos(top) - std::cos(top + colatitudeStep));
+        const f64 radius = std::sin(colatitude);
+        const f64 y = std::cos(colatitude);
+        for (u32 column = 0; column < panorama.width; ++column) {
+            const f64 longitude = (column + 0.5) * longitudeStep - pi;
+            const glm::dvec3 direction{
+                radius * std::sin(longitude), y, -radius * std::cos(longitude)
+            };
+            const auto basis = diffuseIrradianceBasis(direction);
+            const auto weightedRadiance =
+                glm::dvec3{panorama.pixels[row * panorama.width + column]} *
+                solidAngle;
+            radianceIntegral += weightedRadiance;
+            for (u32 i = 0; i < projected.size(); ++i) {
+                projected[i] += weightedRadiance * basis[i];
+                basisIntegrals[i] += solidAngle * basis[i];
+            }
+        }
+    }
+
+    DiffuseIrradiance irradiance;
+    const auto meanRadiance = radianceIntegral / sphereSolidAngle;
+    // Remove the sampled basis mean so coarse grids preserve uniform light.
+    for (u32 i = 0; i < projected.size(); ++i) {
+        const auto band = i == 0 ? 0 : (i < 4 ? 1 : 2);
+        const auto radiance =
+            i == 0 ? projected[i]
+                   : projected[i] - meanRadiance * basisIntegrals[i];
+        const auto coefficient = radiance * cosineBands[band];
+        const glm::dvec3 maxCoefficient{std::numeric_limits<f32>::max()};
+        if (glm::any(glm::greaterThan(glm::abs(coefficient), maxCoefficient))) {
+            return invalidPanorama(
+                "Diffuse irradiance coefficient is out of range"
+            );
+        }
+        irradiance.coefficients[i] = Vec3f{coefficient};
+    }
+    return irradiance;
+}
+
 }  // namespace
 
 Result<TextureUploadData> HdrPanoramaLoader::load(
@@ -317,23 +399,24 @@ Result<TextureUploadData> HdrPanoramaLoader::decode(
     if (faceSize == 0 || faceSize > maxCubeFaceSize) {
         return invalidPanorama("HDR cube face size must be between 1 and 1024");
     }
-    const auto source = parseHeader(bytes);
-    if (not source) {
-        return Error::unexpected(source.error());
-    }
-    constexpr std::array<Byte, 2> rleStart{2, 2};
-    constexpr u32 minRleWidth = 8;
-    const bool isRle = source->width >= minRleWidth &&
-                       source->pixels.size() >= 4 &&
-                       std::ranges::starts_with(source->pixels, rleStart) &&
-                       source->pixels[2] < 128;
-    const auto pixels = isRle ? decodeRle(*source) : decodeFlat(*source);
-    if (not pixels) {
-        return Error::unexpected(pixels.error());
+    const auto panorama = decodePanorama(bytes);
+    if (not panorama) {
+        return Error::unexpected(panorama.error());
     }
     return projectCube(
-        {*pixels, i32(source->width), i32(source->height)}, faceSize
+        {panorama->pixels, i32(panorama->width), i32(panorama->height)},
+        faceSize
     );
+}
+
+Result<DiffuseIrradiance> HdrPanoramaLoader::decodeDiffuseIrradiance(
+    CBytesView bytes
+) {
+    const auto panorama = decodePanorama(bytes);
+    if (not panorama) {
+        return Error::unexpected(panorama.error());
+    }
+    return bakeDiffuseIrradiance(*panorama);
 }
 
 }  // namespace sl

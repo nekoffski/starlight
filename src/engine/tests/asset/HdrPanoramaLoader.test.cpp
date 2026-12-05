@@ -5,6 +5,7 @@
 #include <array>
 #include <cstring>
 #include <glm/gtc/packing.hpp>
+#include <numbers>
 #include <string_view>
 
 using namespace sl;
@@ -113,4 +114,47 @@ TEST(HdrPanoramaLoader, RejectsConflictingFormatDeclarations) {
     Bytes bytes(header.begin(), header.end());
     bytes.insert(bytes.end(), {128, 0, 0, 136, 0, 128, 0, 136});
     EXPECT_FALSE(HdrPanoramaLoader::decode(bytes, 1));
+}
+
+TEST(HdrPanoramaLoader, TinyUniformPanoramaHasDirectionIndependentIrradiance) {
+    auto bytes = hdrFile("-Y 1 +X 2\n");
+    bytes.insert(bytes.end(), {2, 4, 8, 136, 2, 4, 8, 136});
+    const auto irradiance = HdrPanoramaLoader::decodeDiffuseIrradiance(bytes);
+    ASSERT_TRUE(irradiance);
+
+    for (const auto& direction :
+         {glm::dvec3{1, 0, 0}, glm::dvec3{0, 1, 0}, glm::dvec3{0, 0, -1}}) {
+        const auto basis = diffuseIrradianceBasis(direction);
+        glm::dvec3 value{0.0};
+        for (u32 i = 0; i < basis.size(); ++i) {
+            value += glm::dvec3{irradiance->coefficients[i]} * basis[i];
+        }
+        EXPECT_NEAR(value.r, 2.0 * std::numbers::pi, 1e-5);
+        EXPECT_NEAR(value.g, 4.0 * std::numbers::pi, 1e-5);
+        EXPECT_NEAR(value.b, 8.0 * std::numbers::pi, 1e-5);
+    }
+}
+
+TEST(HdrPanoramaLoader, BakesSkyboxWorldOrientation) {
+    auto bytes = hdrFile("-Y 2 +X 4\n");
+    // A red lobe straddles the panorama center, which faces world -Z.
+    for (u32 row = 0; row < 2; ++row) {
+        bytes.insert(
+            bytes.end(), {0, 0, 0, 0, 64, 0, 0, 136, 64, 0, 0, 136, 0, 0, 0, 0}
+        );
+    }
+    const auto irradiance = HdrPanoramaLoader::decodeDiffuseIrradiance(bytes);
+    ASSERT_TRUE(irradiance);
+    EXPECT_LT(irradiance->coefficients[2].r, -1.0f);
+    EXPECT_NEAR(irradiance->coefficients[1].r, 0.0f, 1e-5);
+    EXPECT_NEAR(irradiance->coefficients[3].r, 0.0f, 1e-5);
+
+    bytes.pop_back();
+    EXPECT_FALSE(HdrPanoramaLoader::decodeDiffuseIrradiance(bytes));
+}
+
+TEST(HdrPanoramaLoader, RejectsIrradianceOutsideFloatRange) {
+    auto bytes = hdrFile("-Y 1 +X 2\n");
+    bytes.insert(bytes.end(), {255, 0, 0, 255, 255, 0, 0, 255});
+    EXPECT_FALSE(HdrPanoramaLoader::decodeDiffuseIrradiance(bytes));
 }
