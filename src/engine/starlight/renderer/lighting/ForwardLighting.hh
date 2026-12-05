@@ -49,7 +49,7 @@ struct ForwardViewLighting {
 
 struct ForwardLightingPlan {
     std::vector<RenderItem> items;
-    std::array<ShaderParameterBlock, 2> parameters;
+    std::array<ShaderParameterBlock, 3> parameters;
     std::vector<DepthTextureDescription> depthTextures;
     ShaderResourceDependencies resources;
     std::vector<PassPlan> sharedShadowPasses;

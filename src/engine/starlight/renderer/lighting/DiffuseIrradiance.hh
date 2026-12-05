@@ -1,8 +1,9 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 
-#include "starlight/core/Core.hh"
+#include "starlight/core/Error.hh"
 #include "starlight/math/Math.hh"
 
 namespace sl {
@@ -31,6 +32,19 @@ diffuseIrradianceBasis(const glm::dvec3& direction) {
 struct DiffuseIrradiance {
     // Cosine-convolved irradiance. Diffuse shading supplies 1/pi.
     std::array<Vec3f, diffuseIrradianceCoefficientCount> coefficients{};
+
+    Result<void> validate() const {
+        const bool coefficientsAreFinite = std::ranges::all_of(
+            coefficients, [](const Vec3f& value) { return isFinite(value); }
+        );
+        if (not coefficientsAreFinite) {
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument,
+                "Nonfinite diffuse irradiance coefficient"
+            );
+        }
+        return {};
+    }
 };
 
 }  // namespace sl

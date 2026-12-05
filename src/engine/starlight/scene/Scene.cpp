@@ -108,6 +108,26 @@ const SceneBackground& Scene::background() const {
     return m_background;
 }
 
+Result<void> Scene::setDiffuseIrradiance(const DiffuseIrradiance& irradiance) {
+    if (const auto r = m_registry->checkWrite(); not r) {
+        return r;
+    }
+    if (const auto r = irradiance.validate(); not r) {
+        return r;
+    }
+    m_diffuseIrradiance = irradiance;
+    return {};
+}
+
+Result<void> Scene::clearDiffuseIrradiance() {
+    return setDiffuseIrradiance({});
+}
+
+const DiffuseIrradiance& Scene::diffuseIrradiance() const {
+    m_registry->expectEngineThread();
+    return m_diffuseIrradiance;
+}
+
 Result<Entity> Scene::addModel(ModelRef model, Mat4f modelToWorld) {
     return m_registry->createEntity(
         ModelComponent{std::move(model)}, Transform{modelToWorld}

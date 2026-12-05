@@ -211,6 +211,14 @@ The lantern and material demos project a 1K copy of *Industrial Sunset
 
 ## CPU scene instances
 
+`Scene::setDiffuseIrradiance()` copies the nine world-space coefficients.
+`clearDiffuseIrradiance()` resets them to zero. The request builder snapshots
+the coefficients along with the scene and the forward lighting planner packs
+them into the `diffuseIrradiance` parameter block as nine four-float values.
+[Scene](../src/engine/starlight/scene/Scene.cpp) ·
+[Forward lighting](../src/engine/starlight/renderer/lighting/ForwardLighting.cpp)
+
+
 The scene holds one background. `Scene::setSkybox()` takes a published color
 cubemap, sampler, graphics shader, and an indexed fullscreen triangle whose
 position input supplies two clip-space coordinates. The scene retains those

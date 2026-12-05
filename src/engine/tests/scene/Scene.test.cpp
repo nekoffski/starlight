@@ -649,3 +649,29 @@ TEST(Scene, FailedCustomComponentReplacementKeepsTheOriginalValue) {
 }
 
 }  // namespace
+
+TEST(Scene, CapturesAndReplacesDiffuseIrradiance) {
+    sl::Scene scene;
+    sl::DiffuseIrradiance irradiance;
+    irradiance.coefficients[0] = sl::Vec3f{1.0f, 2.0f, 3.0f};
+    ASSERT_TRUE(scene.setDiffuseIrradiance(irradiance));
+
+    sl::RenderRequestBuilder builder;
+    builder.setScene(scene);
+    irradiance.coefficients[0].x = std::numeric_limits<float>::infinity();
+    EXPECT_FALSE(scene.setDiffuseIrradiance(irradiance));
+    EXPECT_EQ(scene.diffuseIrradiance().coefficients[0], sl::Vec3f(1, 2, 3));
+    ASSERT_TRUE(scene.clearDiffuseIrradiance());
+
+    const auto captured = builder.build();
+    ASSERT_TRUE(captured);
+    EXPECT_EQ(
+        captured->scene.diffuseIrradiance.coefficients[0], sl::Vec3f(1, 2, 3)
+    );
+    const auto replaced = builder.setScene(scene).build();
+    ASSERT_TRUE(replaced);
+    for (const auto& coefficient :
+         replaced->scene.diffuseIrradiance.coefficients) {
+        EXPECT_EQ(coefficient, sl::Vec3f(0));
+    }
+}

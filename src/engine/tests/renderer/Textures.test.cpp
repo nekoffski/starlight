@@ -2400,8 +2400,12 @@ TEST(ForwardHdr, DrawsOpaqueIntoMatchingColorAndDepthBeforeToneMapping) {
     const auto sceneBlock =
         ShaderParameterBlock::fromValue("scene", Vec4f{0.5f});
     const CameraMatrices camera{.worldToView = Mat4f{2.0f}};
+    DiffuseIrradiance irradiance;
+    irradiance.coefficients[0] = Vec3f{1, 2, 3};
     const RenderRequest request{
-        .scene = {.items = {{.shader = ShaderHandle{1}}}},
+        .scene =
+            {.items = {{.shader = ShaderHandle{1}}},
+             .diffuseIrradiance = irradiance},
         .views = {{
             .target = surface,
             .parameters = {sceneBlock},
@@ -2439,7 +2443,14 @@ TEST(ForwardHdr, DrawsOpaqueIntoMatchingColorAndDepthBeforeToneMapping) {
     EXPECT_TRUE(opaque.batches.at(0).depth.writeEnabled);
     EXPECT_EQ(opaque.batches.at(0).firstItem, 0);
     EXPECT_EQ(opaque.batches.at(0).itemCount, 1);
-    ASSERT_EQ(opaque.parameters.size(), 4);
+    ASSERT_EQ(opaque.parameters.size(), 5);
+    std::array<Vec4f, diffuseIrradianceCoefficientCount> packed{};
+    packed[0] = Vec4f{1, 2, 3, 0};
+    EXPECT_EQ(opaque.parameters.back().name, "diffuseIrradiance");
+    EXPECT_EQ(
+        opaque.parameters.back().bytes,
+        ShaderParameterBlock::fromValue("diffuseIrradiance", packed).bytes
+    );
     EXPECT_EQ(opaque.parameters[0].bytes, sceneBlock.bytes);
     EXPECT_EQ(
         opaque.parameters[1].bytes,

@@ -118,7 +118,7 @@ Result<RenderItem> prepareDraw(const PrimitiveBatchDraw& draw) {
 
 RenderRequestBuilder& RenderRequestBuilder::setScene(const Scene& scene) {
     auto background = scene.background();
-    RenderScene snapshot;
+    RenderScene snapshot{.diffuseIrradiance = scene.diffuseIrradiance()};
     std::vector<ModelDraw> models;
     for (const auto& entity : scene.entitiesWith<DirectionalLightComponent>()) {
         snapshot.directionalLights.push_back(

@@ -6,6 +6,7 @@
 
 #include "ecs/Registry.hh"
 #include "starlight/asset/Model.hh"
+#include "starlight/renderer/lighting/DiffuseIrradiance.hh"
 #include "starlight/renderer/lighting/DirectionalLight.hh"
 #include "starlight/renderer/lighting/PointLight.hh"
 #include "starlight/renderer/sky/Background.hh"
@@ -85,9 +86,14 @@ class Scene : public kc::NonCopyable, public kc::NonMovable {
     Result<void> clearSkybox();
     const SceneBackground& background() const;
 
+    Result<void> setDiffuseIrradiance(const DiffuseIrradiance& irradiance);
+    Result<void> clearDiffuseIrradiance();
+    const DiffuseIrradiance& diffuseIrradiance() const;
+
    private:
     std::shared_ptr<details::Registry> m_registry{details::Registry::create()};
     SceneBackground m_background;
+    DiffuseIrradiance m_diffuseIrradiance;
 };
 
 }  // namespace sl

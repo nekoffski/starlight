@@ -6,6 +6,7 @@
 #include "starlight/renderer/core/Primitive.hh"
 #include "starlight/renderer/core/Shader.hh"
 #include "starlight/renderer/core/Texture.hh"
+#include "starlight/renderer/lighting/DiffuseIrradiance.hh"
 #include "starlight/renderer/lighting/DirectionalLight.hh"
 #include "starlight/renderer/lighting/PointLight.hh"
 #include "starlight/renderer/sky/Background.hh"
@@ -32,6 +33,7 @@ struct RenderScene {
     std::vector<DirectionalLightRef> directionalLights;
     std::vector<PointLight> pointLights;
     RenderBackground background;
+    DiffuseIrradiance diffuseIrradiance;
 };
 
 }  // namespace sl

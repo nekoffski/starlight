@@ -308,7 +308,7 @@ Result<ShadowReceivers> resolveShadowReceivers(
 
 struct LightingBlocks {
     ForwardLightingParameters directional;
-    std::array<ShaderParameterBlock, 2> parameters;
+    std::array<ShaderParameterBlock, 3> parameters;
 };
 
 Result<LightingBlocks> prepareLightBlocks(const RenderScene& scene) {
@@ -322,6 +322,15 @@ Result<LightingBlocks> prepareLightBlocks(const RenderScene& scene) {
     if (not point) {
         return Error::unexpected(point.error());
     }
+    if (const auto r = scene.diffuseIrradiance.validate(); not r) {
+        return Error::unexpected(r.error());
+    }
+    std::array<Vec4f, diffuseIrradianceCoefficientCount> irradiance;
+    std::ranges::transform(
+        scene.diffuseIrradiance.coefficients, irradiance.begin(),
+        [](const Vec3f& value) { return Vec4f{value, 0.0f}; }
+    );
+
     return LightingBlocks{
         .directional = *directional,
         .parameters = {
@@ -331,6 +340,7 @@ Result<LightingBlocks> prepareLightBlocks(const RenderScene& scene) {
             ShaderParameterBlock::fromValue(
                 Str{ForwardPointLightParameters::blockName}, *point
             ),
+            ShaderParameterBlock::fromValue("diffuseIrradiance", irradiance),
         },
     };
 }
