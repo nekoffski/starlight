@@ -8,8 +8,20 @@
 #include "starlight/asset/Model.hh"
 #include "starlight/renderer/lighting/DirectionalLight.hh"
 #include "starlight/renderer/lighting/PointLight.hh"
+#include "starlight/renderer/sky/Background.hh"
 
 namespace sl {
+
+struct Skybox {
+    TextureRef texture;
+    SamplerRef sampler;
+    ShaderRef shader;
+    GeometryRef fullscreenTriangle;
+
+    Result<SkyboxBackground> snapshot() const;
+};
+
+using SceneBackground = std::variant<ClearBackground, Skybox>;
 
 struct Transform {
     Mat4f entityToWorld{1.0f};
@@ -69,8 +81,13 @@ class Scene : public kc::NonCopyable, public kc::NonMovable {
     Result<Entity> addPointLight(const PointLight& light);
     Result<void> setPointLightPosition(Entity entity, Vec3f position);
 
+    Result<void> setSkybox(const Skybox& skybox);
+    Result<void> clearSkybox();
+    const SceneBackground& background() const;
+
    private:
     std::shared_ptr<details::Registry> m_registry{details::Registry::create()};
+    SceneBackground m_background;
 };
 
 }  // namespace sl

@@ -15,10 +15,11 @@ original arrays after the proxy call. Sampler descriptions are also values.
 Surface creation instead carries a shared surface provider.
 
 Frame submission copies views, including their camera matrices when provided,
-scene items, parameter blocks, and declared resource dependencies. Each call to
-[`addScene()`](../src/engine/starlight/scene/RenderRequestBuilder.cpp) captures
-point-light settings and positions by value and retains the immutable
-directional lights. Later edits and removals affect subsequent collections.
+scene items, parameter blocks, and declared resource dependencies.
+`RenderRequestBuilder::setScene()` captures point-light settings and positions
+by value and retains the immutable directional lights. Later edits and removals
+affect subsequent scene snapshots. [Request builder](../src/engine/starlight/scene/RenderRequestBuilder.cpp)
+
 Submission also copies primitive selections,
 which include a handle and optional index range. Handles identify GPU objects.
 The command also holds a shared reference to its render path through

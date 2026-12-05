@@ -116,9 +116,12 @@ Result<RenderItem> prepareDraw(const PrimitiveBatchDraw& draw) {
 
 }  // namespace
 
-RenderRequestBuilder& RenderRequestBuilder::addScene(const Scene& scene) {
+RenderRequestBuilder& RenderRequestBuilder::setScene(const Scene& scene) {
+    auto background = scene.background();
+    RenderScene snapshot;
+    std::vector<ModelDraw> models;
     for (const auto& entity : scene.entitiesWith<DirectionalLightComponent>()) {
-        m_request.scene.directionalLights.push_back(
+        snapshot.directionalLights.push_back(
             entity.get<DirectionalLightComponent>().light()
         );
     }
@@ -127,29 +130,37 @@ RenderRequestBuilder& RenderRequestBuilder::addScene(const Scene& scene) {
          scene.entitiesWith<Transform, PointLightComponent>()) {
         const auto& transform = entity.get<Transform>();
         const auto& light = entity.get<PointLightComponent>();
-        m_request.scene.pointLights.push_back(
+        snapshot.pointLights.push_back(
             light.atPosition(Vec3f{transform.entityToWorld[3]})
         );
     }
 
     for (const auto& entity : scene.entitiesWith<Transform, ModelComponent>()) {
-        addModel({
+        models.push_back({
             .model = entity.get<ModelComponent>().model,
             .modelToWorld = entity.get<Transform>().entityToWorld,
         });
     }
+
+    m_request.scene = std::move(snapshot);
+    m_sceneModels = std::move(models);
+    m_background = std::move(background);
     return *this;
 }
 
 Result<RenderRequest> RenderRequestBuilder::build() const {
     auto request = m_request;
-    for (const auto& entry : m_draws) {
-        const auto draws = std::visit(
-            [](const auto& draw) -> Result<std::vector<PrimitiveBatchDraw>> {
-                return resolveDraws(draw);
-            },
-            entry
-        );
+    if (const auto* background = std::get_if<Skybox>(&m_background)) {
+        const auto skybox = background->snapshot();
+        if (not skybox) {
+            return Error::unexpected(skybox.error());
+        }
+        request.scene.background = *skybox;
+    }
+
+    const auto appendItems = [&](const auto& source) -> Result<void> {
+        const Result<std::vector<PrimitiveBatchDraw>> draws =
+            resolveDraws(source);
         if (not draws) {
             return Error::unexpected(draws.error());
         }
@@ -160,6 +171,17 @@ Result<RenderRequest> RenderRequestBuilder::build() const {
             }
             request.resources.mergeWith(item->sampledResources);
             request.scene.items.push_back(std::move(*item));
+        }
+        return {};
+    };
+    for (const auto& model : m_sceneModels) {
+        if (const auto r = appendItems(model); not r) {
+            return Error::unexpected(r.error());
+        }
+    }
+    for (const auto& entry : m_draws) {
+        if (const auto r = std::visit(appendItems, entry); not r) {
+            return Error::unexpected(r.error());
         }
     }
     return request;

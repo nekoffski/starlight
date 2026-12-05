@@ -2230,6 +2230,164 @@ class ShadowDevice final : public RecordingDevice {
     }
 };
 
+TEST(ForwardSkybox, AppendsOneSkyBatchPerCameraAfterOpaqueDraws) {
+    using namespace sl;
+    constexpr SkyboxBackground sky{
+        .texture = {3, 1},
+        .sampler = {4, 1},
+        .shader = {5, 1},
+        .fullscreenTriangle = {6, 1},
+    };
+    const ShaderDescription skyShader{
+        .entryPoints = {
+            {ShaderStage::vertex, "vertexMain"},
+            {ShaderStage::fragment, "fragmentMain"}
+        },
+    };
+    const RenderPath::ShaderLookup lookup = [&](ShaderHandle handle) {
+        return handle == sky.shader ? &skyShader : nullptr;
+    };
+    const CameraMatrices camera{
+        .viewToClip = glm::perspectiveRH_ZO(1.0f, 1.0f, 0.1f, 50.0f),
+    };
+    auto turn = camera;
+    turn.worldToView = glm::rotate(Mat4f{1.0f}, 1.0f, Vec3f{0, 1, 0});
+    const RenderRequest request{
+        .scene = {.items = {{.shader = {1}}}, .background = sky},
+        .views = {
+            {.target = {0}, .camera = camera},
+            {.target = {1}},
+            {.target = {2}, .camera = turn},
+        },
+    };
+    const auto frame = ForwardRenderPath{}.prepare(request, lookup);
+    ASSERT_TRUE(frame) << frame.error().message();
+    ASSERT_EQ(frame->passes.size(), 3);
+    ASSERT_EQ(frame->items.size(), 3);
+    EXPECT_TRUE(frame->colorTextures.empty());
+    EXPECT_TRUE(frame->depthTextures.empty());
+    EXPECT_EQ(frame->resources.textures, std::vector{sky.texture});
+    EXPECT_EQ(frame->resources.samplers, std::vector{sky.sampler});
+    ASSERT_EQ(frame->passes[1].batches.size(), 1);
+    EXPECT_EQ(frame->passes[1].batches.front().firstItem, 0);
+    const std::array cameraPasses{0u, 2u};
+    for (const auto i : cameraPasses) {
+        const auto& pass = frame->passes[i];
+        ASSERT_EQ(pass.batches.size(), 2);
+        EXPECT_EQ(pass.batches.front().firstItem, 0);
+        EXPECT_EQ(
+            pass.batches.back().depth,
+            (DepthState{.compare = DepthCompare::equal})
+        );
+        EXPECT_EQ(pass.batches.back().itemCount, 1);
+        const auto& item = frame->items.at(pass.batches.back().firstItem);
+        EXPECT_EQ(item.shader, sky.shader);
+        EXPECT_FALSE(item.castsShadows);
+        ASSERT_EQ(item.textureRequirements.size(), 1);
+        EXPECT_EQ(
+            item.textureRequirements.front().kind, ShaderResourceKind::colorCube
+        );
+    }
+    EXPECT_NE(
+        frame->items[1].parameters.front().bytes,
+        frame->items[2].parameters.front().bytes
+    );
+}
+
+TEST(ForwardSkybox, DrawsIntoHdrBeforeBloomAndPreservesShadowPasses) {
+    using namespace sl;
+    constexpr SkyboxBackground sky{
+        .texture = {3, 1},
+        .sampler = {4, 1},
+        .shader = {15, 1},
+        .fullscreenTriangle = {6, 1},
+    };
+    auto programs = makeShadowPrograms();
+    programs.emplace(
+        sky.shader, ShaderDescription{
+                        .entryPoints = {
+                            {ShaderStage::vertex, "vertexMain"},
+                            {ShaderStage::fragment, "fragmentMain"}
+                        },
+                    }
+    );
+    const RenderPath::ShaderLookup lookup =
+        [&](ShaderHandle handle) -> const ShaderDescription* {
+        const auto entry = programs.find(handle);
+        return entry == programs.end() ? nullptr : &entry->second;
+    };
+    auto request = shadowRequest({1, 1});
+    request.scene.background = sky;
+    request.views.front().drawableSize = {80, 60};
+    ForwardRenderPathBuilder builder;
+    builder.useToneMapping({.shader = {16}, .fullscreenTriangle = {6, 1}})
+        .enableShadows(testShadowSettings);
+    for (const bool bloom : {false, true}) {
+        SCOPED_TRACE(bloom);
+        if (bloom) {
+            builder.enableBloom({.filters = {.extract = {17}, .blur = {18}}});
+        }
+        const auto path = builder.build();
+        ASSERT_TRUE(path) << path.error().message();
+        const auto frame = path->prepare(request, lookup);
+        ASSERT_TRUE(frame) << frame.error().message();
+        ASSERT_EQ(frame->passes.size(), bloom ? 6 : 3);
+        ASSERT_EQ(frame->passes[0].batches.size(), 1);
+        ASSERT_TRUE(frame->passes[0].description.frameDepthOutput);
+        const auto& scene = frame->passes[1];
+        ASSERT_EQ(scene.batches.size(), 2);
+        ASSERT_TRUE(scene.description.frameColorOutput);
+        ASSERT_TRUE(scene.description.frameDepthOutput);
+        ASSERT_FALSE(frame->passes[2].description.frameColorReads.empty());
+        EXPECT_EQ(scene.description.frameColorOutput->id, FrameColorId{0});
+        EXPECT_EQ(
+            scene.description.frameDepthOutput->storeOp, StoreOp::discard
+        );
+        EXPECT_EQ(
+            frame->items.at(scene.batches.back().firstItem).shader, sky.shader
+        );
+        EXPECT_EQ(
+            frame->passes[2].description.frameColorReads.front().id,
+            FrameColorId{0}
+        );
+        EXPECT_EQ(frame->passes.back().description.colorAttachments.size(), 1);
+    }
+}
+
+TEST(ForwardSkybox, RejectsInvalidCameraRaysAndShader) {
+    using namespace sl;
+    constexpr ShaderHandle skyShader{5, 1};
+    ShaderDescription shader{
+        .entryPoints = {{ShaderStage::vertex, "vertexMain"}},
+    };
+    const RenderPath::ShaderLookup lookup = [&](ShaderHandle) {
+        return &shader;
+    };
+    RenderRequest request{
+        .scene = {.background = SkyboxBackground{.shader = skyShader}},
+        .views = {{.target = {0}, .camera = CameraMatrices{}}},
+    };
+    const auto rejects = [&](std::string_view message) {
+        const auto frame = ForwardRenderPath{}.prepare(request, lookup);
+        ASSERT_FALSE(frame);
+        EXPECT_EQ(frame.error().message(), message);
+    };
+    rejects("Skybox requires a graphics shader");
+
+    shader.entryPoints.emplace(ShaderStage::fragment, "fragmentMain");
+    auto& camera = *request.views.front().camera;
+    camera.viewToClip = Mat4f{0.0f};
+    rejects("Invalid skybox camera projection");
+    Mat4f clipToView{1.0f};
+    clipToView[0].w = 2.0f;
+    camera.viewToClip = glm::inverse(clipToView);
+    rejects("Invalid skybox camera projection");
+
+    camera.viewToClip = glm::perspectiveRH_ZO(1.0f, 1.0f, 0.1f, 50.0f);
+    camera.worldToView = glm::scale(Mat4f{1.0f}, Vec3f{1e-30f, 1.0f, 1e30f});
+    rejects("Skybox camera ray is out of range");
+}
+
 TEST(ForwardHdr, DrawsOpaqueIntoMatchingColorAndDepthBeforeToneMapping) {
     using namespace sl;
     const auto hdr =

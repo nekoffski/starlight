@@ -66,11 +66,13 @@ if (APPLE)
         "renderer/MetalGeometry.test.cpp"
         "renderer/MetalDepth.test.cpp"
         "renderer/MetalFrameDepth.test.cpp"
+        "renderer/MetalSkybox.test.cpp"
         "renderer/MetalStoredDepth.test.cpp"
     )
 
     target_compile_definitions(starlight-metal-geometry-tests PRIVATE
         STARLIGHT_TRIANGLE_SHADER="${PROJECT_SOURCE_DIR}/assets/shaders/triangle.metallib"
+        STARLIGHT_SKYBOX_SHADER="${PROJECT_SOURCE_DIR}/assets/shaders/sky/skybox.metallib"
         STARLIGHT_SIMPLE_SHADER="${PROJECT_SOURCE_DIR}/assets/shaders/simple.metallib"
         STARLIGHT_UNLIT_SHADER="${PROJECT_SOURCE_DIR}/assets/shaders/unlit.metallib"
         STARLIGHT_SHADOW_CASTER_SHADER="${PROJECT_SOURCE_DIR}/assets/shaders/shadow_caster.metallib"

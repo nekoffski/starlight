@@ -211,7 +211,8 @@ its compiler profile; bootstrap again afterward.
   MeshRef. CPU models share parent-first node arrays with local matrices and mesh
   references through ModelRef. Model draws compose node matrices into the engine's
   `transform` block. Scene owns model instances with scene-local stable IDs and
-  world matrices; addScene collects an owned snapshot into model draws. Model/mesh
+  world matrices. `RenderRequestBuilder::setScene()` captures one scene's models.
+  Model/mesh
   draws retain owners through preparation; retain an
   owner through submission acceptance. CPU materials retain shader/texture/sampler
   references and are shared through MaterialRef. Request preparation rejects captured handles after successful

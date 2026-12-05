@@ -218,9 +218,10 @@ preparation path; per-draw blocks apply to each part. See [CPU meshes](geometry.
 `addModel()` retains a shared model hierarchy and composes its node matrices with
 an instance matrix, generating a `transform` block per mesh-bearing node before
 mesh expansion. See [CPU models](geometry.md#cpu-models).
-`addScene()` collects an owned snapshot of the CPU scene's model instances into
-that same path. Scene edits/removals after collection leave the builder's inputs
-and their retained model references unchanged. See [CPU scenes](geometry.md#cpu-scene-instances).
+`setScene()` captures the model instances from one scene. The builder retains
+those model references and their instance transforms through later edits or
+removals. A further `setScene()` call replaces the snapshot. Explicit draws
+follow the scene's models. See [CPU scenes](geometry.md#cpu-scene-instances).
 
 `build() const` returns `Result<RenderRequest>`, rejecting null or stale materials.
 It combines material and draw blocks; views remain separate. Building
@@ -319,6 +320,24 @@ cannot overwrite geometry. `metalVertexBufferIndex` names that reservation and
 `metalMaxInlineBufferSize` names the inline-byte limit. Binding locations,
 resource IDs, and residency calls stay in the Metal backend. SPIR-V compilation
 and reflection parsing do not constitute a working Vulkan backend.
+
+## Skybox shader
+
+The skybox vertex shader sends a fullscreen triangle to clear depth and
+generates a ray from its clip coordinates. The CPU derives ray coefficients
+from the inverse projection and the linear part of the inverse view.
+It checks two clip depths for a valid homogeneous projection and derives
+directions without subtracting nearly identical world positions. Camera
+rotations change the sampling direction. Perspective views yield diverging
+rays and orthographic views yield parallel rays. Invalid unprojections fail
+frame preparation.
+
+The fragment shader normalizes the world-space ray and samples the reflected
+color cube table at LOD zero. `skyboxView` carries a column-major matrix, and
+`skyboxTextures` carries the texture and sampler indices in its first two
+words. The shader outputs linear radiance with opaque alpha.
+[Skybox draw factory](../src/engine/starlight/renderer/sky/SkyboxDrawFactory.cpp) ·
+[Slang shader](../assets/shaders/sky/skybox.slang)
 
 ## Tone mapping
 

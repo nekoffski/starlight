@@ -8,6 +8,7 @@
 #include "starlight/renderer/core/Texture.hh"
 #include "starlight/renderer/lighting/DirectionalLight.hh"
 #include "starlight/renderer/lighting/PointLight.hh"
+#include "starlight/renderer/sky/Background.hh"
 
 namespace sl {
 
@@ -30,6 +31,7 @@ struct RenderScene {
     std::vector<RenderItem> items;
     std::vector<DirectionalLightRef> directionalLights;
     std::vector<PointLight> pointLights;
+    RenderBackground background;
 };
 
 }  // namespace sl

@@ -116,6 +116,6 @@ point lights independently of their array positions.
 See [`Scene`](../src/engine/starlight/scene/Scene.hh).
 
 **Scene collection**:
-`RenderRequestBuilder::addScene()` copies instance inputs into retained model
-draws and point-light values into the request builder. Each collection captures
-the CPU scene's state at the time of the call.
+`RenderRequestBuilder::setScene()` captures or replaces one CPU scene. It
+copies instance inputs into retained model draws and captures point-light
+values at selection.

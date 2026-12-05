@@ -45,6 +45,7 @@ add_library(starlight STATIC
     "starlight/renderer/frontend/RenderGraph.cpp"
     "starlight/renderer/postprocess/ToneMapping.cpp"
     "starlight/renderer/postprocess/Bloom.cpp"
+    "starlight/renderer/sky/SkyboxDrawFactory.cpp"
     "starlight/renderer/lighting/DirectionalShadowProjection.cpp"
     "starlight/renderer/lighting/PointShadowProjection.cpp"
     "starlight/renderer/lighting/ForwardLightingParameters.cpp"

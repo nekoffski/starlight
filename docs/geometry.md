@@ -180,6 +180,17 @@ expired entity after deletion.
 
 ## CPU scene instances
 
+The scene holds one background. `Scene::setSkybox()` takes a published color
+cubemap, sampler, graphics shader, and an indexed fullscreen triangle whose
+position input supplies two clip-space coordinates. The scene retains those
+assets. `clearSkybox()` restores the clear background. The request builder
+copies the skybox asset references when `setScene()` captures the scene and reads the
+current published handles at build time. Retain the assets through
+submission acceptance.
+[Scene API](../src/engine/starlight/scene/Scene.hh) ·
+[Render request builder](../src/engine/starlight/scene/RenderRequestBuilder.cpp) ·
+[Texture retirement](renderer-messaging.md)
+
 [`Scene`](../src/engine/starlight/scene/Scene.hh) owns the
 [ECS registry](../src/engine/starlight/scene/ecs/Registry.hh), which tracks live
 entity IDs and their components. `createEntity()` returns the registry's handle
@@ -244,17 +255,16 @@ intensity. Both creation helpers return checked `Entity` handles.
 [Scene light components](../src/engine/starlight/scene/Scene.hh) ·
 [Directional light validation](../src/engine/starlight/renderer/lighting/DirectionalLight.cpp)
 
-[`RenderRequestBuilder::addScene()`](../src/engine/starlight/scene/RenderRequestBuilder.cpp)
-collects entities with both `Transform` and `ModelComponent` into model draws
-in creation order. Later scene edits and removals affect subsequent collections.
-Builders retain the collected model references through preparation and must stay
-alive, or have other resource owners, through submission acceptance.
-The same call joins `Transform` and `PointLightComponent` to copy point-light
-values. It retains the immutable light for each `DirectionalLightComponent`.
-Edits, replacements, or removals after collection leave earlier builders and
-requests with their captured values. Frame and view parameters remain
-request-builder inputs. The renderer receives draw and light values without
-entity IDs.
+`RenderRequestBuilder::setScene()` captures one scene and replaces any prior
+scene snapshot. It collects entities with both `Transform` and
+`ModelComponent` into model draws in creation order. It also joins `Transform`
+and `PointLightComponent` to copy point lights and retains the immutable light
+for each `DirectionalLightComponent`.
+Explicit draws follow the scene's models. Later scene edits and removals
+affect subsequent snapshots. The renderer receives draw and light values
+without entity IDs. The builder retains
+collected model references through preparation. Keep the builder or another
+owner alive through submission acceptance. [Request builder](../src/engine/starlight/scene/RenderRequestBuilder.cpp)
 
 ## Procedural geometry
 

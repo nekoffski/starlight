@@ -31,6 +31,9 @@ struct ModelDraw {
 
 class RenderRequestBuilder {
    public:
+    // Replace the scene snapshot. Explicit draws follow the scene's models.
+    RenderRequestBuilder& setScene(const Scene& scene);
+
     RenderRequestBuilder& addView(RenderView view) {
         m_request.views.push_back(std::move(view));
         return *this;
@@ -56,15 +59,15 @@ class RenderRequestBuilder {
         return *this;
     }
 
-    RenderRequestBuilder& addScene(const Scene& scene);
-
     Result<RenderRequest> build() const;
 
    private:
     using Draw = std::variant<PrimitiveBatchDraw, MeshDraw, ModelDraw>;
 
     RenderRequest m_request;
+    std::vector<ModelDraw> m_sceneModels;
     std::vector<Draw> m_draws;
+    SceneBackground m_background;
 };
 
 }  // namespace sl

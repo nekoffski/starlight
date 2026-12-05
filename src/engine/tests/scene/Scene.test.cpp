@@ -76,7 +76,7 @@ TEST(Scene, RenderRequestRetainsTheSameImmutableDirectionalLight) {
     const auto firstLight = first->read<DirectionalLightComponent>();
     ASSERT_TRUE(firstLight);
 
-    const auto request = RenderRequestBuilder{}.addScene(scene).build();
+    const auto request = RenderRequestBuilder{}.setScene(scene).build();
     ASSERT_TRUE(request);
     ASSERT_EQ(request->scene.directionalLights.size(), 1);
     EXPECT_EQ(request->scene.directionalLights.front(), firstLight->light());
@@ -85,7 +85,7 @@ TEST(Scene, RenderRequestRetainsTheSameImmutableDirectionalLight) {
     ASSERT_TRUE(second);
     const auto secondLight = second->read<DirectionalLightComponent>();
     ASSERT_TRUE(secondLight);
-    const auto updated = RenderRequestBuilder{}.addScene(scene).build();
+    const auto updated = RenderRequestBuilder{}.setScene(scene).build();
     ASSERT_TRUE(updated);
     ASSERT_EQ(updated->scene.directionalLights.size(), 2);
     EXPECT_EQ(
@@ -97,18 +97,26 @@ TEST(Scene, RenderRequestRetainsTheSameImmutableDirectionalLight) {
     EXPECT_EQ(request->scene.directionalLights.front()->intensity, 0.5f);
 }
 
-TEST(Scene, RequestAssemblyRetainsLightsFromEachScene) {
+TEST(Scene, SettingAnotherSceneReplacesLightsAndPreservesViews) {
     Scene first;
     ASSERT_TRUE(first.addDirectionalLight({.intensity = 0.5f}));
     Scene second;
     ASSERT_TRUE(second.addDirectionalLight({.intensity = 0.75f}));
 
-    const auto request =
-        RenderRequestBuilder{}.addScene(first).addScene(second).build();
-    ASSERT_TRUE(request);
-    ASSERT_EQ(request->scene.directionalLights.size(), 2);
-    EXPECT_EQ(request->scene.directionalLights[0]->intensity, 0.5f);
-    EXPECT_EQ(request->scene.directionalLights[1]->intensity, 0.75f);
+    RenderRequestBuilder builder;
+    const Vec4f clearColor{0.25f};
+    builder.addView({.target = {1}}).setClearColor(clearColor);
+    const auto firstRequest = builder.setScene(first).build();
+    const auto secondRequest = builder.setScene(second).build();
+    ASSERT_TRUE(firstRequest);
+    ASSERT_TRUE(secondRequest);
+    ASSERT_EQ(firstRequest->scene.directionalLights.size(), 1);
+    ASSERT_EQ(secondRequest->scene.directionalLights.size(), 1);
+    EXPECT_EQ(firstRequest->scene.directionalLights.front()->intensity, 0.5f);
+    EXPECT_EQ(secondRequest->scene.directionalLights.front()->intensity, 0.75f);
+    ASSERT_EQ(secondRequest->views.size(), 1);
+    EXPECT_EQ(secondRequest->views.front().target, SurfaceHandle{1});
+    EXPECT_EQ(secondRequest->clearColor, clearColor);
 }
 
 TEST(Scene, DirectionalLightEditsKeepEarlierSnapshotsImmutable) {
@@ -120,7 +128,7 @@ TEST(Scene, DirectionalLightEditsKeepEarlierSnapshotsImmutable) {
     const auto entity = scene.addDirectionalLight(settings);
     ASSERT_TRUE(entity);
     RenderRequestBuilder beforeEdit;
-    beforeEdit.addScene(scene);
+    beforeEdit.setScene(scene);
 
     EXPECT_FALSE(entity->set(
         DirectionalLightComponent{DirectionalLight{.intensity = -1.0f}}
@@ -132,7 +140,7 @@ TEST(Scene, DirectionalLightEditsKeepEarlierSnapshotsImmutable) {
     settings.intensity = 2.0f;
     ASSERT_TRUE(entity->set(DirectionalLightComponent{settings}));
     RenderRequestBuilder afterEdit;
-    afterEdit.addScene(scene);
+    afterEdit.setScene(scene);
     settings.intensity = 3.0f;
     ASSERT_TRUE(entity->destroy());
 
@@ -160,10 +168,10 @@ TEST(Scene, PointLightRequestsCapturePositionsWhenScenesAreCollected) {
     ASSERT_TRUE(entity);
 
     RenderRequestBuilder beforeMove;
-    beforeMove.addScene(scene);
+    beforeMove.setScene(scene);
     ASSERT_TRUE(scene.setPointLightPosition(*entity, movedPosition));
     RenderRequestBuilder afterMove;
-    afterMove.addScene(scene);
+    afterMove.setScene(scene);
     ASSERT_TRUE(entity->destroy());
 
     const auto original = beforeMove.build();
@@ -179,7 +187,7 @@ TEST(Scene, PointLightRequestsCapturePositionsWhenScenesAreCollected) {
     EXPECT_EQ(snapshot.intensity, light.intensity);
     EXPECT_EQ(snapshot.range, light.range);
 
-    const auto removed = RenderRequestBuilder{}.addScene(scene).build();
+    const auto removed = RenderRequestBuilder{}.setScene(scene).build();
     ASSERT_TRUE(removed);
     EXPECT_TRUE(removed->scene.pointLights.empty());
 }
@@ -228,7 +236,7 @@ TEST(
     ASSERT_FALSE(positionEdit);
     EXPECT_EQ(positionEdit.error().code(), ErrorCode::componentNotFound);
     const auto withoutTransform =
-        RenderRequestBuilder{}.addScene(scene).build();
+        RenderRequestBuilder{}.setScene(scene).build();
     ASSERT_TRUE(withoutTransform);
     EXPECT_TRUE(withoutTransform->scene.pointLights.empty());
 
@@ -244,7 +252,7 @@ TEST(
 
     const auto removed = entity->remove<ModelComponent>();
     ASSERT_TRUE(removed && *removed);
-    const auto lightOnly = RenderRequestBuilder{}.addScene(scene).build();
+    const auto lightOnly = RenderRequestBuilder{}.setScene(scene).build();
     ASSERT_TRUE(lightOnly);
     ASSERT_EQ(lightOnly->scene.pointLights.size(), 1);
     EXPECT_EQ(lightOnly->scene.pointLights.front().position, position);
@@ -433,7 +441,7 @@ TEST(Scene, EntityTransactionPublishesEditsTogetherInStagedOrder) {
         const auto name = entity->find<Name>();
         ASSERT_TRUE(name);
         EXPECT_EQ(*name, nullptr);
-        beforeCommit.addScene(scene);
+        beforeCommit.setScene(scene);
     }));
 
     EXPECT_EQ(entity->get<Transform>().entityToWorld, moved);
@@ -442,7 +450,7 @@ TEST(Scene, EntityTransactionPublishesEditsTogetherInStagedOrder) {
     ASSERT_TRUE(before);
     ASSERT_EQ(before->scene.pointLights.size(), 1);
     EXPECT_EQ(before->scene.pointLights.front().position, initialPosition);
-    const auto after = RenderRequestBuilder{}.addScene(scene).build();
+    const auto after = RenderRequestBuilder{}.setScene(scene).build();
     ASSERT_TRUE(after);
     EXPECT_TRUE(after->scene.pointLights.empty());
 }

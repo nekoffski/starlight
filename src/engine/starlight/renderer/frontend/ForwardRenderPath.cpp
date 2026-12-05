@@ -4,6 +4,8 @@
 #include <span>
 #include <utility>
 
+#include "starlight/renderer/sky/SkyboxDrawFactory.hh"
+
 namespace sl {
 namespace {
 
@@ -58,10 +60,55 @@ Result<PassPlan> makeOpaquePass(
     };
 }
 
-struct OpaqueViewParameters {
+struct SceneViewInputs {
     const Vec4f& clearColor;
     std::span<const ShaderParameterBlock> lightParameters;
+    const RenderBackground& background;
+    const RenderPath::ShaderLookup& lookupShader;
 };
+
+Result<FramePlan> appendScenePass(
+    FramePlan&& frame, RenderView&& view, ForwardViewLighting&& lighting,
+    RenderGraphPassDescription&& attachments, const SceneViewInputs& inputs
+) {
+    const auto* camera = view.camera ? &*view.camera : nullptr;
+    if (lighting.shadowPass) {
+        frame.passes.push_back(std::move(*lighting.shadowPass));
+    }
+
+    auto pass = makeOpaquePass(
+        std::move(view), std::move(lighting), inputs.lightParameters,
+        std::move(attachments)
+    );
+    if (not pass) {
+        return Error::unexpected(pass.error());
+    }
+
+    const auto* skybox = std::get_if<SkyboxBackground>(&inputs.background);
+    if (camera && skybox) {
+        const auto* shader =
+            inputs.lookupShader ? inputs.lookupShader(skybox->shader) : nullptr;
+        if (not shader) {
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument, "Skybox requires a live shader"
+            );
+        }
+        auto item = SkyboxDrawFactory::forView(*skybox, *camera, *shader);
+        if (not item) {
+            return Error::unexpected(item.error());
+        }
+        pass->description.label = "Scene Pass";
+        pass->batches.push_back({
+            .firstItem = frame.items.size(),
+            .itemCount = 1,
+            .depth = {.compare = DepthCompare::equal},
+        });
+        frame.resources.mergeWith(item->sampledResources);
+        frame.items.push_back(std::move(*item));
+    }
+    frame.passes.push_back(std::move(*pass));
+    return std::move(frame);
+}
 
 struct HdrScene {
     FramePlan frame;
@@ -71,7 +118,7 @@ struct HdrScene {
 
 Result<HdrScene> prepareHdrScene(
     FramePlan&& frame, RenderView&& view, ForwardViewLighting&& lighting,
-    const OpaqueViewParameters& inputs
+    const SceneViewInputs& inputs
 ) {
     const auto surface = view.target;
     const auto size = view.drawableSize;
@@ -85,27 +132,22 @@ Result<HdrScene> prepareHdrScene(
     frame.colorTextures.push_back(color);
     frame.depthTextures.push_back({.width = size.x, .height = size.y});
     frame.requiredDrawable = DrawableExtent{surface, size};
-    if (lighting.shadowPass) {
-        frame.passes.push_back(std::move(*lighting.shadowPass));
-    }
-
     RenderGraphPassDescription attachments{
         .frameDepthOutput =
             FrameDepthOutput{.id = sceneDepth, .storeOp = StoreOp::discard},
         .frameColorOutput =
             FrameColorOutput{.id = sceneColor, .clearColor = inputs.clearColor},
     };
-    auto opaque = makeOpaquePass(
-        std::move(view), std::move(lighting), inputs.lightParameters,
-        std::move(attachments)
+    auto scene = appendScenePass(
+        std::move(frame), std::move(view), std::move(lighting),
+        std::move(attachments), inputs
     );
-    if (not opaque) {
-        return Error::unexpected(opaque.error());
+    if (not scene) {
+        return Error::unexpected(scene.error());
     }
-    frame.passes.push_back(std::move(*opaque));
 
     return HdrScene{
-        .frame = std::move(frame), .surface = surface, .color = sceneColor
+        .frame = std::move(*scene), .surface = surface, .color = sceneColor
     };
 }
 
@@ -153,21 +195,18 @@ Result<FramePlan> finishHdrView(
 Result<FramePlan> prepareSurfaceViews(
     FramePlan&& frame, std::vector<RenderView>&& views,
     std::vector<ForwardViewLighting>&& lightingViews,
-    const OpaqueViewParameters& inputs
+    const SceneViewInputs& inputs
 ) {
     for (auto [view, lighting] : std::views::zip(views, lightingViews)) {
-        if (lighting.shadowPass) {
-            frame.passes.push_back(std::move(*lighting.shadowPass));
-        }
-
-        auto pass = makeOpaquePass(
-            std::move(view), std::move(lighting), inputs.lightParameters,
-            surfaceAttachments(view.target, inputs.clearColor)
+        auto attachments = surfaceAttachments(view.target, inputs.clearColor);
+        auto scene = appendScenePass(
+            std::move(frame), std::move(view), std::move(lighting),
+            std::move(attachments), inputs
         );
-        if (not pass) {
-            return Error::unexpected(pass.error());
+        if (not scene) {
+            return Error::unexpected(scene.error());
         }
-        frame.passes.push_back(std::move(*pass));
+        frame = std::move(*scene);
     }
 
     return std::move(frame);
@@ -184,6 +223,7 @@ ForwardRenderPath::ForwardRenderPath(ForwardShadowSettings&& shadows)
 Result<FramePlan> ForwardRenderPath::prepare(
     RenderRequest request, const ShaderLookup& lookupShader
 ) const {
+    const auto background = request.scene.background;
     auto lighting = planForwardLighting(
         std::move(request.scene), request.views, m_lighting, lookupShader
     );
@@ -207,9 +247,11 @@ Result<FramePlan> ForwardRenderPath::prepare(
         lighting->views.size() == request.views.size(),
         "Forward lighting must plan every view"
     );
-    const OpaqueViewParameters inputs{
+    const SceneViewInputs inputs{
         .clearColor = request.clearColor,
         .lightParameters = lighting->parameters,
+        .background = background,
+        .lookupShader = lookupShader,
     };
     const auto* output = std::get_if<ToneMappedOutput>(&m_output);
     if (not output) {

@@ -1900,7 +1900,8 @@ TEST_F(Assets, SceneCollectionOwnsSnapshotsThroughEditsAndEntityRemoval) {
         ASSERT_TRUE(second->add<ModelComponent>(*model));
         ASSERT_TRUE(second->add<Transform>(secondTransform));
         RenderRequestBuilder builder;
-        builder.addView({.target = SurfaceHandle{0}}).addScene(scene);
+        builder.setScene(scene);
+        builder.addView({.target = SurfaceHandle{0}});
         const auto captured = builder.build();
         ASSERT_TRUE(captured);
         ASSERT_EQ(captured->scene.items.size(), 2);
@@ -1911,7 +1912,7 @@ TEST_F(Assets, SceneCollectionOwnsSnapshotsThroughEditsAndEntityRemoval) {
         );
 
         ASSERT_TRUE(first->set(Transform{}));
-        const auto updated = RenderRequestBuilder{}.addScene(scene).build();
+        const auto updated = RenderRequestBuilder{}.setScene(scene).build();
         ASSERT_TRUE(updated);
         ASSERT_EQ(updated->scene.pointLights.size(), 1);
         EXPECT_EQ(updated->scene.pointLights.front().position, Vec3f{0.0f});
@@ -1922,13 +1923,13 @@ TEST_F(Assets, SceneCollectionOwnsSnapshotsThroughEditsAndEntityRemoval) {
         );
         const auto removed = first->remove<PointLightComponent>();
         ASSERT_TRUE(removed && *removed);
-        const auto modelsOnly = RenderRequestBuilder{}.addScene(scene).build();
+        const auto modelsOnly = RenderRequestBuilder{}.setScene(scene).build();
         ASSERT_TRUE(modelsOnly);
         EXPECT_TRUE(modelsOnly->scene.pointLights.empty());
         EXPECT_EQ(modelsOnly->scene.items.size(), 2);
         ASSERT_TRUE(first->destroy());
         ASSERT_TRUE(second->destroy());
-        const auto empty = RenderRequestBuilder{}.addScene(scene).build();
+        const auto empty = RenderRequestBuilder{}.setScene(scene).build();
         ASSERT_TRUE(empty);
         EXPECT_TRUE(empty->scene.items.empty());
         model->reset();
@@ -2842,6 +2843,146 @@ TEST_F(Assets, CubemapReplacementPreservesTextureShape) {
     EXPECT_NE(*replacement, *original);
     EXPECT_EQ(device.textures.at(*replacement).pixels, cube.pixels);
     EXPECT_FALSE(device.textures.contains(*original));
+}
+
+TEST_F(Assets, SettingAnotherScenePreservesExplicitDraws) {
+    const auto shader = assets->loadShader("shader.bin");
+    const auto geometry = assets->createGeometry(triangleGeometry());
+    ASSERT_TRUE(shader);
+    ASSERT_TRUE(geometry);
+    publish();
+    const auto material = MaterialBuilder{}.withShader(*shader).build();
+    ASSERT_TRUE(material);
+    const auto model = Model::fromGeometry(*geometry, *material);
+    ASSERT_TRUE(model);
+
+    Scene first;
+    ASSERT_TRUE(first.addModel(*model));
+    RenderRequestBuilder builder;
+    const auto placement = glm::translate(Mat4f{1.0f}, Vec3f{2.0f, 0.0f, 0.0f});
+    builder.addModel({.model = *model, .modelToWorld = placement})
+        .setScene(first);
+    const auto original = builder.build();
+    ASSERT_TRUE(original);
+    ASSERT_EQ(original->scene.items.size(), 2);
+
+    Scene second;
+    const auto replacement = builder.setScene(second).build();
+    ASSERT_TRUE(replacement);
+    ASSERT_EQ(replacement->scene.items.size(), 1);
+    ASSERT_EQ(replacement->scene.items.front().parameters.size(), 1);
+    ASSERT_EQ(original->scene.items.back().parameters.size(), 1);
+    EXPECT_EQ(
+        replacement->scene.items.front().parameters.front().bytes,
+        original->scene.items.back().parameters.front().bytes
+    );
+}
+
+TEST_F(Assets, SkyboxCollectionRetainsAssetsAndSnapshotsPublishedHandles) {
+    std::ofstream(directory / "shader.bin.json") << R"({
+        "entryPoints": [
+            {"stage": "vertex", "name": "vertexMain", "parameters": []},
+            {"stage": "fragment", "name": "fragmentMain"}
+        ],
+        "globalScope": {"parameters": [
+            {"name": "skyboxView", "binding": {"index": 1}, "type": {
+                "kind": "constantBuffer", "elementVarLayout": {"type": {
+                    "sizes": [{"kind": "uniform", "value": 64}], "fields": []
+                }}
+            }},
+            {"name": "skyboxTextures", "binding": {"index": 2}, "type": {
+                "kind": "constantBuffer", "elementVarLayout": {"type": {
+                    "sizes": [{"kind": "uniform", "value": 16}], "fields": []
+                }}
+            }},
+            {"name": "resources", "binding": {"index": 0}, "type": {
+                "kind": "parameterBlock", "elementVarLayout": {"type": {
+                    "sizes": [{"kind": "uniform", "value": 1024}], "fields": [
+                        {"binding": {"offset": 0}, "type": {
+                            "kind": "array", "elementCount": 64, "uniformStride": 8,
+                            "elementType": {"kind": "resource", "baseShape": "textureCube",
+                                "resultType": {"kind": "vector", "elementCount": 4,
+                                    "elementType": {"kind": "scalar", "scalarType": "float32"}}
+                            }
+                        }},
+                        {"binding": {"offset": 512}, "type": {
+                            "kind": "array", "elementCount": 64, "uniformStride": 8,
+                            "elementType": {"kind": "samplerState"}
+                        }}
+                    ]
+                }}
+            }}
+        ]}
+    })";
+    const TextureUploadData upload{
+        .width = 1,
+        .height = 1,
+        .format = TextureFormat::rgba16float,
+        .pixels = Bytes(cubeFaceCount * rgba16floatBytesPerPixel),
+        .shape = TextureShape::cube,
+    };
+    auto texture = assets->createTexture(upload);
+    auto program = assets->loadShader("shader.bin");
+    auto sampler = assets->createSampler({});
+    auto triangle = assets->createGeometry(triangleGeometry());
+    ASSERT_TRUE(texture);
+    ASSERT_TRUE(program);
+    ASSERT_TRUE(sampler);
+    ASSERT_TRUE(triangle);
+    publish();
+
+    Scene scene;
+    Skybox sky{
+        .texture = *texture,
+        .sampler = *sampler,
+        .shader = *program,
+        .fullscreenTriangle = *triangle,
+    };
+    ASSERT_TRUE(scene.setSkybox(sky));
+    RenderRequestBuilder builder;
+    builder.setScene(scene);
+    builder.addView({.target = {0}, .camera = CameraMatrices{}});
+    ASSERT_TRUE(scene.clearSkybox());
+    sky = {};
+    program = ShaderRef{};
+    sampler = SamplerRef{};
+    triangle = GeometryRef{};
+    publish();
+    const auto cleared = RenderRequestBuilder{}.setScene(scene).build();
+    ASSERT_TRUE(cleared);
+    EXPECT_TRUE(
+        std::holds_alternative<ClearBackground>(cleared->scene.background)
+    );
+
+    const auto first = builder.build();
+    ASSERT_TRUE(first) << first.error().message();
+    const auto original =
+        std::get<SkyboxBackground>(first->scene.background).texture;
+    const auto accepted = proxy.submit(*first);
+    ASSERT_TRUE(accepted) << accepted.error().message();
+    ASSERT_TRUE(texture->replace(upload));
+    publish();
+    EXPECT_EQ(device.recorder.encoder.indexedDraws.size(), 1);
+    EXPECT_FALSE(device.textures.contains(original));
+
+    const auto second = builder.build();
+    ASSERT_TRUE(second) << second.error().message();
+    const auto replacement =
+        std::get<SkyboxBackground>(second->scene.background).texture;
+    EXPECT_NE(replacement, original);
+    ASSERT_TRUE(texture->handle());
+    EXPECT_EQ(replacement, *texture->handle());
+    EXPECT_EQ(
+        std::get<SkyboxBackground>(first->scene.background).texture, original
+    );
+    EXPECT_FALSE(proxy.submit(*first));
+    EXPECT_TRUE(proxy.submit(*second));
+
+    const auto reset = builder.setScene(scene).build();
+    ASSERT_TRUE(reset);
+    EXPECT_TRUE(
+        std::holds_alternative<ClearBackground>(reset->scene.background)
+    );
 }
 
 TEST_F(Assets, ReloadReadsShaderAgainAndPreservesTheLastGoodVersionOnFailure) {

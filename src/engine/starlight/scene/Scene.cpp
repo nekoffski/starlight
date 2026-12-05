@@ -2,6 +2,36 @@
 
 namespace sl {
 
+Result<SkyboxBackground> Skybox::snapshot() const {
+    const auto cube = texture.handle();
+    if (not cube) {
+        return Error::unexpected(cube.error());
+    }
+    if (not texture.isCube()) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Skybox requires a color cubemap"
+        );
+    }
+    const auto sampling = sampler.handle();
+    if (not sampling) {
+        return Error::unexpected(sampling.error());
+    }
+    const auto program = shader.handle();
+    if (not program) {
+        return Error::unexpected(program.error());
+    }
+    const auto triangle = fullscreenTriangle.handle();
+    if (not triangle) {
+        return Error::unexpected(triangle.error());
+    }
+    return SkyboxBackground{
+        .texture = *cube,
+        .sampler = *sampling,
+        .shader = *program,
+        .fullscreenTriangle = *triangle,
+    };
+}
+
 PointLight PointLightComponent::atPosition(Vec3f position) const {
     return {
         .position = position,
@@ -52,6 +82,31 @@ Result<void> validateComponent(const DirectionalLightComponent& component) {
 }  // namespace details
 
 Scene::~Scene() { m_registry->close(); }
+
+Result<void> Scene::setSkybox(const Skybox& skybox) {
+    if (const auto r = m_registry->checkWrite(); not r) {
+        return r;
+    }
+    const auto background = skybox.snapshot();
+    if (not background) {
+        return Error::unexpected(background.error());
+    }
+    m_background = skybox;
+    return {};
+}
+
+Result<void> Scene::clearSkybox() {
+    if (const auto r = m_registry->checkWrite(); not r) {
+        return r;
+    }
+    m_background = ClearBackground{};
+    return {};
+}
+
+const SceneBackground& Scene::background() const {
+    m_registry->expectEngineThread();
+    return m_background;
+}
 
 Result<Entity> Scene::addModel(ModelRef model, Mat4f modelToWorld) {
     return m_registry->createEntity(

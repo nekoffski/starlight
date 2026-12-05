@@ -93,13 +93,13 @@ Result<DrawOutcome> Application::draw(
     }
 
     const auto request = RenderRequestBuilder{}
+                             .setScene(scene)
                              .addView(
                                  {.target = renderWindow.target,
                                   .camera = *matrices,
                                   .drawableSize = size}
                              )
                              .setClearColor(options.clearColor)
-                             .addScene(scene)
                              .build();
     if (not request) {
         return Error::unexpected(request.error());

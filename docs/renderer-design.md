@@ -168,6 +168,19 @@ write policy. Its attachment uses the request's clear color, `LoadOp::clear`,
 and `StoreOp::store`. The path schedules shared point-shadow passes first and
 each directional-shadow pass before the opaque pass that samples it.
 
+When the scene supplies a skybox, the request carries a `SkyboxBackground`
+with the resolved resource handles. `SkyboxDrawFactory::forView()` combines
+that background with camera matrices and shader metadata to produce a
+`RenderItem`. The forward path schedules it as a fullscreen batch after
+opaque geometry in the same pass.
+The sky batch tests equal to the cleared depth of 1 and leaves depth unchanged.
+It declares the color cube and sampler as draw and frame dependencies. In HDR
+the sky writes linear radiance into the scene color attachment before bloom
+and tone mapping. Views without camera matrices use their clear background.
+[Forward path](../src/engine/starlight/renderer/frontend/ForwardRenderPath.cpp) ·
+[Renderer background](../src/engine/starlight/renderer/sky/Background.hh) ·
+[Skybox draw factory](../src/engine/starlight/renderer/sky/SkyboxDrawFactory.cpp)
+
 The default path draws opaque items to the surface with surface depth.
 `ForwardRenderPathBuilder` selects surface output or tone mapping and configures
 shadows and bloom independently. `build()` copies the settings into a path
