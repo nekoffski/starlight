@@ -2878,6 +2878,23 @@ TEST_F(Assets, SettingAnotherScenePreservesExplicitDraws) {
     );
 }
 
+TEST_F(Assets, LoadsTextureUsingThePathExtension) {
+    std::ofstream panorama(directory / "sky.hdr", std::ios::binary);
+    panorama << "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 1 +X 2\n";
+    constexpr char pixels[8]{};
+    panorama.write(pixels, sizeof(pixels));
+    panorama.close();
+
+    const auto texture = assets->loadTexture("sky.hdr");
+    ASSERT_TRUE(texture);
+    publish();
+    ASSERT_TRUE(texture->handle());
+    EXPECT_TRUE(texture->isCube());
+    const auto unsupported = assets->loadTexture("sky.unknown");
+    ASSERT_FALSE(unsupported);
+    EXPECT_EQ(unsupported.error().code(), kc::ErrorCode::invalidArgument);
+}
+
 TEST_F(Assets, SkyboxCollectionRetainsAssetsAndSnapshotsPublishedHandles) {
     std::ofstream(directory / "shader.bin.json") << R"({
         "entryPoints": [

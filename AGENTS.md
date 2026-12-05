@@ -67,6 +67,19 @@ its compiler profile; bootstrap again afterward.
 
 ## Change discipline
 
+- Write commit subjects as `type: imperative summary`, using the established
+  prefixes `feat:`, `fix:`, `refactor:`, `docs:`, and `test:` as applicable.
+- Name public operations for what callers ask them to do and the domain
+  object they receive. Follow the vocabulary and method patterns of the
+  owning module. For path-based asset loading, use names such as
+  `loadTexture(path)` and select the file format and decoding policy inside
+  the asset layer. Keep format-specific names on the loaders that implement
+  them.
+- Check related names together at a real call site. Give inputs, outputs,
+  and helpers names that reveal their distinct roles and relationships.
+  Qualify generic nouns such as `Item` or `Data` when their role would
+  otherwise be unclear. Reuse an existing term when it means the same thing.
+
 - If the straightforward implementation would break an existing design
   contract or require a workaround that introduces a code smell, stop before
   changing the code. Explain the blocker, the contract or behavior at risk,

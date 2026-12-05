@@ -148,9 +148,7 @@ Result<TextureRef> AssetSystem::createTexture(const TextureUploadData& data) {
     return m_textures.create(data);
 }
 
-Result<TextureRef> AssetSystem::loadCubeFromHdrPanorama(
-    const kc::Path& path, u32 faceSize
-) {
+Result<TextureRef> AssetSystem::loadTexture(const kc::Path& path) {
     checkThread();
     if (m_closed) {
         return Error::unexpected(
@@ -158,7 +156,15 @@ Result<TextureRef> AssetSystem::loadCubeFromHdrPanorama(
         );
     }
     const auto fullPath = kc::Path::join(m_assetPath, path);
-    const auto cube = HdrPanoramaLoader::load(fullPath, faceSize);
+    if (not fullPath.endsWith(".hdr")) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Unsupported texture format: {}",
+            fullPath.str()
+        );
+    }
+
+    constexpr u32 panoramaCubeFaceSize = 256;
+    const auto cube = HdrPanoramaLoader::load(fullPath, panoramaCubeFaceSize);
     if (not cube) {
         return Error::unexpected(
             cube.error().code(), "Could not load HDR panorama '{}': {}",

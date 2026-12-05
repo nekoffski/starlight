@@ -180,8 +180,10 @@ expired entity after deletion.
 
 ## HDR skybox panorama
 
-`AssetSystem::loadCubeFromHdrPanorama()` loads a 2:1, top-to-bottom Radiance
-RGBE panorama and queues a linear `rgba16float` cubemap upload. The loader
+`AssetSystem::loadTexture(path)` selects a loader from the path extension.
+It currently accepts `.hdr` files containing a 2:1, top-to-bottom Radiance
+RGBE panorama and queues a linear `rgba16float` cubemap upload with 256-pixel
+faces. The loader
 accepts flat images and images with channel-RLE scanlines, using `-Y` followed
 by `+X`. Ancillary color metadata is left uninterpreted.
 It caps source files at 64 MiB, panorama width at 4096 pixels, and output

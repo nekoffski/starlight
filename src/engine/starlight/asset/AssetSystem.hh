@@ -21,9 +21,7 @@ class AssetSystem : public kc::NonCopyable, public kc::NonMovable {
 
     Result<ShaderRef> loadShader(const kc::Path& path);
     Result<TextureRef> createTexture(const TextureUploadData& data);
-    Result<TextureRef> loadCubeFromHdrPanorama(
-        const kc::Path& path, u32 faceSize
-    );
+    Result<TextureRef> loadTexture(const kc::Path& path);
     Result<SamplerRef> createSampler(const SamplerDescription& description);
     Result<GeometryRef> createGeometry(const GeometryData& data);
 

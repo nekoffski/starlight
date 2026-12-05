@@ -7,11 +7,10 @@
 namespace sl::sandbox {
 
 Skybox loadSkybox(AssetSystem& assets, const GeometryRef& triangle) {
-    constexpr u32 faceSize = 256;
     Skybox skybox{
-        .texture = kc::unwrap(assets.loadCubeFromHdrPanorama(
-            "skyboxes/industrial_sunset_puresky_1k.hdr", faceSize
-        )),
+        .texture = kc::unwrap(
+            assets.loadTexture("skyboxes/industrial_sunset_puresky_1k.hdr")
+        ),
         .sampler = kc::unwrap(assets.createSampler({
             .filter = TextureFilter::linear,
             .addressMode = TextureAddressMode::clampToEdge,
