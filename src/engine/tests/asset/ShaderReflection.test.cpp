@@ -76,6 +76,21 @@ void expectInvalid(const Json& metadata) {
     EXPECT_EQ(reflection.error().code(), sl::ErrorCode::shaderParsingError);
 }
 
+TEST(ShaderReflection, ReadsNumericArraysAsConstantBufferData) {
+    auto block = uniformBlock();
+    auto& layout = block["type"]["elementVarLayout"]["type"];
+    layout["sizes"][0]["value"] = 144;
+    layout["fields"] = Json::parse(R"([
+        {"type": {"kind": "array", "elementCount": 9,
+                  "elementType": {"kind": "vector", "elementCount": 4}}}
+    ])");
+    const auto reflection = ShaderReflection::parse(metadataWithBlock(block));
+    ASSERT_TRUE(reflection);
+    ASSERT_EQ(reflection->uniforms.size(), 1);
+    EXPECT_EQ(reflection->uniforms.front().size, 144u);
+    EXPECT_TRUE(reflection->resourceTables.empty());
+}
+
 TEST(ShaderReflection, OwnsEntryPointsAndPreservesVertexInputLocations) {
     Json metadata{
         {"entryPoints", Json::array(

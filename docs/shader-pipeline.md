@@ -321,6 +321,21 @@ cannot overwrite geometry. `metalVertexBufferIndex` names that reservation and
 resource IDs, and residency calls stay in the Metal backend. SPIR-V compilation
 and reflection parsing do not constitute a working Vulkan backend.
 
+## Diffuse environment lighting
+
+Forward lighting supplies the engine-owned `diffuseIrradiance` block when a
+shader declares it. The block contains nine `float4` values in real spherical
+harmonic degree/order, with RGB coefficients and zero padding. Reserve this
+name for the engine binding when using the stock metallic-roughness shaders.
+
+Both stock variants evaluate the cosine-convolved coefficients along the
+world-space normal and apply the Lambertian `1/pi` factor. They clamp negative
+reconstruction to zero and multiply by the diffuse share of the base color.
+This scene-linear contribution adds to direct light and emission. With zero
+coefficients, the environment contributes zero.
+[Forward lighting](../src/engine/starlight/renderer/lighting/ForwardLighting.cpp) ·
+[Shared metallic-roughness shader](../assets/shaders/lighting/metallic_roughness.slangh)
+
 ## Skybox shader
 
 The skybox vertex shader sends a fullscreen triangle to clear depth and

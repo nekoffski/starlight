@@ -131,6 +131,7 @@ TEST(MetallicRoughness, RendersDirectLightForOpaqueMaterials) {
         Vec3f directionTo{0, 0, 1};
         u32 column{1};
         std::vector<PointLight> pointLights;
+        DiffuseIrradiance diffuseIrradiance;
     };
     // Expected linear RGB bytes for base color (0.7, 0.3, 0.15).
     const std::array cases{
@@ -201,6 +202,34 @@ TEST(MetallicRoughness, RendersDirectLightForOpaqueMaterials) {
             "view behind surface", {0.65f, 0.0f}, reverseOrtho, {0, 0, 0}
         },
     };
+    DiffuseIrradiance environment;
+    environment.coefficients[2] = Vec3f{1};
+    const std::array environmentCases{
+        LightingCase{
+            .label = "world +Z diffuse environment",
+            .surface = {0.65f, 0.0f},
+            .camera = ortho,
+            .rgb = {28, 12, 6},
+            .intensity = 0.0f,
+            .diffuseIrradiance = environment
+        },
+        LightingCase{
+            .label = "rotated view keeps world-space irradiance",
+            .surface = {0.65f, 0.0f},
+            .camera = rotatedOrtho,
+            .rgb = {28, 12, 6},
+            .intensity = 0.0f,
+            .diffuseIrradiance = environment
+        },
+        LightingCase{
+            .label = "metal has zero diffuse response",
+            .surface = {0.65f, 1.0f},
+            .camera = ortho,
+            .rgb = {0, 0, 0},
+            .intensity = 0.0f,
+            .diffuseIrradiance = environment
+        },
+    };
     const auto pointAt = [&](std::string_view label, f32 distance,
                              std::array<int, 3> rgb, f32 intensity = 1.0f) {
         return LightingCase{
@@ -235,7 +264,9 @@ TEST(MetallicRoughness, RendersDirectLightForOpaqueMaterials) {
     const auto check = [&](const LightingCase& sample) {
         SCOPED_TRACE(sample.label);
         RenderRequest request{
-            .scene = {.pointLights = sample.pointLights},
+            .scene =
+                {.pointLights = sample.pointLights,
+                 .diffuseIrradiance = sample.diffuseIrradiance},
             .views = {{.camera = sample.camera}},
         };
         if (sample.intensity > 0.0f) {
@@ -295,6 +326,9 @@ TEST(MetallicRoughness, RendersDirectLightForOpaqueMaterials) {
         EXPECT_EQ(pixels[start + 3], 255);
     };
     for (const auto& sample : cases) {
+        check(sample);
+    }
+    for (const auto& sample : environmentCases) {
         check(sample);
     }
     for (const auto& sample : pointCases) {

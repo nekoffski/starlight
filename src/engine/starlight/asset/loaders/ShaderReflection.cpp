@@ -241,6 +241,7 @@ Result<ParameterBlock> parseParameterBlock(const kc::Json& parameter) {
     }
     const auto& fields = arrayField(element, "fields");
     const bool resourceTable =
+        kind == "parameterBlock" &&
         std::ranges::any_of(fields, [](const kc::Json& field) {
             return field.at("type").at("kind").get<Str>() == "array";
         });
