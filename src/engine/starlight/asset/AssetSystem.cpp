@@ -5,6 +5,7 @@
 
 #include "MaterialBuilder.hh"
 #include "loaders/GltfLoader.hh"
+#include "loaders/HdrPanoramaLoader.hh"
 #include "starlight/renderer/lighting/MetallicRoughnessParameters.hh"
 
 namespace sl {
@@ -145,6 +146,26 @@ Result<TextureRef> AssetSystem::createTexture(const TextureUploadData& data) {
         );
     }
     return m_textures.create(data);
+}
+
+Result<TextureRef> AssetSystem::loadCubeFromHdrPanorama(
+    const kc::Path& path, u32 faceSize
+) {
+    checkThread();
+    if (m_closed) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Asset system is closed"
+        );
+    }
+    const auto fullPath = kc::Path::join(m_assetPath, path);
+    const auto cube = HdrPanoramaLoader::load(fullPath, faceSize);
+    if (not cube) {
+        return Error::unexpected(
+            cube.error().code(), "Could not load HDR panorama '{}': {}",
+            fullPath.str(), cube.error().message()
+        );
+    }
+    return createTexture(*cube);
 }
 
 Result<SamplerRef> AssetSystem::createSampler(

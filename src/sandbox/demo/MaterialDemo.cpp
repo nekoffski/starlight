@@ -6,6 +6,7 @@
 #include <memory>
 
 #include "FullscreenTriangle.hh"
+#include "SkyboxAssets.hh"
 #include "starlight/asset/MaterialBuilder.hh"
 #include "starlight/geometry/ProceduralGeometry.hh"
 #include "starlight/renderer/frontend/ForwardRenderPath.hh"
@@ -81,6 +82,9 @@ MaterialDemo::MaterialDemo(Application& app, WindowId windowId)
     m_fullscreenTriangle =
         kc::unwrap(assets.createGeometry(fullscreenTriangle()));
     kc::unwrap(assets.waitForPending());
+    kc::unwrap(m_materialScene.scene().setSkybox(
+        loadSkybox(assets, m_fullscreenTriangle)
+    ));
     setExposureStops(0);
 
     const Vec3f cameraOffset{0.0f, 2.0f, 8.8f};

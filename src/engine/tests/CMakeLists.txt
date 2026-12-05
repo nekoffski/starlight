@@ -47,6 +47,7 @@ add_starlight_test(starlight-geometry-tests
 )
 
 add_starlight_test(starlight-asset-tests
+    "asset/HdrPanoramaLoader.test.cpp"
     "asset/ShaderReflection.test.cpp"
     "asset/AssetSystem.test.cpp"
     "asset/Model.test.cpp"

@@ -68,16 +68,18 @@ installation, run `xcrun --kill-cache` and retry `xcrun metal --version`.
 Shader outputs are ignored and must be regenerated when sources change. The
 sandbox loads an original Blender trail marker and shares its meshes between
 a reference marker and a movable lantern. The lantern has a warm emissive lens
-and a point light that illuminates nearby geometry. Bloom starts enabled. Use
-WASD to orbit the camera and Q/E to zoom.
+and a point light that illuminates nearby geometry. Bloom and the HDR skybox
+start enabled. Use WASD to orbit the camera and Q/E to zoom.
 
 - **B** toggles the halo at the same HDR exposure.
+- **K** toggles between the HDR skybox and the clear background at the same
+  camera pose and exposure.
 - **Space** moves the lantern, lens, and point light to the other side.
 - **L** detaches or reattaches the point light. The lens stays emissive.
 - **Backspace** deletes the lantern entity. Later lantern controls report that
   the selection has expired. The reference marker stays visible.
 
-The Vulkan backend is a stub.
+The Vulkan backend is a stub. See the [skybox source and license](docs/geometry.md#hdr-skybox-panorama).
 
 The [model import demo](src/sandbox/demo/ModelImportDemo.cpp) opens the GLB by
 default. To use the separate export, change `modelPath` to
@@ -90,9 +92,10 @@ blender --background --factory-startup --python assets/models/trail_marker/expor
 ```
 
 Run the material comparison with
-`./build/Debug/src/sandbox/starlight-sandbox material`. The ramp above the
-spheres goes from black to four times SDR white. The right side clips in
-direct rendering and retains a gradient with tone mapping.
+`./build/Debug/src/sandbox/starlight-sandbox material`. It uses the same HDR
+skybox in both output modes. The ramp above the spheres goes from black to
+four times SDR white. The right side clips in direct rendering and retains a
+gradient with tone mapping.
 
 - **H** switches between HDR tone mapping and direct rendering with the same
   scene and camera.

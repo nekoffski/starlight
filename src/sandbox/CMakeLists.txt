@@ -6,5 +6,6 @@ add_executable(starlight-sandbox
     demo/ModelImportDemo.cpp
     demo/PointLightDemo.cpp
     demo/ShadowDemo.cpp
+    demo/SkyboxAssets.cpp
 )
 target_link_libraries(starlight-sandbox PUBLIC starlight)

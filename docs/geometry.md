@@ -178,6 +178,28 @@ expired entity after deletion.
 [Demo controls](../README.md#sandbox-shaders) ·
 [Blender export script](../assets/models/trail_marker/export.py)
 
+## HDR skybox panorama
+
+`AssetSystem::loadCubeFromHdrPanorama()` loads a 2:1, top-to-bottom Radiance
+RGBE panorama and queues a linear `rgba16float` cubemap upload. The loader
+accepts flat images and images with channel-RLE scanlines, using `-Y` followed
+by `+X`. Ancillary color metadata is left uninterpreted.
+It caps source files at 64 MiB, panorama width at 4096 pixels, and output
+face size at 1024 pixels. It rejects incomplete scanlines, wraps longitude,
+and clamps latitude when bilinearly sampling the source. World −Z faces the
+panorama center, +X points right, and +Y points up. Samples above 65504 are
+clamped to the largest finite half-float value. Call `waitForPending()`
+before assigning the texture to a scene.
+[Asset system](../src/engine/starlight/asset/AssetSystem.cpp) ·
+[Panorama loader](../src/engine/starlight/asset/loaders/HdrPanoramaLoader.cpp)
+
+The lantern and material demos project a 1K copy of *Industrial Sunset
+(Pure Sky)* onto 256-pixel cube faces. The bundled HDRI is distributed under CC0.
+[Sandbox skybox setup](../src/sandbox/demo/SkyboxAssets.cpp) ·
+[Bundled HDRI](../assets/skyboxes/industrial_sunset_puresky_1k.hdr) ·
+[Poly Haven asset](https://polyhaven.com/a/industrial_sunset_puresky) ·
+[Poly Haven license](https://polyhaven.com/license)
+
 ## CPU scene instances
 
 The scene holds one background. `Scene::setSkybox()` takes a published color

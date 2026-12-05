@@ -4,8 +4,10 @@
 #include <cmath>
 #include <kcore/Unwrap.hh>
 #include <string_view>
+#include <variant>
 
 #include "FullscreenTriangle.hh"
+#include "SkyboxAssets.hh"
 #include "starlight/asset/MaterialBuilder.hh"
 #include "starlight/geometry/ProceduralGeometry.hh"
 #include "starlight/renderer/frontend/ForwardRenderPath.hh"
@@ -97,6 +99,8 @@ ModelImportDemo::ModelImportDemo(Application& app, WindowId windowId)
         kc::unwrap(assets.loadShader("shaders/metallic_roughness.metallib"));
     const auto models = makeModels(assets, shader);
     configurePostprocess(assets);
+    m_skybox = loadSkybox(assets, m_fullscreenTriangle);
+    kc::unwrap(m_scene.setSkybox(m_skybox));
 
     const Mat4f identity{1.0f};
     const Vec3f up{0.0f, 1.0f, 0.0f};
@@ -137,6 +141,16 @@ ModelImportDemo::ModelImportDemo(Application& app, WindowId windowId)
             log::info("Bloom {}", m_bloomEnabled ? "enabled" : "disabled");
             return;
         }
+        if (event.key == Key::k) {
+            if (std::holds_alternative<Skybox>(m_scene.background())) {
+                kc::unwrap(m_scene.clearSkybox());
+                log::info("Skybox disabled");
+            } else {
+                kc::unwrap(m_scene.setSkybox(m_skybox));
+                log::info("Skybox enabled");
+            }
+            return;
+        }
         const bool lanternControl = event.key == Key::space ||
                                     event.key == Key::l ||
                                     event.key == Key::backspace;
@@ -148,8 +162,8 @@ ModelImportDemo::ModelImportDemo(Application& app, WindowId windowId)
         }
     });
     log::info(
-        "B toggles bloom. Space moves the lantern. L toggles its light. "
-        "Backspace deletes it."
+        "B toggles bloom. K toggles the skybox. Space moves the lantern. "
+        "L toggles its light. Backspace deletes it."
     );
 }
 

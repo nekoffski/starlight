@@ -20,6 +20,7 @@ class ModelImportDemo {
     Result<void> editLantern(Key key);
 
     Scene m_scene;
+    Skybox m_skybox;
     Entity m_lantern;
     EulerCamera m_camera;
     OrbitCameraController m_cameraController;
