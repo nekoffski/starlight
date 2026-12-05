@@ -66,12 +66,14 @@ If `xcrun metal --version` reports a missing toolchain, install it using
 `xcodebuild -downloadComponent MetalToolchain`. If lookup remains stale after
 installation, run `xcrun --kill-cache` and retry `xcrun metal --version`.
 Shader outputs are ignored and must be regenerated when sources change. The
-sandbox loads an original Blender trail marker and draws two instances of the
-same model. One instance shares its transform with a warm point light. Use
+sandbox loads an original Blender trail marker and shares its meshes between
+a reference marker and a movable lantern. The lantern has a warm emissive lens
+and a point light that illuminates nearby geometry. Bloom starts enabled. Use
 WASD to orbit the camera and Q/E to zoom.
 
-- **Space** moves the lantern and its light to the other side of the scene.
-- **L** detaches or reattaches the lantern's light in a transaction.
+- **B** toggles the halo at the same HDR exposure.
+- **Space** moves the lantern, lens, and point light to the other side.
+- **L** detaches or reattaches the point light. The lens stays emissive.
 - **Backspace** deletes the lantern entity. Later lantern controls report that
   the selection has expired. The reference marker stays visible.
 

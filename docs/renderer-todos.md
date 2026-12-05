@@ -62,14 +62,13 @@
 
 ## Emissive materials and bloom
 
-- [ ] **Add emissive materials and bloom after HDR tone mapping is in place.**
-  Give the lantern a warm emissive surface and keep its point light for
-  lighting nearby geometry. Extract bright pixels from the HDR scene color,
-  blur them at reduced resolution, and add the result back before tone
-  mapping. Verify in the sandbox that toggling bloom adds a soft halo and
-  preserves illumination from the point light.
-  [HDR milestone](#hdr-lighting-and-tone-mapping) ·
+- [x] **Add emissive materials and bloom.** The lantern has a warm emissive
+  lens and a separate point light. The HDR path extracts and blurs bright
+  scene color at half resolution and adds it back before tone mapping.
   [Lantern demo](../src/sandbox/demo/ModelImportDemo.cpp)
+- [ ] **Verify the halo in the sandbox.** Press **B** at the same camera pose
+  to compare the halo and check that the point light still illuminates
+  nearby geometry.
 
 ## Renderer refactoring
 

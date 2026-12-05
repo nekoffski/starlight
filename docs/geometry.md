@@ -167,12 +167,14 @@ supplied material to every part regardless of those authored appearance settings
 [Material publication](../src/engine/starlight/asset/AssetSystem.cpp) ·
 [Stock material shader](../assets/shaders/metallic_roughness.slang)
 
-The [Sandbox model import demo](../src/sandbox/demo/ModelImportDemo.cpp) adds
-two instances of one imported trail marker. Its housing uses the authored
-base-color image, and its two feet share one mesh and a factor-only material
-under the same transformed parent. The movable instance attaches a point
-light to the same entity as the model. The demo toggles the light in a
-transaction and handles controls on the expired entity after deletion.
+The sandbox imports a reference trail marker and shares its meshes with a
+lantern model. The lantern copies the node array and adds an emissive lens
+under its housing. The housing uses the authored base-color image, and the
+two feet share one mesh and a factor-only material under the same transformed
+parent. A point light belongs to the lantern entity and follows its transform.
+The demo toggles the light in a transaction and handles controls on the
+expired entity after deletion.
+[Model import demo](../src/sandbox/demo/ModelImportDemo.cpp) ·
 [Demo controls](../README.md#sandbox-shaders) ·
 [Blender export script](../assets/models/trail_marker/export.py)
 

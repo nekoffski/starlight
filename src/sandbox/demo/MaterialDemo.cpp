@@ -2,12 +2,11 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstddef>
 #include <kcore/Unwrap.hh>
 #include <memory>
 
+#include "FullscreenTriangle.hh"
 #include "starlight/asset/MaterialBuilder.hh"
-#include "starlight/geometry/GeometryDataBuilder.hh"
 #include "starlight/geometry/ProceduralGeometry.hh"
 #include "starlight/renderer/frontend/ForwardRenderPath.hh"
 #include "starlight/window/WindowEvents.hh"
@@ -18,28 +17,6 @@ namespace {
 constexpr Vec3f orbitCenter{0.0f, 1.1f, 0.0f};
 constexpr i32 minExposureStops = -4;
 constexpr i32 maxExposureStops = 4;
-
-struct FullscreenVertex {
-    Vec2f position;
-
-    static VertexLayout layout() {
-        return {
-            .stride = sizeof(FullscreenVertex),
-            .attributes = {
-                {0, ValueType::f32_2x1, offsetof(FullscreenVertex, position)}
-            },
-        };
-    }
-};
-
-GeometryData fullscreenTriangle() {
-    return GeometryDataBuilder<FullscreenVertex>{}
-        .addVertex(Vec2f{-1.0f, -1.0f})
-        .addVertex(Vec2f{3.0f, -1.0f})
-        .addVertex(Vec2f{-1.0f, 3.0f})
-        .addIndices({0, 1, 2})
-        .build();
-}
 
 TextureUploadData highlightRampTexture() {
     constexpr u32 levels = 256;

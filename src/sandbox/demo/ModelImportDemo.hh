@@ -16,12 +16,20 @@ class ModelImportDemo {
     ) const;
 
    private:
+    void configurePostprocess(AssetSystem& assets);
     Result<void> editLantern(Key key);
 
     Scene m_scene;
     Entity m_lantern;
     EulerCamera m_camera;
     OrbitCameraController m_cameraController;
+    ShaderRef m_toneMappingShader;
+    ShaderRef m_bloomExtractShader;
+    ShaderRef m_bloomBlurShader;
+    GeometryRef m_fullscreenTriangle;
+    std::shared_ptr<const RenderPath> m_hdrPath;
+    std::shared_ptr<const RenderPath> m_bloomPath;
+    bool m_bloomEnabled{true};
     EventBus m_controls;
 };
 

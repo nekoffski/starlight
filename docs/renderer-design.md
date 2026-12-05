@@ -479,6 +479,13 @@ uses the same scene and shadow settings for both outputs. Its unlit comparison
 ramp produces linear values up to four, and the demo retains its tone-mapping
 shader and fullscreen triangle. `PointLightDemo` enables point shadows and
 updates the scene-owned light's position each frame.
+
+The default sandbox demo builds two HDR paths at the same exposure and switches
+between them with **B**. It retains the fullscreen triangle and post-process
+shaders. The lantern uses a metallic–roughness material with warm emissive
+radiance, and the point light illuminates nearby geometry independently.
+[Model import demo](../src/sandbox/demo/ModelImportDemo.cpp)
+
 Materials are CPU parameter values. The stock
 [metallic–roughness shader](../assets/shaders/metallic_roughness.slang)
 evaluates opaque surfaces with the same directional-light block as the
