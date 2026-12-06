@@ -1,10 +1,10 @@
-# 5. Forward lighting
+# 11. Forward lighting
 
 The forward path plans lighting for the captured scene and its views before
 recording begins. It builds shared light inputs and any shadow passes the
 color draws can use.
 
-## 5.1 Pack light inputs
+## 11.1 Pack light inputs
 
 The stock path accepts up to one directional light and one point light. It
 normalizes the direction toward the directional light. For a point light it
@@ -20,7 +20,26 @@ visible skybox and accumulates with direct light and surface emission.
 [Irradiance loader](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/asset/loaders/HdrPanoramaLoader.cpp) ·
 [Shared shading code](https://github.com/nekoffski/starlight/blob/main/assets/shaders/lighting/metallic_roughness.slangh)
 
-## 5.2 Plan shadow producers
+## 11.2 Fill the background
+
+With a skybox and camera, the path adds a fullscreen sky batch after the opaque
+batch. The sky batch tests for equality with far depth and leaves depth unchanged. The shader samples
+the color cubemap along a world-space ray derived from the camera projection
+and orientation. It outputs linear radiance into the same color attachment as
+the opaque scene.
+[Skybox draw](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/renderer/sky/SkyboxDrawFactory.cpp)
+
+The skybox and the irradiance coefficients can come from the same HDR panorama,
+but the skybox supplies background pixels while irradiance contributes to opaque
+surface lighting. Surface emission contributes to the pixel's own radiance.
+A point light is a separate input that can illuminate other geometry.
+
+[Shadow eligibility and pass order tests](https://github.com/nekoffski/starlight/blob/main/src/engine/tests/renderer/Textures.test.cpp) ·
+[Skybox readback tests](https://github.com/nekoffski/starlight/blob/main/src/engine/tests/renderer/MetalSkybox.test.cpp)
+
+<section class="page-start">
+
+## 11.3 Plan shadow producers
 
 Shadow settings register ordinary shaders that can cast as rigid geometry
 or use a receiver variant. A caster also opts in through its material.
@@ -31,19 +50,17 @@ The planner can omit depth work when no eligible receiver or caster uses it.
 | Directional | One map for each consuming view with camera matrices. The projection fits that camera's truncated frustum. Caster reach extends coverage toward the light for off-camera casters. |
 | Point | Six 90-degree face passes around the light position. The views share the stored depth cube. |
 
-Receiver draws read the map from the render graph. Directional writers and
-receivers share a projection matrix. Point sampling uses the dominant
-light-to-receiver component for projected depth. Light range and receiver
-bias use world-space distance. Combined receiver shaders receive disabled
-inputs for a shadow type they cannot use in that view.
+<figure>
+  <img src="../figures/shadow-dependencies.svg" alt="Pass dependency graph. Each of two camera views has its own directional map from that view's depth pass. Six point light depth face passes produce one cube shared by both receiver passes.">
+  <figcaption><strong>Figure 11.1</strong> Shadow dependencies for two eligible views in the direct forward path. Directional depth depends on the camera. Point depth depends on the light position and can be shared.</figcaption>
+</figure>
+
+Receiver draws read the map from the graph. The directional writer and
+receiver use the same world-to-shadow matrix. Point sampling compares projected
+depth based on the dominant light-to-receiver component. Range uses radial
+distance, and receiver bias is applied along the ray before projection.
+Combined shaders receive disabled inputs for an unavailable shadow type.
 [Shadow planning](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/renderer/lighting/ForwardLighting.cpp) ·
 [Point shadow sampling](https://github.com/nekoffski/starlight/blob/main/assets/shaders/lighting/point_shadow_sampling.slangh)
 
-## 5.3 Fill the background
-
-With a skybox and camera, the path adds a fullscreen sky batch after the opaque
-batch. Depth equality keeps the sky behind opaque pixels. The shader samples
-the color cubemap along a world-space ray derived from the camera projection
-and orientation. It outputs linear radiance into the same color attachment as
-the opaque scene.
-[Skybox draw](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/renderer/sky/SkyboxDrawFactory.cpp)
+</section>

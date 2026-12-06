@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="340" viewBox="0 0 760 340" role="img" aria-labelledby="title description">
+<title id="title">Engine component dependencies</title>
+<desc id="description">Application coordinates the SDL window, request builder, assets, and rendering. The request builder depends on scene data and renderer request types. AssetSystem uses renderer commands. The SDL window supplies a surface provider through the RHI. Metal supplies the render device.</desc>
+<defs>
+<marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 1 9 5 0 9Z" fill="#26485b"/></marker>
+<marker id="open" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M1 1 9 5 1 9" fill="none" stroke="#26485b" stroke-width="1.25"/></marker>
+<marker id="general" markerWidth="13" markerHeight="14" refX="12" refY="7" orient="auto" markerUnits="userSpaceOnUse"><path d="M1 1 12 7 1 13Z" fill="#fff" stroke="#26485b" stroke-width="1.25"/></marker>
+</defs>
+<rect x="1" y="1" width="758" height="338" fill="#fff" stroke="#c9d6dd"/>
+<g font-family="Avenir Next, Liberation Sans, sans-serif" fill="#172633">
+<path d="M324 64v14H130v18" fill="none" stroke="#26485b" stroke-width="1.35" stroke-dasharray="5 4" marker-end="url(#open)"/>
+<path d="M380 64V96" fill="none" stroke="#26485b" stroke-width="1.35" stroke-dasharray="5 4" marker-end="url(#open)"/>
+<path d="M436 64v14h64" fill="none" stroke="#26485b" stroke-width="1.35" stroke-dasharray="5 4"/>
+<path d="M514 78h116v18" fill="none" stroke="#26485b" stroke-width="1.35" stroke-dasharray="5 4" marker-end="url(#open)"/>
+<path d="M294 151v29H130v20" fill="none" stroke="#26485b" stroke-width="1.35" stroke-dasharray="5 4" marker-end="url(#open)"/>
+<path d="M380 151V200" fill="none" stroke="#26485b" stroke-width="1.35" stroke-dasharray="5 4" marker-end="url(#open)"/>
+<path d="M630 151v68H492" fill="none" stroke="#26485b" stroke-width="1.35" stroke-dasharray="5 4" marker-end="url(#open)"/>
+<path d="M469 64h38v114H446v22" fill="none" stroke="#26485b" stroke-width="1.35" stroke-dasharray="5 4" marker-end="url(#open)"/>
+<path d="M380 254V280" fill="none" stroke="#26485b" stroke-width="1.35" stroke-dasharray="5 4" marker-end="url(#open)"/>
+<path d="M18 127h-8v177H274" fill="none" stroke="#26485b" stroke-width="1.35" stroke-dasharray="5 4" marker-end="url(#open)"/>
+<text x="130" y="295" text-anchor="middle" font-size="15">surface provider</text>
+<path d="M531 304H487" fill="none" stroke="#26485b" stroke-width="1.35" stroke-dasharray="5 4" marker-end="url(#general)"/>
+<rect x="268" y="14" width="224" height="50" rx="0" fill="#edf4f6" stroke="#678393" stroke-width="1.2"/>
+<rect x="468" y="23" width="14" height="14" rx="0" fill="#ffffff" stroke="#678393" stroke-width="1.2"/>
+<rect x="465" y="25" width="6" height="3" rx="0" fill="#ffffff" stroke="#678393" stroke-width="1.2"/>
+<rect x="465" y="31" width="6" height="3" rx="0" fill="#ffffff" stroke="#678393" stroke-width="1.2"/>
+<text x="380.0" y="44.0" text-anchor="middle" font-size="16" font-weight="650">Application</text>
+<rect x="18" y="96" width="224" height="55" rx="0" fill="#edf4f6" stroke="#678393" stroke-width="1.2"/>
+<rect x="218" y="105" width="14" height="14" rx="0" fill="#ffffff" stroke="#678393" stroke-width="1.2"/>
+<rect x="215" y="107" width="6" height="3" rx="0" fill="#ffffff" stroke="#678393" stroke-width="1.2"/>
+<rect x="215" y="113" width="6" height="3" rx="0" fill="#ffffff" stroke="#678393" stroke-width="1.2"/>
+<text x="130.0" y="119.5" text-anchor="middle" font-size="16" font-weight="650">SDL window</text>
+<text x="130.0" y="139.5" text-anchor="middle" font-size="15">native input and events</text>
+<rect x="268" y="96" width="224" height="55" rx="0" fill="#edf4f6" stroke="#678393" stroke-width="1.2"/>
+<rect x="468" y="105" width="14" height="14" rx="0" fill="#ffffff" stroke="#678393" stroke-width="1.2"/>
+<rect x="465" y="107" width="6" height="3" rx="0" fill="#ffffff" stroke="#678393" stroke-width="1.2"/>
+<rect x="465" y="113" width="6" height="3" rx="0" fill="#ffffff" stroke="#678393" stroke-width="1.2"/>
+<text x="380.0" y="119.5" text-anchor="middle" font-size="16" font-weight="650">Request builder</text>
+<text x="380.0" y="139.5" text-anchor="middle" font-size="15">scene to renderer data</text>
+<rect x="518" y="96" width="224" height="55" rx="0" fill="#edf4f6" stroke="#678393" stroke-width="1.2"/>
+<rect x="718" y="105" width="14" height="14" rx="0" fill="#ffffff" stroke="#678393" stroke-width="1.2"/>
+<rect x="715" y="107" width="6" height="3" rx="0" fill="#ffffff" stroke="#678393" stroke-width="1.2"/>
+<rect x="715" y="113" width="6" height="3" rx="0" fill="#ffffff" stroke="#678393" stroke-width="1.2"/>
+<text x="630.0" y="119.5" text-anchor="middle" font-size="16" font-weight="650">AssetSystem</text>
+<text x="630.0" y="139.5" text-anchor="middle" font-size="15">references and uploads</text>
+<rect x="18" y="200" width="224" height="54" rx="0" fill="#edf4f6" stroke="#678393" stroke-width="1.2"/>
+<rect x="218" y="209" width="14" height="14" rx="0" fill="#ffffff" stroke="#678393" stroke-width="1.2"/>
+<rect x="215" y="211" width="6" height="3" rx="0" fill="#ffffff" stroke="#678393" stroke-width="1.2"/>
+<rect x="215" y="217" width="6" height="3" rx="0" fill="#ffffff" stroke="#678393" stroke-width="1.2"/>
+<text x="130.0" y="223.0" text-anchor="middle" font-size="16" font-weight="650">Scene</text>
+<text x="130.0" y="243.0" text-anchor="middle" font-size="15">entities and components</text>
+<rect x="268" y="200" width="224" height="54" rx="0" fill="#edf4f6" stroke="#678393" stroke-width="1.2"/>
+<rect x="468" y="209" width="14" height="14" rx="0" fill="#ffffff" stroke="#678393" stroke-width="1.2"/>
+<rect x="465" y="211" width="6" height="3" rx="0" fill="#ffffff" stroke="#678393" stroke-width="1.2"/>
+<rect x="465" y="217" width="6" height="3" rx="0" fill="#ffffff" stroke="#678393" stroke-width="1.2"/>
+<text x="380.0" y="223.0" text-anchor="middle" font-size="16" font-weight="650">Renderer</text>
+<text x="380.0" y="243.0" text-anchor="middle" font-size="15">front end and executor</text>
+<rect x="274" y="280" width="213" height="48" rx="0" fill="#edf4f6" stroke="#678393" stroke-width="1.2"/>
+<rect x="463" y="289" width="14" height="14" rx="0" fill="#ffffff" stroke="#678393" stroke-width="1.2"/>
+<rect x="460" y="291" width="6" height="3" rx="0" fill="#ffffff" stroke="#678393" stroke-width="1.2"/>
+<rect x="460" y="297" width="6" height="3" rx="0" fill="#ffffff" stroke="#678393" stroke-width="1.2"/>
+<text x="380.5" y="309.0" text-anchor="middle" font-size="16" font-weight="650">RHI</text>
+<rect x="531" y="280" width="211" height="48" rx="0" fill="#edf4f6" stroke="#678393" stroke-width="1.2"/>
+<rect x="718" y="289" width="14" height="14" rx="0" fill="#ffffff" stroke="#678393" stroke-width="1.2"/>
+<rect x="715" y="291" width="6" height="3" rx="0" fill="#ffffff" stroke="#678393" stroke-width="1.2"/>
+<rect x="715" y="297" width="6" height="3" rx="0" fill="#ffffff" stroke="#678393" stroke-width="1.2"/>
+<text x="636.5" y="309.0" text-anchor="middle" font-size="16" font-weight="650">Metal</text>
+</g>
+</svg>

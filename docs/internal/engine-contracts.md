@@ -17,7 +17,7 @@ The linked code shows how the engine implements these boundaries today.
 | `asset/` | Loads and owns engine assets, publishes resource handles, and coordinates release with the renderer. [Asset system](../../src/engine/starlight/asset/AssetSystem.hh) |
 | `scene/` | Holds scene entities and assembles render requests from their state and asset references. [Scene](../../src/engine/starlight/scene/Scene.hh) · [Request builder](../../src/engine/starlight/scene/RenderRequestBuilder.cpp) |
 | `renderer/` | Accepts render requests, prepares and records frames, and retires GPU resources safely. It stays independent of `asset/` and `scene/`. [Render request](../../src/engine/starlight/renderer/frontend/RenderRequest.hh) · [Renderer](../../src/engine/starlight/renderer/frontend/Renderer.cpp) |
-| `platform/` | Owns SDL and graphics backend integration. The RHI exposes engine descriptions and handles. Native objects, bindings, uploads, and synchronization stay in the backend. [Render device](../../src/engine/starlight/renderer/rhi/RenderDevice.hh) · [Platform selection](../../src/engine/starlight/platform/Platform.cpp) |
+| `platform/` | Owns SDL and graphics backend integration. The SDL window supplies the RHI surface-provider interface alongside the engine's window interface. Native objects, bindings, uploads, and synchronization stay in the platform implementations. [SDL window](../../src/engine/starlight/platform/sdl/SDLWindow.hh) · [Surface provider](../../src/engine/starlight/renderer/rhi/RenderSurfaceProvider.hh) · [Render device](../../src/engine/starlight/renderer/rhi/RenderDevice.hh) · [Platform selection](../../src/engine/starlight/platform/Platform.cpp) |
 
 ## Guarantees that cross boundaries
 

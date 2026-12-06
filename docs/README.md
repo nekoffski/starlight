@@ -1,9 +1,7 @@
 # Starlight documentation
 
-- [Manual](manual.pdf) covers running the sandbox and building a scene through
-  the engine API.
-- [Architecture](architecture.pdf) follows frames, resources, shader bindings,
-  lighting, and post-processing through the engine.
+[Starlight Docs](starlight-docs.pdf) explains the engine from window input,
+scene state, and asset ownership through frame recording and presentation.
 
-The [public Markdown sources](public/README.md) contain both books' chapters
+The [public Markdown sources](public/README.md) include the chapters
 and figures.

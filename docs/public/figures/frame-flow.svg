@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="760" height="476" viewBox="0 0 760 476" role="img" aria-labelledby="title description">
   <title id="title">Sequence of a successful Metal frame</title>
-  <desc id="description">Application sends RendererSubmit and waits for acceptance. Renderer prepares and validates the plan before it replies. Later it calls MetalDevice to record the passes. Metal commits the command buffer. GPU completion releases the frame slot.</desc>
+  <desc id="description">The host submits through RendererProxy and waits for the render-thread reply. Renderer prepares and validates the plan before it replies. Later it calls MetalDevice to record the passes. Metal commits the command buffer. GPU completion releases the frame slot.</desc>
   <defs>
     <marker id="signal" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse">
       <path d="M1 1 9 5 1 9" fill="none" stroke="#26485b" stroke-width="1.25"/>
@@ -48,8 +48,8 @@
   </g>
 
   <g fill="#172633" font-family="Avenir Next, Liberation Sans, sans-serif" font-size="16" text-anchor="middle" font-weight="650">
-    <text x="84" y="37">Application</text>
-    <text x="287" y="37">Renderer</text>
+    <text x="84" y="37">Host via proxy</text>
+    <text x="287" y="37">Render thread</text>
     <text x="493" y="37">MetalDevice</text>
     <text x="683" y="37">GPU</text>
   </g>
@@ -62,8 +62,8 @@
       <text x="393" y="306">recorded</text>
       <text x="588" y="363">commit()</text>
     </g>
-    <text x="336" y="123">prepare(request)</text>
-    <text x="336" y="145">validateFrame(plan)</text>
+    <text x="336" y="123">Prepare via RenderPath</text>
+    <text x="336" y="145">Validate frame plan</text>
   </g>
   <g fill="#385367" font-family="Avenir Next, Liberation Sans, sans-serif" font-size="14">
     <text x="308" y="167">Queue frame plan</text>

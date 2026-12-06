@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="128" viewBox="0 0 760 128" role="img" aria-labelledby="title description">
+<title id="title">Position transforms</title>
+<desc id="description">Model-space positions are transformed to world, view, then clip coordinates. The draw supplies the first matrix and the view supplies the last two.</desc>
+<defs>
+<marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 1 9 5 0 9Z" fill="#26485b"/></marker>
+<marker id="open" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M1 1 9 5 1 9" fill="none" stroke="#26485b" stroke-width="1.25"/></marker>
+<marker id="general" markerWidth="13" markerHeight="14" refX="12" refY="7" orient="auto" markerUnits="userSpaceOnUse"><path d="M1 1 12 7 1 13Z" fill="#fff" stroke="#26485b" stroke-width="1.25"/></marker>
+</defs>
+<rect x="1" y="1" width="758" height="126" fill="#fff" stroke="#c9d6dd"/>
+<g font-family="Avenir Next, Liberation Sans, sans-serif" fill="#172633">
+<rect x="15" y="47" width="156" height="42" rx="0" fill="#edf4f6" stroke="#678393" stroke-width="1.2"/>
+<text x="93.0" y="73.0" text-anchor="middle" font-size="16" font-weight="650">Model space</text>
+<rect x="206" y="47" width="156" height="42" rx="0" fill="#edf4f6" stroke="#678393" stroke-width="1.2"/>
+<text x="284.0" y="73.0" text-anchor="middle" font-size="16" font-weight="650">World space</text>
+<rect x="397" y="47" width="156" height="42" rx="0" fill="#edf4f6" stroke="#678393" stroke-width="1.2"/>
+<text x="475.0" y="73.0" text-anchor="middle" font-size="16" font-weight="650">View space</text>
+<rect x="588" y="47" width="156" height="42" rx="0" fill="#edf4f6" stroke="#678393" stroke-width="1.2"/>
+<text x="666.0" y="73.0" text-anchor="middle" font-size="16" font-weight="650">Clip space</text>
+<path d="M171 69h35" fill="none" stroke="#26485b" stroke-width="1.35" marker-end="url(#arrow)"/>
+<text x="188.5" y="33" text-anchor="middle" font-size="15" font-family="Menlo, Liberation Mono, monospace">modelToWorld</text>
+<path d="M362 69h35" fill="none" stroke="#26485b" stroke-width="1.35" marker-end="url(#arrow)"/>
+<text x="379.5" y="33" text-anchor="middle" font-size="15" font-family="Menlo, Liberation Mono, monospace">worldToView</text>
+<path d="M553 69h35" fill="none" stroke="#26485b" stroke-width="1.35" marker-end="url(#arrow)"/>
+<text x="570.5" y="33" text-anchor="middle" font-size="15" font-family="Menlo, Liberation Mono, monospace">viewToClip</text>
+</g>
+</svg>

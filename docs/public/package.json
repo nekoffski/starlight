@@ -5,6 +5,7 @@
     "pdf": "node render-pdfs.cjs"
   },
   "dependencies": {
+    "katex": "0.16.47",
     "marked": "17.0.5",
     "pdf-lib": "1.17.1"
   }

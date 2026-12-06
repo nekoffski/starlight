@@ -1,7 +1,4 @@
-# Starlight book sources
+# Starlight Docs sources
 
-- [Manual PDF](../manual.pdf) and [Markdown chapters](manual/).
-- [Architecture PDF](../architecture.pdf) and [Markdown chapters](architecture/).
-
-The books use the same print stylesheet. Figures referenced by the chapters
-live in [figures](figures/).
+[Starlight Docs PDF](../starlight-docs.pdf) · [Markdown chapters](architecture/) ·
+[Editable figures](figures/)

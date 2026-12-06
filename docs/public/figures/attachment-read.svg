@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="363" viewBox="0 0 760 363" role="img" aria-labelledby="title description">
+  <title id="title">Eligibility of a frame-local attachment read</title>
+  <desc id="description">The type of read determines which rules apply. Color needs an earlier store and must differ from the color attachment. 2D depth needs the latest store and must differ from the depth attachment. Cube depth needs six stored faces and must not be attached for the current pass. A valid read supplies a named texture index.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 1 9 5 0 9Z" fill="#26485b"/>
+    </marker>
+  </defs>
+  <rect x="1" y="1" width="758" height="361" fill="#fff" stroke="#c9d6dd"/>
+  <g fill="#edf4f6" stroke="#678393" stroke-width="1.2">
+    <path d="M280 53 380 32 480 53 380 74Z"/>
+    <rect x="20" y="104" width="224" height="86" rx="8"/>
+    <rect x="268" y="104" width="224" height="86" rx="8"/>
+    <rect x="516" y="104" width="224" height="86" rx="8"/>
+    <path d="M366 217 380 203 394 217 380 231Z"/>
+    <path d="M270 263 380 241 490 263 380 285Z"/>
+    <rect x="20" y="292" width="224" height="35" rx="8"/>
+    <rect x="516" y="292" width="224" height="35" rx="8"/>
+  </g>
+  <g fill="none" stroke="#26485b" stroke-width="1.35" marker-end="url(#arrow)">
+    <path d="M380 23V32"/>
+    <path d="M280 53H132v51"/>
+    <path d="M380 74v30"/>
+    <path d="M480 53h148v51"/>
+    <path d="M132 190v27h234"/>
+    <path d="M380 190v13"/>
+    <path d="M628 190v27H394"/>
+    <path d="M380 231v10"/>
+    <path d="M270 263H132v29"/>
+    <path d="M490 263h138v29"/>
+    <path d="M132 327v17h238"/>
+    <path d="M628 327v17H390"/>
+  </g>
+  <circle cx="380" cy="17" r="6" fill="#172633"/>
+  <circle cx="380" cy="344" r="10" fill="#fff" stroke="#172633" stroke-width="1.4"/>
+  <circle cx="380" cy="344" r="6" fill="#172633"/>
+  <g fill="#172633" font-family="Avenir Next, Liberation Sans, sans-serif" font-size="16" text-anchor="middle">
+    <g font-weight="650">
+      <text x="380" y="58">Output type</text>
+      <text x="132" y="127">Validate color read</text>
+      <text x="380" y="127">Validate 2D depth read</text>
+      <text x="628" y="127">Validate cube depth read</text>
+      <text x="380" y="268">Checks pass?</text>
+      <text x="132" y="314">Bind named texture index</text>
+      <text x="628" y="314">Reject read</text>
+    </g>
+    <g font-size="15">
+      <text x="202" y="45">[color]</text>
+      <text x="427" y="95">[2D depth]</text>
+      <text x="560" y="45">[cube depth]</text>
+      <text x="132" y="151">Earlier writer stored color</text>
+      <text x="132" y="173">Different color attachment</text>
+      <text x="380" y="151">Latest writer stored depth</text>
+      <text x="380" y="173">Different depth attachment</text>
+      <text x="628" y="151">All six faces stored</text>
+      <text x="628" y="173">No face of this cube attached</text>
+      <text x="209" y="254">[yes]</text>
+      <text x="553" y="254">[no]</text>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="390" viewBox="0 0 760 390" role="img" aria-labelledby="title description">
+<title id="title">Window input dispatch</title>
+<desc id="description">The host calls Application pump. The application updates assets and polls the SDL window, then dispatches the event broker. The broker invokes the close handler. After the pump returns the host can close the window.</desc>
+<defs>
+<marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 1 9 5 0 9Z" fill="#26485b"/></marker>
+<marker id="open" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M1 1 9 5 1 9" fill="none" stroke="#26485b" stroke-width="1.25"/></marker>
+<marker id="general" markerWidth="13" markerHeight="14" refX="12" refY="7" orient="auto" markerUnits="userSpaceOnUse"><path d="M1 1 12 7 1 13Z" fill="#fff" stroke="#26485b" stroke-width="1.25"/></marker>
+</defs>
+<rect x="1" y="1" width="758" height="388" fill="#fff" stroke="#c9d6dd"/>
+<g font-family="Avenir Next, Liberation Sans, sans-serif" fill="#172633">
+<path d="M66 52V375" fill="none" stroke="#98adb9" stroke-width="1.35" stroke-dasharray="5 4"/>
+<rect x="8" y="15" width="116" height="37" rx="0" fill="#edf4f6" stroke="#678393" stroke-width="1.2"/>
+<text x="66.0" y="38.5" text-anchor="middle" font-size="16" font-weight="650">Host</text>
+<path d="M208 52V375" fill="none" stroke="#98adb9" stroke-width="1.35" stroke-dasharray="5 4"/>
+<rect x="150" y="15" width="116" height="37" rx="0" fill="#edf4f6" stroke="#678393" stroke-width="1.2"/>
+<text x="208.0" y="38.5" text-anchor="middle" font-size="16" font-weight="650">Application</text>
+<path d="M355 52V375" fill="none" stroke="#98adb9" stroke-width="1.35" stroke-dasharray="5 4"/>
+<rect x="297" y="15" width="116" height="37" rx="0" fill="#edf4f6" stroke="#678393" stroke-width="1.2"/>
+<text x="355.0" y="38.5" text-anchor="middle" font-size="16" font-weight="650">SDL window</text>
+<path d="M508 52V375" fill="none" stroke="#98adb9" stroke-width="1.35" stroke-dasharray="5 4"/>
+<rect x="450" y="15" width="116" height="37" rx="0" fill="#edf4f6" stroke="#678393" stroke-width="1.2"/>
+<text x="508.0" y="38.5" text-anchor="middle" font-size="16" font-weight="650">EventBroker</text>
+<path d="M667 52V375" fill="none" stroke="#98adb9" stroke-width="1.35" stroke-dasharray="5 4"/>
+<rect x="609" y="15" width="116" height="37" rx="0" fill="#edf4f6" stroke="#678393" stroke-width="1.2"/>
+<text x="667.0" y="38.5" text-anchor="middle" font-size="16" font-weight="650">Close handler</text>
+<rect x="203" y="76" width="10" height="222" rx="0" fill="#ffffff" stroke="#678393" stroke-width="1.2"/>
+<rect x="350" y="136" width="10" height="61" rx="0" fill="#ffffff" stroke="#678393" stroke-width="1.2"/>
+<rect x="503" y="164" width="10" height="12" rx="0" fill="#ffffff" stroke="#678393" stroke-width="1.2"/>
+<rect x="503" y="222" width="10" height="55" rx="0" fill="#ffffff" stroke="#678393" stroke-width="1.2"/>
+<rect x="662" y="251" width="10" height="17" rx="0" fill="#ffffff" stroke="#678393" stroke-width="1.2"/>
+<rect x="203" y="350" width="10" height="16" rx="0" fill="#ffffff" stroke="#678393" stroke-width="1.2"/>
+<path d="M66 76H203" fill="none" stroke="#26485b" stroke-width="1.35" marker-end="url(#arrow)"/>
+<text x="134.5" y="69" text-anchor="middle" font-size="14.5" font-family="Menlo, Liberation Mono, monospace" paint-order="stroke fill" stroke="#fff" stroke-width="5" stroke-linejoin="round">pump(window)</text>
+<path d="M213 136H350" fill="none" stroke="#26485b" stroke-width="1.35" marker-end="url(#arrow)"/>
+<text x="281.5" y="129" text-anchor="middle" font-size="14.5" font-family="Menlo, Liberation Mono, monospace" paint-order="stroke fill" stroke="#fff" stroke-width="5" stroke-linejoin="round">pollEvents()</text>
+<path d="M360 164H503" fill="none" stroke="#26485b" stroke-width="1.35" marker-end="url(#arrow)"/>
+<text x="431.5" y="157" text-anchor="middle" font-size="14.5" font-family="Menlo, Liberation Mono, monospace" paint-order="stroke fill" stroke="#fff" stroke-width="5" stroke-linejoin="round">post(type, event)</text>
+<path d="M350 197H213" fill="none" stroke="#26485b" stroke-width="1.35" stroke-dasharray="5 4" marker-end="url(#open)"/>
+<text x="281.5" y="190" text-anchor="middle" font-size="14.5" paint-order="stroke fill" stroke="#fff" stroke-width="5" stroke-linejoin="round">poll complete</text>
+<path d="M213 222H503" fill="none" stroke="#26485b" stroke-width="1.35" marker-end="url(#arrow)"/>
+<text x="358.0" y="215" text-anchor="middle" font-size="14.5" font-family="Menlo, Liberation Mono, monospace" paint-order="stroke fill" stroke="#fff" stroke-width="5" stroke-linejoin="round">dispatch()</text>
+<path d="M513 251H662" fill="none" stroke="#26485b" stroke-width="1.35" marker-end="url(#arrow)"/>
+<text x="587.5" y="244" text-anchor="middle" font-size="14.5" font-family="Menlo, Liberation Mono, monospace" paint-order="stroke fill" stroke="#fff" stroke-width="5" stroke-linejoin="round">handler(event)</text>
+<path d="M503 277H213" fill="none" stroke="#26485b" stroke-width="1.35" stroke-dasharray="5 4" marker-end="url(#open)"/>
+<text x="358.0" y="270" text-anchor="middle" font-size="14.5" paint-order="stroke fill" stroke="#fff" stroke-width="5" stroke-linejoin="round">dispatch complete</text>
+<path d="M203 298H66" fill="none" stroke="#26485b" stroke-width="1.35" stroke-dasharray="5 4" marker-end="url(#open)"/>
+<text x="134.5" y="291" text-anchor="middle" font-size="14.5" paint-order="stroke fill" stroke="#fff" stroke-width="5" stroke-linejoin="round">success</text>
+<path d="M66 350H203" fill="none" stroke="#26485b" stroke-width="1.35" marker-end="url(#arrow)"/>
+<text x="134.5" y="343" text-anchor="middle" font-size="14.5" font-family="Menlo, Liberation Mono, monospace" paint-order="stroke fill" stroke="#fff" stroke-width="5" stroke-linejoin="round">closeWindow()</text>
+<path d="M213 91h28v26h-28" fill="none" stroke="#26485b" stroke-width="1.35" marker-end="url(#arrow)"/>
+<text x="248" y="107" text-anchor="start" font-size="14.5" font-family="Menlo, Liberation Mono, monospace" paint-order="stroke fill" stroke="#fff" stroke-width="5" stroke-linejoin="round">assets.update()</text>
+<text x="657" y="287" text-anchor="middle" font-size="15" paint-order="stroke fill" stroke="#fff" stroke-width="5" stroke-linejoin="round">Record close intent</text>
+</g>
+</svg>

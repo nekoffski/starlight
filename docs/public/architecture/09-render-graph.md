@@ -1,10 +1,10 @@
-# 3. Render graph
+# 9. Render graph
 
-The graph turns the frame plan into recorded passes. Each pass names its
-attachments and any earlier output it reads. Draw batches share the pass's
-attachments but can select different depth states.
+The graph records passes in frame-plan order. Each pass names its attachments
+and any earlier outputs it reads. Draw batches share the pass's attachments
+but can select different depth states.
 
-## 3.1 Attachments and depth state
+## 9.1 Attachments and depth state
 
 A pass can target a surface or a texture. Its attachment description controls
 format, load, clear, and store operations. Depth comparison and writes belong
@@ -19,7 +19,7 @@ depth state. Metal draws support one color attachment at slot zero.
 [Pass types](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/renderer/rhi/RenderPass.hh) ·
 [Draw encoding](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/renderer/frontend/DrawListEncoder.cpp)
 
-## 3.2 Read an earlier output
+## 9.2 Read an earlier output
 
 `FrameColorId` and `FrameDepthId` index descriptions in the frame plan.
 The graph resolves a writer's ID to a texture during recording. Later
@@ -31,14 +31,32 @@ passes receive its table index through a named shader block.
 | 2D depth | Its most recent writer ran earlier and stored depth. |
 | Cube depth | All six faces stored successfully in this recording. |
 
-The graph rejects a read of an active attachment. It also rejects a required
-read when its producer was skipped. The Metal backend can reuse textures in a
-completed frame slot. A reused allocation becomes readable only after the
-current recording stores its output.
+A frame-local ID is a plan index. It does not name a permanent GPU resource
+or imply that texture memory from an earlier frame is readable. Metal may
+reuse an allocation in a completed frame slot. The graph tracks the successful
+stores for this recording independently of that allocation.
 [Graph validation](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/renderer/frontend/RenderGraph.cpp) ·
 [Metal frame textures](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/platform/metal/MetalFrameTextures.cpp)
 
-## 3.3 Present a surface
+<section class="page-start">
+
+## 9.3 Validate reads during recording
+
+<figure>
+  <img src="../figures/attachment-read.svg" alt="UML activity diagram. A color read requires a different attachment and an earlier writer that stored the color. A 2D depth read requires a different depth target and the latest stored depth. A cube depth read requires all six stored faces and rejects writing any face of that cube. A valid read supplies the texture index to a named block.">
+  <figcaption><strong>Figure 9.1</strong> Read eligibility for frame-local outputs. Plan validation checks declarations and pass order. Recording checks the actual stores, including after a skipped pass or a rewrite.</figcaption>
+</figure>
+
+For example, the frame plan can declare a valid writer for a depth texture
+used by a later pass. If the writer targets an unavailable surface and its
+policy permits skipping, the consumer still fails if it requires that
+depth. When Metal reuses a texture allocation from an idle slot, allocation
+reuse alone does not satisfy the read.
+
+[Frame depth validation tests](https://github.com/nekoffski/starlight/blob/main/src/engine/tests/renderer/Depth.test.cpp) ·
+[Metal frame depth tests](https://github.com/nekoffski/starlight/blob/main/src/engine/tests/renderer/MetalFrameDepth.test.cpp)
+
+## 9.4 Present a surface
 
 The Metal recorder acquires a drawable when a pass needs it. Later passes
 in the same frame can reuse it. Presentation is scheduled for a drawable
@@ -46,3 +64,5 @@ whose last successful surface pass stores color. The direct forward path
 can skip an unavailable surface. The HDR path checks its required drawable
 extent before its graph acquires textures.
 [Metal pass recorder](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/platform/metal/MetalRenderPassRecorder.cpp)
+
+</section>

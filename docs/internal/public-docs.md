@@ -42,6 +42,23 @@ guards for conditional paths. Caption the figure with the behavior it explains.
 Keep editable SVG figures or PNG captures in [figures](../public/figures).
 Review the printed size of labels and line weights.
 
+## Use equations where they explain behavior
+
+Use an equation when it clarifies a calculation readers need to follow,
+such as a projection, filter, or color transform. Put display equations in
+fenced `math` blocks containing TeX. Define the symbols, coordinate spaces,
+and units that matter. Match the implemented operation order, constants,
+and edge cases. Link to the code that implements the equation.
+
+````markdown
+```math
+f(x) = \frac{x}{1 + x}
+```
+````
+
+Check the typeset equation in the PDF at normal reading size. Use a short
+example when it helps the reader see what the calculation changes.
+
 ## Build and review the PDF
 
 Use numbered Markdown chapters under [architecture](../public/architecture).
@@ -68,6 +85,6 @@ review_dir="$(mktemp -d)"
 pdftoppm -r 144 -png docs/starlight-docs.pdf "$review_dir/starlight-docs"
 ```
 
-Check chapter order, PDF bookmarks, links, code wrapping, figure legibility,
-and whether each caption stays with its figure. Verify that every page has
-the expected content and that the PDF is ready to read at normal zoom.
+Check chapter order, PDF bookmarks, links, code wrapping, and equation layout.
+Check figure legibility and whether each caption stays with its figure. Verify
+that every page has the expected content and is ready to read at normal zoom.

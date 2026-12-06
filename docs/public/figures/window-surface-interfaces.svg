@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="243" viewBox="0 0 760 243" role="img" aria-labelledby="title description">
+  <title id="title">SDLMetalWindow interface inheritance</title>
+  <desc id="description">SDLMetalWindow extends SDLWindowBase and MetalRenderSurfaceProvider. SDLWindowBase implements Window, and MetalRenderSurfaceProvider extends the RHI RenderSurfaceProvider and declares getLayer.</desc>
+  <defs>
+    <marker id="base" markerWidth="13" markerHeight="14" refX="12" refY="7" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M1 1 12 7 1 13Z" fill="#fff" stroke="#26485b" stroke-width="1.25"/>
+    </marker>
+  </defs>
+  <rect x="1" y="1" width="758" height="241" fill="#fff" stroke="#c9d6dd"/>
+  <g fill="#edf4f6" stroke="#678393" stroke-width="1.2">
+    <rect x="33" y="15" width="294" height="39"/>
+    <rect x="433" y="15" width="294" height="39"/>
+    <rect x="33" y="89" width="294" height="52"/>
+    <rect x="433" y="89" width="294" height="52"/>
+    <rect x="235" y="177" width="290" height="51"/>
+  </g>
+  <g fill="none" stroke="#26485b" stroke-width="1.35" marker-end="url(#base)">
+    <path d="M180 89V54"/>
+    <path d="M580 89V54"/>
+    <path d="M337 177v-18H180v-18"/>
+    <path d="M423 177v-18h157v-18"/>
+  </g>
+  <g fill="#172633" font-family="Avenir Next, Liberation Sans, sans-serif" font-size="17" font-weight="650" text-anchor="middle">
+    <text x="180" y="40">Window</text>
+    <text x="580" y="40">RenderSurfaceProvider</text>
+    <text x="180" y="111">SDLWindowBase</text>
+    <text x="580" y="111">MetalRenderSurfaceProvider</text>
+    <text x="380" y="199">SDLMetalWindow</text>
+  </g>
+  <g fill="#385367" font-family="Avenir Next, Liberation Sans, sans-serif" font-size="15" text-anchor="middle">
+    <text x="180" y="131">Native input and window lifetime</text>
+    <text x="580" y="131">Declares getLayer()</text>
+    <text x="380" y="219">SDLWindow on a Metal build</text>
+  </g>
+</svg>

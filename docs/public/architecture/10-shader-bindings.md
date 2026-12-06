@@ -1,10 +1,10 @@
-# 4. Shader bindings
+# 10. Materials and shader bindings
 
 The renderer binds named parameter blocks and indexed sampled resources.
 Reflection defines the names, types, sizes, and target-specific bindings the
 shader expects.
 
-## 4.1 Read target reflection
+## 10.1 Read target reflection
 
 `compile_shaders.sh` produces a Metal library on macOS or SPIR-V on its
 other supported shell targets. It writes reflection next to the compiled
@@ -21,7 +21,7 @@ can declare separate arrays for 2D color, cube color, 2D depth, cube depth,
 and samplers. The Slang `[SampledDepth]` annotation distinguishes depth arrays.
 [Reflection tests](https://github.com/nekoffski/starlight/blob/main/src/engine/tests/asset/ShaderReflection.test.cpp)
 
-## 4.2 Match named blocks
+## 10.2 Match named blocks
 
 `ShaderParameterBlock::fromValue()` copies the value's existing bytes.
 Packing and padding come from the caller's data layout. The stock `view`
@@ -37,7 +37,30 @@ checks run when the pass records.
 [Transform layout](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/renderer/core/TransformParameters.hh) ·
 [Frame validation](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/renderer/frontend/Renderer.cpp)
 
-## 4.3 Declare sampled resources
+<section class="page-start">
+
+## 10.3 Carry a material binding into a draw
+
+A material retains its shader and the backing references for the textures and
+samplers it uses. It supplies shared parameters such as surface factors. A
+model draw supplies its transform and a view supplies its matrices. The shader
+consumes the combination of draw and pass blocks selected by reflection.
+
+<figure>
+  <img src="../figures/shader-dataflow.svg" alt="Binding dataflow. A published texture and sampler provide indices for a material parameter block and full handles for the draw's resource declarations. Metal binds the block bytes and uses the handles to populate argument-table slots. The shader reads the indices from the block and the corresponding native resources from the table.">
+  <figcaption><strong>Figure 10.1</strong> The material carries both slot indices and resource declarations. The parameter block selects a slot in the shader. The resource declaration supplies the object that Metal binds there.</figcaption>
+</figure>
+
+`MaterialBuilder::withBaseColorTexture()` records a texture and sampler for
+the `draw` block. `build()` requires a 2D texture and published handles.
+Successful texture replacement can change the captured handle, and shader
+reload can change the captured shader version. Request preparation rejects
+stale material bindings. Rebuilding the material captures the current values.
+
+[Material builder](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/asset/MaterialBuilder.hh) ·
+[Material validation](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/asset/Material.cpp)
+
+## 10.4 Declare sampled resources
 
 Texture and sampler handle IDs select shader table entries. The CPU handle's
 generation distinguishes a live entry from one that has been reused. A material
@@ -51,3 +74,5 @@ parameter and table buffers are limited to 4096 bytes. Vertex geometry uses
 reserved buffer slot 30. Indexed texture and sampler creation requires Metal 3.
 [Metal bindings](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/platform/metal/MetalRenderPass.cpp) ·
 [Metal resources](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/platform/metal/MetalResourcePool.cpp)
+
+</section>

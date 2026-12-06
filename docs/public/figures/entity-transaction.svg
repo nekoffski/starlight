@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="285" viewBox="0 0 760 285" role="img" aria-labelledby="title description">
+<title id="title">Entity transaction activity</title>
+<desc id="description">The writer stages edits in the callback. After a completed callback, publication requires a live scene and no staged or reentrant write error. An invalid edit or reentrant write prevents commit; an exception unwinds the writer.</desc>
+<defs>
+<marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 1 9 5 0 9Z" fill="#26485b"/></marker>
+<marker id="open" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M1 1 9 5 1 9" fill="none" stroke="#26485b" stroke-width="1.25"/></marker>
+<marker id="general" markerWidth="13" markerHeight="14" refX="12" refY="7" orient="auto" markerUnits="userSpaceOnUse"><path d="M1 1 12 7 1 13Z" fill="#fff" stroke="#26485b" stroke-width="1.25"/></marker>
+</defs>
+<rect x="1" y="1" width="758" height="283" fill="#fff" stroke="#c9d6dd"/>
+<g font-family="Avenir Next, Liberation Sans, sans-serif" fill="#172633">
+<path d="M380 28V44" fill="none" stroke="#26485b" stroke-width="1.35" marker-end="url(#arrow)"/>
+<path d="M380 84V106" fill="none" stroke="#26485b" stroke-width="1.35" marker-end="url(#arrow)"/>
+<path d="M247 140H178v57" fill="none" stroke="#26485b" stroke-width="1.35" marker-end="url(#arrow)"/>
+<path d="M513 140h69v57" fill="none" stroke="#26485b" stroke-width="1.35" marker-end="url(#arrow)"/>
+<path d="M178 239v21H369" fill="none" stroke="#26485b" stroke-width="1.35" marker-end="url(#arrow)"/>
+<path d="M582 239v21H391" fill="none" stroke="#26485b" stroke-width="1.35" marker-end="url(#arrow)"/>
+<circle cx="380" cy="22" r="6" fill="#172633"/>
+<rect x="247" y="44" width="266" height="40" rx="8" fill="#edf4f6" stroke="#678393" stroke-width="1.2"/>
+<text x="380.0" y="69.0" text-anchor="middle" font-size="16" font-weight="650">Stage edits in callback</text>
+<path d="M247.0 140 380 106.0 513.0 140 380 174.0Z" fill="#edf4f6" stroke="#678393" stroke-width="1.2"/>
+<text x="380" y="145" text-anchor="middle" font-size="16" font-weight="650">Ready to commit?</text>
+<text x="186" y="168" text-anchor="middle" font-size="15" paint-order="stroke fill" stroke="#fff" stroke-width="5" stroke-linejoin="round">[commit checks pass]</text>
+<text x="582" y="168" text-anchor="middle" font-size="15" paint-order="stroke fill" stroke="#fff" stroke-width="5" stroke-linejoin="round">[checks fail or exception]</text>
+<rect x="59" y="197" width="238" height="42" rx="8" fill="#edf4f6" stroke="#678393" stroke-width="1.2"/>
+<text x="178.0" y="223.0" text-anchor="middle" font-size="16" font-weight="650">Publish in staged order</text>
+<rect x="463" y="197" width="238" height="42" rx="8" fill="#edf4f6" stroke="#678393" stroke-width="1.2"/>
+<text x="582.0" y="223.0" text-anchor="middle" font-size="16" font-weight="650">Discard staged edits</text>
+<circle cx="380" cy="260" r="6" fill="#172633"/>
+<circle cx="380" cy="260" r="10" fill="none" stroke="#172633" stroke-width="1.4"/>
+</g>
+</svg>

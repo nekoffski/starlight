@@ -49,7 +49,7 @@ configuring CMake to exclude it. Profiling uses kcore's option:
 cmake --preset conan-debug -DKCORE_ENABLE_PROFILING=ON
 ```
 
-See the [Starlight documentation](docs/README.md) for engine usage and architecture.
+See the [Starlight documentation](docs/README.md) for the engine architecture.
 
 ## Sandbox shaders
 
@@ -78,7 +78,13 @@ start enabled. Use WASD to orbit the camera and Q/E to zoom.
 - **Backspace** deletes the lantern entity. Later lantern controls report that
   the selection has expired. The reference marker stays visible.
 
-The Vulkan backend is a stub. See the [skybox source and license](docs/public/manual/08-scenes.md#84-skybox-asset-credit).
+The Vulkan backend is a stub.
+
+The lantern and material demos use the 1K
+[Industrial Sunset (Pure Sky) panorama](https://polyhaven.com/a/industrial_sunset_puresky)
+by Sergej Majboroda, with the sky-only edit by Jarod Guest. The
+[bundled HDRI](assets/skyboxes/industrial_sunset_puresky_1k.hdr) uses the
+[Poly Haven CC0 license](https://polyhaven.com/license).
 
 The [model import demo](src/sandbox/demo/ModelImportDemo.cpp) opens the GLB by
 default. To use the separate export, change `modelPath` to

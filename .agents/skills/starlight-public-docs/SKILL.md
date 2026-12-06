@@ -16,7 +16,8 @@ description: Audit or update starlight-docs, Starlight's public engine architect
    runtime verification. An audit-only request ends with the findings.
 3. Update the pages that own those topics. Follow the
    [documentation workflow](../../../docs/internal/workflow.md#documentation).
-   Explain engine behavior with figures and short code excerpts where they help.
+   Explain engine behavior with figures, TeX equations, or short code excerpts
+   where they help. Follow the [equation guidance](../../../docs/internal/public-docs.md#use-equations-where-they-explain-behavior).
    Render and inspect the PDF with the project's document build when available.
 4. Report what you checked and changed, along with open questions and checks
    that could not run. A completed audit can find that the existing pages are

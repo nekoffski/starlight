@@ -133,5 +133,10 @@ figcaption {
   font: 9.5pt/1.4 var(--sans);
 }
 
+.equation {
+  margin: 4mm 0;
+  break-inside: avoid;
+}
+
 .page-start { break-before: page; }
 .page-start > h2:first-child { margin-top: 0; }

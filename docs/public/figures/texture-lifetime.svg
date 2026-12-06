@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="760" height="552" viewBox="0 0 760 552" role="img" aria-labelledby="title description">
   <title id="title">Creation, publication, and retirement of a texture</title>
-  <desc id="description">The caller receives a pending TextureRef when creation is queued. The render thread creates the texture and fulfills its future. An engine-thread update collects the handle and publishes it. After the last external reference is dropped, another update queues destruction. The render thread drains accepted frames, waits for Metal frame slots to become idle, and destroys the texture.</desc>
+  <desc id="description">The caller receives a pending TextureRef when creation is queued. The render thread creates the texture and fulfills the promise. The promise and future refer to the same creation state. An engine-thread update collects the handle and publishes it. After the last external reference is dropped, another update queues destruction. The render thread drains accepted frames, waits for Metal frame slots to become idle, and destroys the texture.</desc>
   <defs>
     <marker id="signal" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse">
       <path d="M1 1 9 5 1 9" fill="none" stroke="#26485b" stroke-width="1.25"/>
@@ -59,7 +59,7 @@
   <g fill="#172633" font-family="Avenir Next, Liberation Sans, sans-serif" font-size="16" text-anchor="middle" font-weight="650">
     <text x="74" y="36">Caller</text>
     <text x="222" y="36">AssetSystem</text>
-    <text x="370" y="36">Creation future</text>
+    <text x="370" y="36">Creation state</text>
     <text x="522" y="36">Render thread</text>
     <text x="678" y="36">MetalDevice</text>
   </g>
