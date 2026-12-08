@@ -57,7 +57,7 @@ class Renderer : public kc::NonCopyable, public kc::NonMovable {
         const PassPlan& pass, const FramePlan& frame
     ) const;
     Result<void> validateItem(const FramePlan& frame, u64 itemIndex);
-    Result<void> validateTextureRequirements(
+    Result<void> validateSampledResourceBindings(
         const RenderItem& item, const ShaderDescription& shader
     ) const;
     Result<void> validateItemParameters(

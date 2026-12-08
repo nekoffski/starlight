@@ -36,6 +36,10 @@ handles and packs their indices into a named block. The request declares every
 candidate the shader may access, including indirect choices. Metal builds a
 per-draw argument table snapshot from the draw's sampled dependencies and marks
 the referenced textures resident for shader reads.
+Acceptance checks every declared sampler index against the shader's reflected
+sampler arrays. For draws with explicit texture-kind requirements, a declared
+sampler also requires a sampler array.
 [Material](../../../src/engine/starlight/asset/Material.cpp) ·
+[Sampled resource validation](../../../src/engine/starlight/renderer/frontend/Renderer.cpp) ·
 [Metal binding](../../../src/engine/starlight/platform/metal/MetalRenderPass.cpp) ·
 [Metal handle lookup](../../../src/engine/starlight/platform/metal/MetalResourcePool.cpp)

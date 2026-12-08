@@ -446,6 +446,61 @@ TEST(RendererValidation, ValidatesItemParametersWithoutViews) {
     EXPECT_TRUE(device.frame.bindings.empty());
 }
 
+TEST(RendererValidation, ChecksSamplerSlotsWithOrWithoutTextureRequirements) {
+    using namespace sl;
+    RecordingDevice device;
+    device.shaderDescription.resourceTables = {{
+        .name = "resources",
+        .size = 16,
+        .arrays = {
+            {ShaderResourceKind::colorTexture, 1, 0, 8, 0},
+            {ShaderResourceKind::sampler, 1, 8, 8, 0}
+        },
+    }};
+    Renderer renderer{{}, device};
+    const auto primitive = renderer.createPrimitive(ProceduralGeometry::cube());
+    ASSERT_TRUE(primitive);
+    constexpr TextureHandle texture{0, 1};
+    constexpr SamplerHandle validSampler{0, 1};
+
+    for (const bool requireTextureKind : {false, true}) {
+        SCOPED_TRACE(requireTextureKind);
+        RenderRequest request{
+            .views = {{.target = SurfaceHandle{0}}},
+            .resources = {.textures = {texture}, .samplers = {{1, 1}}},
+        };
+        auto& item = request.scene.items.emplace_back();
+        item.primitives = {{.primitive = *primitive}};
+        item.shader = device.shader;
+        item.sampledResources = request.resources;
+        if (requireTextureKind) {
+            item.textureRequirements = {
+                {texture, ShaderResourceKind::colorTexture}
+            };
+        }
+
+        const auto invalid = renderer.submit(request);
+        ASSERT_FALSE(invalid);
+        EXPECT_EQ(invalid.error().code(), kc::ErrorCode::invalidArgument);
+        EXPECT_EQ(
+            invalid.error().message(),
+            "Sampled resource index exceeds shader array capacity"
+        );
+        EXPECT_FALSE(renderer.tick());
+
+        request.resources.samplers = {validSampler};
+        item.sampledResources.samplers = {validSampler};
+        const auto recordedDraws = device.frame.sampledResources.size();
+        ASSERT_TRUE(renderer.submit(request));
+        ASSERT_TRUE(renderer.tick());
+        ASSERT_EQ(device.frame.sampledResources.size(), recordedDraws + 1);
+        EXPECT_EQ(
+            device.frame.sampledResources.back().samplers,
+            (std::vector{validSampler})
+        );
+    }
+}
+
 TEST(RenderViews, RecordsIndependentViewSnapshotsForTheSameScene) {
     RecordingDevice device;
     device.shaderDescription.uniforms = {
@@ -1903,7 +1958,8 @@ sl::ShaderDescription withPointShadowInputs(sl::ShaderDescription shader) {
     shader.resourceTables.push_back({
         .arrays = {
             {.kind = ShaderResourceKind::depthCube},
-            {.kind = ShaderResourceKind::sampler}
+            {.kind = ShaderResourceKind::sampler,
+             .count = resourceTableCapacity}
         },
     });
     return shader;

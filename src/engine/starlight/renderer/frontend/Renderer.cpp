@@ -79,7 +79,8 @@ Result<void> validateFrameColorTable(
 }
 
 Result<void> validateSampledResourceIndex(
-    const ShaderDescription& shader, ShaderResourceKind kind, u32 index
+    const ShaderDescription& shader, ShaderResourceKind kind, u32 index,
+    bool requireArray = true
 ) {
     bool hasArray = false;
     for (const auto& table : shader.resourceTables) {
@@ -96,7 +97,7 @@ Result<void> validateSampledResourceIndex(
             }
         }
     }
-    if (not hasArray) {
+    if (requireArray && not hasArray) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument,
             "Shader lacks sampled resource array"
@@ -285,7 +286,7 @@ Result<void> Renderer::validateItem(const FramePlan& frame, u64 itemIndex) {
         );
     }
 
-    if (const auto r = validateTextureRequirements(item, *shader); not r) {
+    if (const auto r = validateSampledResourceBindings(item, *shader); not r) {
         return r;
     }
     const auto r =
@@ -302,12 +303,9 @@ Result<void> Renderer::validateItem(const FramePlan& frame, u64 itemIndex) {
     return {};
 }
 
-Result<void> Renderer::validateTextureRequirements(
+Result<void> Renderer::validateSampledResourceBindings(
     const RenderItem& item, const ShaderDescription& shader
 ) const {
-    if (item.textureRequirements.empty()) {
-        return {};
-    }
     for (const auto& requirement : item.textureRequirements) {
         if (not std::ranges::contains(
                 item.sampledResources.textures, requirement.texture
@@ -333,9 +331,10 @@ Result<void> Renderer::validateTextureRequirements(
             return r;
         }
     }
+    const bool requireSamplerArray = not item.textureRequirements.empty();
     for (const auto sampler : item.sampledResources.samplers) {
         const auto r = validateSampledResourceIndex(
-            shader, ShaderResourceKind::sampler, sampler.id
+            shader, ShaderResourceKind::sampler, sampler.id, requireSamplerArray
         );
         if (not r) {
             return r;
