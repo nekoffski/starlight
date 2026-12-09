@@ -2,9 +2,11 @@
 
 #include <algorithm>
 #include <kcore/Functional.hh>
+#include <span>
 #include <string_view>
 #include <thread>
 #include <unordered_set>
+#include <vector>
 
 #include "DrawParameters.hh"
 #include "ForwardRenderPath.hh"
@@ -220,9 +222,38 @@ Result<void> Renderer::validateFrame(const FramePlan& frame) {
         return r;
     }
 
-    for (u64 i = 0; i < frame.items.size(); ++i) {
-        if (const auto r = validateItem(frame, i); not r) {
-            return r;
+    std::vector<const ShaderDescription*> itemShaders;
+    itemShaders.reserve(frame.items.size());
+    for (const auto& item : frame.items) {
+        const auto shader = validateItem(item, frame.resources);
+        if (not shader) {
+            return Error::unexpected(shader.error());
+        }
+        itemShaders.push_back(*shader);
+    }
+
+    if (frame.passes.empty()) {
+        for (size_t i = 0; i < frame.items.size(); ++i) {
+            const auto r = ShaderParameterValidator::validateAll(
+                itemShaders[i]->uniforms, frame.items[i].parameters
+            );
+            if (not r) {
+                return r;
+            }
+        }
+    }
+
+    for (const auto& pass : frame.passes) {
+        for (const auto& batch : pass.batches) {
+            const auto end = batch.firstItem + batch.itemCount;
+            for (auto i = batch.firstItem; i < end; ++i) {
+                const auto r = validateDrawParameters(
+                    *itemShaders[i], frame.items[i], pass
+                );
+                if (not r) {
+                    return r;
+                }
+            }
         }
     }
     return {};
@@ -254,9 +285,10 @@ Result<void> Renderer::validatePass(
     return validateViewParameterNames(pass);
 }
 
-Result<void> Renderer::validateItem(const FramePlan& frame, u64 itemIndex) {
-    const auto& item = frame.items[itemIndex];
-    if (not frame.resources.containsAll(item.sampledResources)) {
+Result<const ShaderDescription*> Renderer::validateItem(
+    const RenderItem& item, const ShaderResourceDependencies& frameResources
+) {
+    if (not frameResources.containsAll(item.sampledResources)) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument,
             "Draw samples resources missing from the frame dependencies"
@@ -271,20 +303,15 @@ Result<void> Renderer::validateItem(const FramePlan& frame, u64 itemIndex) {
     }
 
     if (const auto r = validateSampledResourceBindings(item, *shader); not r) {
-        return r;
-    }
-    const auto r =
-        validateItemParameters(*shader, item, frame.passes, itemIndex);
-    if (not r) {
-        return r;
+        return Error::unexpected(r.error());
     }
 
     for (const auto& draw : item.primitives) {
         if (const auto r = validatePrimitive(*shader, draw); not r) {
-            return r;
+            return Error::unexpected(r.error());
         }
     }
-    return {};
+    return shader;
 }
 
 Result<void> Renderer::validateSampledResourceBindings(
@@ -327,38 +354,18 @@ Result<void> Renderer::validateSampledResourceBindings(
     return {};
 }
 
-Result<void> Renderer::validateItemParameters(
+Result<void> Renderer::validateDrawParameters(
     const ShaderDescription& shader, const RenderItem& item,
-    std::span<const PassPlan> passes, u64 itemIndex
+    const PassPlan& pass
 ) const {
-    if (passes.empty()) {
-        return ShaderParameterValidator::validateAll(
-            shader.uniforms, item.parameters
-        );
-    }
-    for (const auto& pass : passes) {
-        const bool selected = std::ranges::any_of(
-            pass.batches, [itemIndex](const DrawBatch& batch) {
-                return batch.contains(itemIndex);
-            }
-        );
-        if (not selected) {
-            continue;
-        }
-        if (not pass.description.frameColorReads.empty()) {
-            const auto count = std::min<u32>(
-                m_config.renderer.maxTextures, resourceTableCapacity
-            );
-            if (const auto r = validateFrameColorTable(shader, count); not r) {
-                return r;
-            }
-        }
-        const auto r = DrawParameters::validate(shader, item, pass);
-        if (not r) {
+    if (not pass.description.frameColorReads.empty()) {
+        const auto count =
+            std::min<u32>(m_config.renderer.maxTextures, resourceTableCapacity);
+        if (const auto r = validateFrameColorTable(shader, count); not r) {
             return r;
         }
     }
-    return {};
+    return DrawParameters::validate(shader, item, pass);
 }
 
 Result<void> Renderer::validatePrimitive(

@@ -1067,7 +1067,11 @@ TEST(RenderViews, RecordsOrderedBatchesWithDifferentDepthStatesInOnePass) {
         };
     };
     RenderRequest request{
-        .scene = {.items = {makeItem(first), makeItem(second)}}
+        .scene = {
+            .items = {
+                makeItem(first), makeItem(second), {.shader = device.shader}
+            }
+        }
     };
     const DepthState write{.compare = DepthCompare::less, .writeEnabled = true};
     const DepthState read{.compare = DepthCompare::equal};
@@ -1084,7 +1088,7 @@ TEST(RenderViews, RecordsOrderedBatchesWithDifferentDepthStatesInOnePass) {
         .parameters = {shared},
         .batches = {
             {.firstItem = 1, .itemCount = 1, .depth = write},
-            {.firstItem = 0, .itemCount = 1, .depth = read},
+            {.firstItem = 0, .itemCount = 2, .depth = read},
         },
     };
     const auto rejects = [&](std::string_view message) {
@@ -1097,7 +1101,7 @@ TEST(RenderViews, RecordsOrderedBatchesWithDifferentDepthStatesInOnePass) {
     };
     path.pass.batches.back().itemCount = std::numeric_limits<u64>::max();
     rejects("Invalid pass draw range");
-    path.pass.batches.back().itemCount = 1;
+    path.pass.batches.back().itemCount = 2;
 
     path.pass.batches.front().depth = DepthState{};
     path.pass.description.depthAttachment.reset();
@@ -1110,6 +1114,14 @@ TEST(RenderViews, RecordsOrderedBatchesWithDifferentDepthStatesInOnePass) {
     rejects("Missing shader parameter block: draw");
     request.scene.items.front().parameters = {first};
 
+    // The empty batch selects no draws, but the unused item still needs valid
+    // geometry even though no pass supplies its parameters.
+    path.pass.batches.push_back({.firstItem = 2});
+    auto& unused = request.scene.items.back();
+    unused.primitives = {{.primitive = PrimitiveHandle{91, 1}}};
+    rejects("Invalid primitive dependency");
+    unused.primitives.clear();
+
     const auto accepted = renderer.submit(request, path);
     ASSERT_TRUE(accepted) << accepted.error().message();
     ASSERT_EQ(renderer.processPendingFrame(), sl::FrameProgress::consumed);
@@ -1117,15 +1129,16 @@ TEST(RenderViews, RecordsOrderedBatchesWithDifferentDepthStatesInOnePass) {
         << device.recordingError.message();
     EXPECT_EQ(device.frame.targets.size(), 1);
     EXPECT_EQ(device.frame.depthAttachments.size(), 1);
-    EXPECT_EQ(device.frame.indexedDraws, 2);
+    EXPECT_EQ(device.frame.indexedDraws, 3);
     EXPECT_EQ(device.depths, (std::vector{write, read}));
-    ASSERT_EQ(device.frame.bindings.size(), 2);
-    ASSERT_EQ(device.frame.bindings[0].size(), 2);
-    ASSERT_EQ(device.frame.bindings[1].size(), 2);
-    EXPECT_EQ(device.frame.bindings[0].front().bytes, second.bytes);
-    EXPECT_EQ(device.frame.bindings[1].front().bytes, first.bytes);
-    EXPECT_EQ(device.frame.bindings[0].back().bytes, shared.bytes);
-    EXPECT_EQ(device.frame.bindings[1].back().bytes, shared.bytes);
+    const std::array expected{&second, &first, &second};
+    ASSERT_EQ(device.frame.bindings.size(), expected.size());
+    for (size_t i = 0; i < expected.size(); ++i) {
+        const auto& blocks = device.frame.bindings[i];
+        ASSERT_EQ(blocks.size(), 2);
+        EXPECT_EQ(blocks.front().bytes, expected[i]->bytes);
+        EXPECT_EQ(blocks.back().bytes, shared.bytes);
+    }
 }
 
 class DepthDependencyPath final : public sl::RenderPath {

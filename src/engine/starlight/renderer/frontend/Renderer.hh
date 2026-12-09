@@ -4,7 +4,6 @@
 #include <kcore/Concepts.hh>
 #include <memory>
 #include <queue>
-#include <span>
 
 #include "DrawListEncoder.hh"
 #include "RenderPath.hh"
@@ -66,13 +65,17 @@ class Renderer : public kc::NonCopyable, public kc::NonMovable {
     Result<void> validatePass(
         const PassPlan& pass, u64 itemCount, Opt<DepthFormat> depthFormat
     ) const;
-    Result<void> validateItem(const FramePlan& frame, u64 itemIndex);
+    /// Validates the draw's resources and geometry, then returns its shader
+    /// for the parameter checks in each pass that uses the draw.
+    Result<const ShaderDescription*> validateItem(
+        const RenderItem& item, const ShaderResourceDependencies& frameResources
+    );
     Result<void> validateSampledResourceBindings(
         const RenderItem& item, const ShaderDescription& shader
     ) const;
-    Result<void> validateItemParameters(
+    Result<void> validateDrawParameters(
         const ShaderDescription& shader, const RenderItem& item,
-        std::span<const PassPlan> passes, u64 itemIndex
+        const PassPlan& pass
     ) const;
     Result<void> validatePrimitive(
         const ShaderDescription& shader, const PrimitiveDraw& draw

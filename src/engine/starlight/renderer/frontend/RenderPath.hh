@@ -13,10 +13,6 @@ struct DrawBatch {
     u64 firstItem{0};
     u64 itemCount{0};
     DepthState depth;
-
-    bool contains(u64 itemIndex) const {
-        return itemIndex >= firstItem && itemIndex - firstItem < itemCount;
-    }
 };
 
 /// Couples one pass's attachment and texture declarations to its draws.
