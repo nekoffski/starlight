@@ -5,6 +5,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <glm/ext/matrix_clip_space.hpp>
 #include <limits>
 #include <string_view>
@@ -2989,6 +2990,41 @@ TEST(
     EXPECT_TRUE(device.frame.sampledResources[3].textures.empty());
     EXPECT_FALSE(renderer.submit(request, path));
     EXPECT_FALSE(renderer.tick());
+}
+
+TEST(RenderExecutor, RetriesPendingFrameAndAcceptsAnotherCommand) {
+    using namespace sl;
+    class FrameRecordingDevice : public RecordingDevice {
+       public:
+        std::promise<void> frameRecorded;
+
+        Result<void> trySubmitFrame(RecordFrame record) override {
+            auto r = RecordingDevice::trySubmitFrame(std::move(record));
+            if (r) {
+                frameRecorded.set_value();
+            }
+            return r;
+        }
+    } device;
+    device.busyAttempts = 1;
+    Renderer renderer{{}, device};
+    ASSERT_TRUE(renderer.submit({.views = {{.target = SurfaceHandle{0}}}}));
+
+    auto recorded = device.frameRecorded.get_future();
+    RenderExecutor executor{renderer};
+    executor.start();
+    constexpr auto timeout = std::chrono::seconds{2};
+    ASSERT_EQ(recorded.wait_for(timeout), std::future_status::ready);
+
+    RendererProxy proxy{executor.createSubmitter()};
+    auto shader = proxy.createShaderAsync({});
+    ASSERT_TRUE(shader);
+    ASSERT_EQ(shader->wait_for(timeout), std::future_status::ready);
+    EXPECT_TRUE(shader->get());
+
+    executor.stop();
+    EXPECT_EQ(device.events, (std::vector<std::string>{"busy", "submit"}));
+    EXPECT_FALSE(renderer.hasPendingFrames());
 }
 
 TEST(RenderViews, ProxyAcknowledgesRetirementAndOtherTargetsStillRender) {

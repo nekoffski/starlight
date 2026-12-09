@@ -22,6 +22,12 @@ A successful reply acknowledges acceptance.
 
 ## Recording and completion
 
+The render worker waits for a command when it has no accepted frame to record.
+With a pending frame, it checks for commands without blocking so a frame can
+retry even if the host submits nothing else. Closing the queue wakes the worker
+and allows it to drain queued commands and pending frames before exit.
+[Render worker](../../../src/engine/starlight/renderer/executor/RenderExecutor.cpp)
+
 On a tick, the encoder records the front plan through the
 [render graph](render-graph.md). If the next Metal frame slot is busy, the
 plan stays at the front for retry. Other recording errors are logged and drop

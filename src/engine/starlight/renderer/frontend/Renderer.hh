@@ -21,6 +21,7 @@ class Renderer : public kc::NonCopyable, public kc::NonMovable {
    public:
     explicit Renderer(const Config& config, RenderDevice& device);
 
+    bool hasPendingFrames() const { return not m_pendingFrames.empty(); }
     bool tick();
     void flush();
 

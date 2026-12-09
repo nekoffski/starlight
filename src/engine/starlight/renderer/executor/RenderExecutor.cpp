@@ -33,11 +33,13 @@ RenderExecutor::DispatcherThread::DispatcherThread(
 
 void RenderExecutor::DispatcherThread::run() {
     for (;;) {
-        // Observe closure first: an empty pop must not race a final push.
-        const bool queueClosed = m_queue.closed();
-        if (auto command = m_queue.tryPop(); command) [[likely]] {
+        const bool framesPending = m_renderer.hasPendingFrames();
+        // Check closure before a nonblocking pop to account for a final push.
+        const bool queueClosed = framesPending && m_queue.closed();
+        auto command = framesPending ? m_queue.tryPop() : m_queue.pop();
+        if (command) {
             m_dispatcher.dispatch(std::move(*command));
-        } else if (queueClosed) {
+        } else if (queueClosed || not framesPending) {
             break;
         }
         m_renderer.tick();

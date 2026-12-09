@@ -134,7 +134,7 @@ Renderer::Renderer(const Config& config, RenderDevice& device)
       m_drawListEncoder(device, m_resourcePool) {}
 
 bool Renderer::tick() {
-    if (m_pendingFrames.empty()) {
+    if (not hasPendingFrames()) {
         return false;
     }
     tryToSubmitFrame();
