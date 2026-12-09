@@ -2,6 +2,7 @@
 
 #include <kcore/Concepts.hh>
 #include <span>
+#include <string_view>
 #include <unordered_map>
 
 #include "RenderResource.hh"
@@ -26,6 +27,11 @@ struct ShaderDescription {
 
 class ShaderParameterValidator : public kc::StaticClass {
    public:
+    struct BlockLayout {
+        std::string_view name;
+        u64 size;
+    };
+
     // Each provided block must have a unique name present in the layout
     // and the expected byte size. Layout entries may be omitted.
     static Result<void> validateProvided(
@@ -38,6 +44,12 @@ class ShaderParameterValidator : public kc::StaticClass {
     static Result<void> validateAll(
         std::span<const ShaderUniform> layout,
         std::span<const ShaderParameterBlock> blocks
+    );
+
+    /// Validates block layouts when the bytes will be supplied at recording.
+    static Result<void> validateBlockLayouts(
+        std::span<const ShaderUniform> layout,
+        std::span<const BlockLayout> blocks
     );
 };
 

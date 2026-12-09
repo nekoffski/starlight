@@ -1,6 +1,7 @@
 #include "Shader.hh"
 
 #include <algorithm>
+#include <ranges>
 #include <string_view>
 #include <unordered_set>
 
@@ -32,12 +33,23 @@ std::vector<ShaderParameterBlock> combineShaderParameterBlocks(
     return blocks;
 }
 
-Result<void> ShaderParameterValidator::validateProvided(
+namespace {
+
+auto blockLayouts(std::span<const ShaderParameterBlock> blocks) {
+    const auto layoutOf = [](const ShaderParameterBlock& block) {
+        return ShaderParameterValidator::BlockLayout{
+            .name = block.name, .size = block.bytes.size()
+        };
+    };
+    return blocks | std::views::transform(layoutOf);
+}
+
+Result<void> validateBlocks(
     std::span<const ShaderUniform> layout,
-    std::span<const ShaderParameterBlock> blocks
+    const std::ranges::sized_range auto& blocks, bool requireAll
 ) {
     std::unordered_set<std::string_view> names;
-    names.reserve(blocks.size());
+    names.reserve(std::ranges::size(blocks));
     for (const auto& block : blocks) {
         const auto parameter =
             std::ranges::find(layout, block.name, &ShaderUniform::name);
@@ -47,12 +59,12 @@ Result<void> ShaderParameterValidator::validateProvided(
                 "Unknown shader parameter block: {}", block.name
             );
         }
-        if (block.bytes.size() != parameter->size) {
+        if (block.size != parameter->size) {
             return Error::unexpected(
                 kc::ErrorCode::invalidArgument,
                 "Shader parameter block size mismatch for {}: expected {}, got "
                 "{}",
-                block.name, parameter->size, block.bytes.size()
+                block.name, parameter->size, block.size
             );
         }
         if (not names.insert(block.name).second) {
@@ -62,22 +74,11 @@ Result<void> ShaderParameterValidator::validateProvided(
             );
         }
     }
-    return {};
-}
-
-Result<void> ShaderParameterValidator::validateAll(
-    std::span<const ShaderUniform> layout,
-    std::span<const ShaderParameterBlock> blocks
-) {
-    const auto r = validateProvided(layout, blocks);
-    if (not r) {
-        return r;
+    if (not requireAll) {
+        return {};
     }
     for (const auto& parameter : layout) {
-        const auto block = std::ranges::find(
-            blocks, parameter.name, &ShaderParameterBlock::name
-        );
-        if (block == blocks.end()) {
+        if (not names.contains(parameter.name)) {
             return Error::unexpected(
                 kc::ErrorCode::invalidArgument,
                 "Missing shader parameter block: {}", parameter.name
@@ -85,6 +86,28 @@ Result<void> ShaderParameterValidator::validateAll(
         }
     }
     return {};
+}
+
+}  // namespace
+
+Result<void> ShaderParameterValidator::validateProvided(
+    std::span<const ShaderUniform> layout,
+    std::span<const ShaderParameterBlock> blocks
+) {
+    return validateBlocks(layout, blockLayouts(blocks), /*requireAll=*/false);
+}
+
+Result<void> ShaderParameterValidator::validateAll(
+    std::span<const ShaderUniform> layout,
+    std::span<const ShaderParameterBlock> blocks
+) {
+    return validateBlocks(layout, blockLayouts(blocks), /*requireAll=*/true);
+}
+
+Result<void> ShaderParameterValidator::validateBlockLayouts(
+    std::span<const ShaderUniform> layout, std::span<const BlockLayout> blocks
+) {
+    return validateBlocks(layout, blocks, /*requireAll=*/true);
 }
 
 Str shaderStageToStr(ShaderStage stage) {

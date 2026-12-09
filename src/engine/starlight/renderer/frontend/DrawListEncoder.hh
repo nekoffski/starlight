@@ -3,9 +3,9 @@
 #include <kcore/Concepts.hh>
 #include <kcore/containers/FlatMap.hh>
 
+#include "DrawParameters.hh"
 #include "RenderPath.hh"
 #include "RendererResourcePool.hh"
-#include "graph/FrameTextureBinding.hh"
 
 namespace sl {
 
@@ -22,15 +22,8 @@ class DrawListEncoder : public kc::NonCopyable, public kc::NonMovable {
     void destroyPipelinesForShader(ShaderHandle handle);
 
    private:
-    struct TextureParameter {
-        TextureHandle texture;
-        ShaderParameterBlock block;
-        FrameTextureKind kind;
-    };
-
     struct DrawInputs {
-        std::span<const ShaderParameterBlock> passParameters;
-        std::span<const TextureParameter> textureParameters;
+        DrawParameters::PassInputs pass;
         DepthState depth;
     };
 

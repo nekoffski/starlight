@@ -8,7 +8,6 @@
 
 #include "DrawParameters.hh"
 #include "ForwardRenderPath.hh"
-#include "FrameTextureParameters.hh"
 #include "graph/FramePassValidation.hh"
 #include "starlight/renderer/core/RenderResource.hh"
 
@@ -346,36 +345,15 @@ Result<void> Renderer::validateItemParameters(
         if (not selected) {
             continue;
         }
-        auto blocks = DrawParameters::select(shader, item, pass.parameters);
-        // Recording supplies the index. Validation needs only the block's
-        // name and size.
-        const auto appendRead = [&](FrameTextureKind kind,
-                                    std::string_view name) {
-            if (DrawParameters::selectsFrameTexture(shader, kind, name)) {
-                blocks.push_back(
-                    kind == FrameTextureKind::depth
-                        ? depthTextureParameter(name)
-                        : colorTextureParameter(name)
-                );
-            }
-        };
-        for (const auto& read : pass.description.frameDepthReads) {
-            appendRead(FrameTextureKind::depth, read.parameterName);
-        }
-        const auto& colorReads = pass.description.frameColorReads;
-        if (not colorReads.empty()) {
+        if (not pass.description.frameColorReads.empty()) {
             const auto count = std::min<u32>(
                 m_config.renderer.maxTextures, resourceTableCapacity
             );
             if (const auto r = validateFrameColorTable(shader, count); not r) {
                 return r;
             }
-            for (const auto& read : colorReads) {
-                appendRead(FrameTextureKind::color, read.parameterName);
-            }
         }
-        const auto r =
-            ShaderParameterValidator::validateAll(shader.uniforms, blocks);
+        const auto r = DrawParameters::validate(shader, item, pass);
         if (not r) {
             return r;
         }

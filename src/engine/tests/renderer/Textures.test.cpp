@@ -1731,9 +1731,9 @@ TEST(FrameColor, RejectsIncompatibleShaderBlocksAndColorArrays) {
     device.shaderDescription.uniforms.back().size = sizeof(u32);
     rejects("size mismatch");
     device.shaderDescription.uniforms.back().size = sizeof(Vec4u);
-    request.scene.items.front().parameters = {
-        colorTextureParameter(path.reader.frameColorReads.back().parameterName)
-    };
+    request.scene.items.front().parameters = {colorTextureParameter(
+        path.reader.frameColorReads.back().parameterName, 0
+    )};
     rejects("Duplicate shader parameter block");
 }
 
@@ -2968,6 +2968,22 @@ TEST(ForwardBloom, DefersAllFiltersUntilDrawablePreflightSucceeds) {
         device.frame.sampledResources.back().textures,
         (std::vector{scene, bloom})
     );
+    ASSERT_FALSE(device.frame.bindings.empty());
+    const auto& blocks = device.frame.bindings.back();
+    const std::array expected{
+        ShaderParameterBlock::fromValue(
+            "sceneColorIndex", Vec4u{scene.id, 0, 0, 0}
+        ),
+        ShaderParameterBlock::fromValue(
+            "bloomColorIndex", Vec4u{bloom.id, 0, 0, 0}
+        ),
+    };
+    for (const auto& block : expected) {
+        const auto bound =
+            std::ranges::find(blocks, block.name, &ShaderParameterBlock::name);
+        ASSERT_NE(bound, blocks.end());
+        EXPECT_EQ(bound->bytes, block.bytes);
+    }
     ASSERT_FALSE(device.frame.targets.empty());
     EXPECT_EQ(device.frame.targets.back(), RenderTarget{SurfaceHandle{0}});
 }
@@ -3078,7 +3094,7 @@ TEST(
     using namespace sl;
     ShadowDevice device;
     auto& receiver = device.programs.at(shadowedLitShader);
-    receiver = withPointShadowInputs(receiver);
+    receiver = withPointShadowInputs(device.programs.at(litShader));
     device.busyAttempts = 1;
     Renderer renderer{{}, device};
     const auto primitive = renderer.createPrimitive(ProceduralGeometry::cube());
@@ -3114,13 +3130,35 @@ TEST(
     ASSERT_EQ(device.frame.depthAcquisitions.size(), 2);
 
     std::vector<Bytes> observed;
-    for (const auto& binding : device.frame.bindings) {
+    ASSERT_EQ(
+        device.frame.bindings.size(), device.frame.sampledResources.size()
+    );
+    for (size_t i = 0; i < device.frame.bindings.size(); ++i) {
+        const auto& binding = device.frame.bindings[i];
         const auto light = std::ranges::find(
             binding, "forwardPointLight", &ShaderParameterBlock::name
         );
-        if (light != binding.end()) {
-            observed.push_back(light->bytes);
+        if (light == binding.end()) {
+            continue;
         }
+        const auto pointDepth = std::ranges::find(
+            binding, "pointShadowDepth", &ShaderParameterBlock::name
+        );
+        ASSERT_NE(pointDepth, binding.end());
+        auto cube = device.frame.frameDepthTexture;
+        cube.id += static_cast<u32>(observed.size());
+        const auto index = ShaderParameterBlock::fromValue(
+            "pointShadowDepth", Vec4u{cube.id, 1, 0, 0}
+        );
+        EXPECT_EQ(pointDepth->bytes, index.bytes);
+        EXPECT_EQ(device.frame.sampledResources[i].textures, std::vector{cube});
+        EXPECT_EQ(
+            std::ranges::find(
+                binding, "shadowDepth", &ShaderParameterBlock::name
+            ),
+            binding.end()
+        );
+        observed.push_back(light->bytes);
     }
     EXPECT_EQ(observed, expected);
 }

@@ -85,7 +85,8 @@ class RenderPassEncoder : public kc::NonCopyable, public kc::NonMovable {
     virtual Result<void> setVertexBuffer(const DeviceBufferSlice& slice) = 0;
     virtual Result<void> setIndexBuffer(const DeviceBufferSlice& slice) = 0;
 
-    // Uses the active pipeline's shader layout.
+    // Uses the active pipeline's shader layout and borrows inputs for this
+    // call.
     virtual Result<void> setShaderParameters(
         std::span<const ShaderParameterBlock> parameters,
         const ShaderResourceDependencies& resources

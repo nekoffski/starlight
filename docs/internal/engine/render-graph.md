@@ -25,13 +25,13 @@ its own depth.
 
 `FrameColorId` and `FrameDepthId` index descriptions in the plan. During
 recording, the graph acquires a texture at its writer and resolves later
-reads to a texture handle. The draw encoder packs its shader table index
-into the named parameter block. A frame-local color output has one writer
+reads to a texture handle. Draw parameter binding packs the shader table
+index into the named parameter block. A frame-local color output has one writer
 and can have multiple named readers. Color validation checks that declarations
 have an earlier storing writer. Recording checks that the writer actually ran
 and stored an output. A skipped producer leaves the required read unavailable.
 [Pass recording](../../../src/engine/starlight/renderer/frontend/graph/FramePassRecorder.cpp) ·
-[Shader parameter packing](../../../src/engine/starlight/renderer/frontend/FrameTextureParameters.hh) ·
+[Draw parameter binding](../../../src/engine/starlight/renderer/frontend/DrawParameters.cpp) ·
 [Frame color tests](../../../src/engine/tests/renderer/Textures.test.cpp)
 
 Each `ColorAttachmentPlan` declares a surface or a frame color ID and its load,

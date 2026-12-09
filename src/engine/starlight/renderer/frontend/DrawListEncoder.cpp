@@ -1,10 +1,7 @@
 #include "DrawListEncoder.hh"
 
-#include <algorithm>
 #include <kcore/Pipeline.hh>
 
-#include "DrawParameters.hh"
-#include "FrameTextureParameters.hh"
 #include "graph/FramePassRecorder.hh"
 
 namespace sl {
@@ -34,30 +31,20 @@ Result<void> DrawListEncoder::encode(
         recorder, frame.depthTextures, frame.colorTextures
     };
     const auto items = std::span(frame.items);
-    std::vector<TextureParameter> textureParameters;
     for (const auto& pass : frame.passes) {
         const auto batches = std::span(pass.batches);
         const auto parameters = std::span(pass.parameters);
         auto recordPass =
-            [this, items, batches, parameters, &textureParameters](
+            [this, items, batches, parameters](
                 RenderPassEncoder& encoder,
                 std::span<const FrameTextureBinding> textureBindings
             ) -> Result<void> {
-            textureParameters.clear();
-            textureParameters.reserve(textureBindings.size());
-            for (const auto& binding : textureBindings) {
-                textureParameters.push_back({
-                    .texture = binding.texture,
-                    .block = textureParameter(binding),
-                    .kind = binding.kind,
-                });
-            }
             for (const auto& batch : batches) {
                 const auto draws =
                     items.subspan(batch.firstItem, batch.itemCount);
                 const DrawInputs inputs{
-                    .passParameters = parameters,
-                    .textureParameters = textureParameters,
+                    .pass =
+                        {.parameters = parameters, .textures = textureBindings},
                     .depth = batch.depth,
                 };
                 const auto r = encodeItems(encoder, draws, inputs);
@@ -140,28 +127,6 @@ Result<void> DrawListEncoder::encodeItem(
         return Error::unexpected(formats.error());
     }
 
-    auto parameters =
-        DrawParameters::select(*shader, item, inputs.passParameters);
-    Opt<ShaderResourceDependencies> sampledFrameResources;
-    for (const auto& parameter : inputs.textureParameters) {
-        const bool selected = DrawParameters::selectsFrameTexture(
-            *shader, parameter.kind, parameter.block.name
-        );
-        if (not selected) {
-            continue;
-        }
-        parameters.push_back(parameter.block);
-        if (not sampledFrameResources) {
-            sampledFrameResources = item.sampledResources;
-        }
-        if (not std::ranges::contains(
-                sampledFrameResources->textures, parameter.texture
-            )) {
-            sampledFrameResources->textures.push_back(parameter.texture);
-        }
-    }
-    const auto& dependencies =
-        sampledFrameResources ? *sampledFrameResources : item.sampledResources;
     bool parametersBound = false;
 
     for (const auto& draw : item.primitives) {
@@ -187,7 +152,7 @@ Result<void> DrawListEncoder::encodeItem(
         }
 
         if (not parametersBound) {
-            r = encoder.setShaderParameters(parameters, dependencies);
+            r = DrawParameters::bind(encoder, *shader, item, inputs.pass);
             if (not r) {
                 return r;
             }

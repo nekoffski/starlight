@@ -24,9 +24,8 @@ inline ShaderParameterBlock depthTextureParameter(
     return ShaderParameterBlock::fromValue(Str{name}, index);
 }
 
-/// Acceptance uses the default index to validate layout before allocation.
 inline ShaderParameterBlock colorTextureParameter(
-    std::string_view name, u32 index = 0
+    std::string_view name, u32 index
 ) {
     return ShaderParameterBlock::fromValue(Str{name}, Vec4u{index, 0, 0, 0});
 }

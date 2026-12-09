@@ -24,8 +24,9 @@ bytes. The vertex shader uses `mul(matrix, vector)`.
 Acceptance and recording keep every block supplied by the draw. They select
 shared pass blocks and frame depth reads by the names in shader reflection.
 Every declared frame color read is required for each draw in the pass.
-Acceptance checks required names, uniqueness, and sizes. Recording binds
-the resolved textures selected for that draw.
+Acceptance checks required names, uniqueness, and sizes using block layouts.
+Recording packs the resolved texture indices into blocks for each draw and
+adds those handles to the draw's sampled resources.
 [Draw parameter selection](../../../src/engine/starlight/renderer/frontend/DrawParameters.cpp) ·
 [Acceptance](../../../src/engine/starlight/renderer/frontend/Renderer.cpp) ·
 [Draw encoding](../../../src/engine/starlight/renderer/frontend/DrawListEncoder.cpp)

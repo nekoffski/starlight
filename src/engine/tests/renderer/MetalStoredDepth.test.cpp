@@ -1228,29 +1228,30 @@ TEST_P(ShadowReceivers, ForwardShadowsFollowMovingCasters) {
 
                         const auto& shader =
                             resources.getShader(item.shader)->description();
-                        auto blocks = DrawParameters::select(
-                            shader, item, passPlan.parameters
-                        );
-                        auto sampled = item.sampledResources;
-                        for (const auto& binding : bindings) {
-                            if (DrawParameters::selectsFrameTexture(
-                                    shader, binding.kind, binding.parameterName
-                                )) {
-                                blocks.push_back(textureParameter(binding));
-                                sampled.textures.push_back(binding.texture);
-                            }
-                        }
                         const auto vertices =
                             composite ? fullscreenVertices
                                       : (primitive == casterPrimitive
                                              ? *casterVertices
                                              : *receiverVertices);
-                        if (const auto r = drawVertices(
-                                encoder,
-                                {.pipeline = *pipeline, .vertices = vertices},
-                                blocks, sampled
-                            );
+                        if (const auto r = encoder.setPipeline(*pipeline);
                             not r) {
+                            return r;
+                        }
+                        const auto vertexBuffer =
+                            encoder.setVertexBuffer({.handle = vertices});
+                        if (not vertexBuffer) {
+                            return vertexBuffer;
+                        }
+                        const DrawParameters::PassInputs inputs{
+                            .parameters = passPlan.parameters,
+                            .textures = bindings,
+                        };
+                        const auto bound =
+                            DrawParameters::bind(encoder, shader, item, inputs);
+                        if (not bound) {
+                            return bound;
+                        }
+                        if (const auto r = encoder.draw(3); not r) {
                             return r;
                         }
                     }
