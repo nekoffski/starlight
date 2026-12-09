@@ -26,7 +26,7 @@ Result<ToneMappingPass> prepareToneMapping(
     if (const auto r = settings.validateExposure(); not r) {
         return Error::unexpected(r.error());
     }
-    if (const auto r = validateBloomStrength(inputs.bloomStrength); not r) {
+    if (const auto r = Bloom::validateStrength(inputs.bloomStrength); not r) {
         return Error::unexpected(r.error());
     }
 

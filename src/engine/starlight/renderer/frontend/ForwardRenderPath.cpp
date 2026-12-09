@@ -168,22 +168,16 @@ Result<FramePlan> finishHdrView(
         .bloomColor = scene.color,
     };
     if (const auto* settings = std::get_if<BloomSettings>(&bloomMode)) {
-        const BloomFilterInputs inputs{
-            .colorTextures = frame.colorTextures,
+        const Bloom::Inputs bloomInputs{
             .source = scene.color,
-            .firstItem = frame.items.size(),
             .fullscreenTriangle = toneMapping.fullscreenTriangle,
+            .shaders = settings->filters,
         };
-        auto bloom = prepareBloomFilter(inputs, settings->filters);
+        const auto bloom = Bloom::append(frame, bloomInputs);
         if (not bloom) {
             return Error::unexpected(bloom.error());
         }
-        for (auto& filter : bloom->passes) {
-            frame.colorTextures.push_back(filter.texture);
-            frame.items.push_back(std::move(filter.item));
-            frame.passes.push_back(std::move(filter.pass));
-        }
-        compositeInputs.bloomColor = bloom->output;
+        compositeInputs.bloomColor = *bloom;
         compositeInputs.bloomStrength = settings->strength;
     }
 
@@ -326,7 +320,7 @@ Result<ForwardRenderPath> ForwardRenderPathBuilder::build() const {
                 kc::ErrorCode::invalidArgument, "Bloom requires tone mapping"
             );
         }
-        if (const auto r = validateBloomStrength(bloom->strength); not r) {
+        if (const auto r = Bloom::validateStrength(bloom->strength); not r) {
             return Error::unexpected(r.error());
         }
     }

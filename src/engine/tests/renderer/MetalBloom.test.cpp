@@ -100,15 +100,15 @@ void checkBloom(
     const BloomDraws& draws, const BloomSample& sample
 ) {
     SCOPED_TRACE(sample.name);
-    std::vector<ColorTextureDescription> colors{
-        {.width = sample.sourceSize.x, .height = sample.sourceSize.y}
+    FramePlan frame{
+        .colorTextures = {
+            {.width = sample.sourceSize.x, .height = sample.sourceSize.y}
+        },
     };
-    const BloomFilterInputs inputs{
-        .colorTextures = colors,
-        .source = {0},
-        .fullscreenTriangle = {1, 1},
-    };
-    const auto bloom = prepareBloomFilter(inputs, draws.shaders);
+    const auto bloom = Bloom::append(
+        frame,
+        {.source = {0}, .fullscreenTriangle = {1, 1}, .shaders = draws.shaders}
+    );
     ASSERT_TRUE(bloom) << bloom.error().message();
 
     sl::test::PassSequence graph;
@@ -125,21 +125,24 @@ void checkBloom(
             return draw(encoder, draws.source, blocks);
         }
     );
-    for (const auto& filter : bloom->passes) {
-        EXPECT_EQ(filter.texture.width, sample.reducedSize.x);
-        EXPECT_EQ(filter.texture.height, sample.reducedSize.y);
-        colors.push_back(filter.texture);
+    for (const auto& pass : frame.passes) {
+        const auto output = std::get<FrameColorId>(
+            pass.description.colorAttachments.at(0).target
+        );
+        const auto& texture = frame.colorTextures.at(output.value);
+        EXPECT_EQ(texture.width, sample.reducedSize.x);
+        EXPECT_EQ(texture.height, sample.reducedSize.y);
+        const auto& item = frame.items.at(pass.batches.at(0).firstItem);
         graph.addRenderPass(
-            filter.pass.description,
-            [&draws, &filter](
-                RenderPassEncoder& encoder,
-                std::span<const FrameTextureBinding> bindings
-            ) {
-                const auto& fullscreen =
-                    filter.item.shader == draws.shaders.extract ? draws.extract
-                                                                : draws.blur;
+            pass.description, [&draws, &item](
+                                  RenderPassEncoder& encoder,
+                                  std::span<const FrameTextureBinding> bindings
+                              ) {
+                const auto& fullscreen = item.shader == draws.shaders.extract
+                                             ? draws.extract
+                                             : draws.blur;
                 return drawFilteredColor(
-                    encoder, fullscreen, bindings, filter.item.parameters
+                    encoder, fullscreen, bindings, item.parameters
                 );
             }
         );
@@ -147,7 +150,7 @@ void checkBloom(
     graph.addRenderPass(
         {
             .colorAttachments = {{.target = SurfaceHandle{0}}},
-            .frameColorReads = {{bloom->output, "bloomSource"}},
+            .frameColorReads = {{*bloom, "bloomSource"}},
         },
         [&draws](
             RenderPassEncoder& encoder,
@@ -174,7 +177,7 @@ void checkBloom(
     MetalFrameTextures cache{resources};
     MetalRenderPassRecorder recorder{resources, commands, cache};
     test::ReadbackPassRecorder readback{recorder, resources, *commands, *pass};
-    const auto r = graph.record(readback, {}, colors);
+    const auto r = graph.record(readback, {}, frame.colorTextures);
     ASSERT_TRUE(r) << r.error().message();
     commands->commit();
     commands->waitUntilCompleted();

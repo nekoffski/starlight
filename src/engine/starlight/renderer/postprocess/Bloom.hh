@@ -1,7 +1,6 @@
 #pragma once
 
-#include <array>
-#include <span>
+#include <kcore/Concepts.hh>
 #include <variant>
 
 #include "starlight/renderer/frontend/RenderPath.hh"
@@ -21,30 +20,18 @@ struct BloomSettings {
 struct DisabledBloom {};
 using BloomMode = std::variant<DisabledBloom, BloomSettings>;
 
-Result<void> validateBloomStrength(f32 strength);
+class Bloom : public kc::StaticClass {
+   public:
+    struct Inputs {
+        FrameColorId source;
+        PrimitiveHandle fullscreenTriangle;
+        BloomFilterShaders shaders;
+    };
 
-struct BloomFilterInputs {
-    std::span<const ColorTextureDescription> colorTextures;
-    FrameColorId source;
-    u64 firstItem{0};
-    PrimitiveHandle fullscreenTriangle;
+    static Result<void> validateStrength(f32 strength);
+
+    /// Reads an earlier stored frame color and returns the final blur's ID.
+    static Result<FrameColorId> append(FramePlan& frame, const Inputs& inputs);
 };
-
-struct BloomFilterPass {
-    ColorTextureDescription texture;
-    PassPlan pass;
-    RenderItem item;
-};
-
-struct BloomFilterPlan {
-    std::array<BloomFilterPass, 3> passes;
-    FrameColorId output;
-};
-
-// Append the targets after inputs.colorTextures and the items at
-// inputs.firstItem. Record the filter passes in the returned order.
-Result<BloomFilterPlan> prepareBloomFilter(
-    const BloomFilterInputs& inputs, BloomFilterShaders shaders
-);
 
 }  // namespace sl

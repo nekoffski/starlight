@@ -17,14 +17,15 @@ from each valid pixel in a 2×2 source footprint and averages it into a half-siz
 image, with odd extents rounded up. The shader uses the maximum RGB channel with
 a threshold of 1 and a soft knee of 0.25. Horizontal and vertical passes
 blur that image using a nine-tap kernel and clamp at the image edges.
-[Bloom plan](../../../src/engine/starlight/renderer/postprocess/Bloom.cpp) ·
+[Bloom assembly](../../../src/engine/starlight/renderer/postprocess/Bloom.cpp) ·
 [Extraction shader](../../../assets/shaders/postprocess/bloom_extract.slang) ·
 [Blur shader](../../../assets/shaders/postprocess/bloom_blur.slang)
 
-Each pass is a stored [frame-local output](render-graph.md#frame-local-attachments)
-read by the next pass. The final pass supplies the bloom texture to tone mapping.
-When bloom is disabled, both texture inputs refer to scene color and zero bloom
-strength skips the second sample.
+As it appends each pass, `Bloom::append()` assigns the draw range and the
+[frame-local output](render-graph.md#frame-local-attachments) that the next
+pass reads. It returns the final output ID for tone mapping. When bloom is
+disabled, both tone-mapping inputs refer to scene color and zero bloom strength
+skips the second sample.
 [Forward composition](../../../src/engine/starlight/renderer/frontend/ForwardRenderPath.cpp)
 
 ## Tone mapping

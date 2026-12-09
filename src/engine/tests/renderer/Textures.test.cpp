@@ -1307,51 +1307,82 @@ TEST(RenderViews, RejectsUndeclaredFrameDepthReadsAndWritesBeforeQueueing) {
     }
 }
 
-TEST(Bloom, PlansFiltersAfterExistingFrameTargetsAndItems) {
+TEST(Bloom, AppendsFiltersAfterExistingFrameTargetsAndItems) {
     using namespace sl;
-    constexpr std::array colors{
-        ColorTextureDescription{.width = 64, .height = 64},
-        ColorTextureDescription{.width = 9, .height = 7},
-    };
-    const BloomFilterShaders shaders{.extract = {1, 1}, .blur = {2, 1}};
+    constexpr BloomFilterShaders shaders{.extract = {1, 1}, .blur = {2, 1}};
     constexpr PrimitiveHandle triangle{3, 1};
     constexpr u64 firstItem = 5;
-    BloomFilterInputs inputs{
-        .colorTextures = colors,
-        .source = {1},
-        .firstItem = firstItem,
-        .fullscreenTriangle = triangle,
+    constexpr FrameColorId source{1};
+    constexpr ShaderHandle sceneShader{4, 1};
+    FramePlan frame{
+        .passes = {{
+            .description =
+                {
+                    .colorAttachments =
+                        {{.target = source, .loadOp = LoadOp::clear}},
+                },
+            .batches = {{.firstItem = 0, .itemCount = firstItem}},
+        }},
+        .colorTextures = {
+            {.width = 64, .height = 64}, {.width = 9, .height = 7}
+        },
     };
-    const auto plan = prepareBloomFilter(inputs, shaders);
-    ASSERT_TRUE(plan) << plan.error().message();
-    EXPECT_EQ(plan->output, FrameColorId{4});
+    frame.items.resize(firstItem, RenderItem{.shader = sceneShader});
+
+    Bloom::Inputs inputs{
+        .source = {2}, .fullscreenTriangle = triangle, .shaders = shaders
+    };
+    const auto missing = Bloom::append(frame, inputs);
+    ASSERT_FALSE(missing);
+    EXPECT_EQ(missing.error().message(), "Undeclared bloom source");
+    ASSERT_EQ(frame.colorTextures.size(), 2);
+    ASSERT_EQ(frame.items.size(), firstItem);
+    ASSERT_EQ(frame.passes.size(), 1);
+
+    inputs.source = source;
+    const auto bloom = Bloom::append(frame, inputs);
+    ASSERT_TRUE(bloom) << bloom.error().message();
+    EXPECT_EQ(*bloom, FrameColorId{4});
+    ASSERT_EQ(frame.colorTextures.size(), 5);
+    ASSERT_EQ(frame.items.size(), firstItem + 3);
+    ASSERT_EQ(frame.passes.size(), 4);
+    EXPECT_EQ(frame.items[firstItem - 1].shader, sceneShader);
     const std::array expectedShaders{
         shaders.extract, shaders.blur, shaders.blur
     };
-    for (size_t i = 0; i < plan->passes.size(); ++i) {
-        const auto& filter = plan->passes[i];
-        EXPECT_EQ(
-            filter.texture, (ColorTextureDescription{.width = 5, .height = 4})
-        );
-        const auto& outputs = filter.pass.description.colorAttachments;
+    for (size_t i = 0; i < expectedShaders.size(); ++i) {
+        const auto& pass = frame.passes[i + 1];
+        const auto& outputs = pass.description.colorAttachments;
         ASSERT_EQ(outputs.size(), 1);
+        const auto* output = std::get_if<FrameColorId>(&outputs.front().target);
+        ASSERT_NE(output, nullptr);
+        ASSERT_EQ(*output, FrameColorId{2 + i});
         EXPECT_EQ(
-            std::get<FrameColorId>(outputs.front().target), FrameColorId{2 + i}
+            frame.colorTextures[output->value],
+            (ColorTextureDescription{.width = 5, .height = 4})
         );
-        const auto& reads = filter.pass.description.frameColorReads;
+        const auto& reads = pass.description.frameColorReads;
         ASSERT_EQ(reads.size(), 1);
         EXPECT_EQ(reads.front().id, FrameColorId{1 + i});
-        EXPECT_EQ(filter.pass.batches.at(0).firstItem, firstItem + i);
-        EXPECT_EQ(filter.pass.batches.at(0).itemCount, 1);
-        EXPECT_EQ(filter.item.shader, expectedShaders[i]);
-        ASSERT_EQ(filter.item.primitives.size(), 1);
-        EXPECT_EQ(filter.item.primitives.front().primitive, triangle);
+        ASSERT_EQ(pass.batches.size(), 1);
+        const auto& batch = pass.batches.front();
+        ASSERT_EQ(batch.firstItem, firstItem + i);
+        EXPECT_EQ(batch.itemCount, 1);
+        const auto& item = frame.items[batch.firstItem];
+        EXPECT_EQ(item.shader, expectedShaders[i]);
+        ASSERT_EQ(item.primitives.size(), 1);
+        EXPECT_EQ(item.primitives.front().primitive, triangle);
     }
-
-    inputs.source = {2};
-    const auto missing = prepareBloomFilter(inputs, shaders);
-    ASSERT_FALSE(missing);
-    EXPECT_EQ(missing.error().message(), "Undeclared bloom source");
+    EXPECT_TRUE(frame.items[firstItem].parameters.empty());
+    const std::array blurAxes{Vec4i{1, 0, 0, 0}, Vec4i{0, 1, 0, 0}};
+    for (size_t i = 0; i < blurAxes.size(); ++i) {
+        const auto& parameters = frame.items[firstItem + 1 + i].parameters;
+        const auto axis =
+            ShaderParameterBlock::fromValue("bloomAxis", blurAxes[i]);
+        ASSERT_EQ(parameters.size(), 1);
+        EXPECT_EQ(parameters.front().name, axis.name);
+        EXPECT_EQ(parameters.front().bytes, axis.bytes);
+    }
 }
 
 TEST(ToneMapping, ValidatesExposureBeforePreparingTheDraw) {
@@ -2595,7 +2626,13 @@ TEST(ForwardSkybox, DrawsIntoHdrBeforeBloomAndPreservesShadowPasses) {
             frame->passes[2].description.frameColorReads.front().id,
             FrameColorId{0}
         );
-        EXPECT_EQ(frame->passes.back().description.colorAttachments.size(), 1);
+        const auto& composite = frame->passes.back();
+        EXPECT_EQ(composite.description.colorAttachments.size(), 1);
+        const auto& compositeReads = composite.description.frameColorReads;
+        ASSERT_EQ(compositeReads.size(), 2);
+        EXPECT_EQ(compositeReads[0].id, FrameColorId{0});
+        const FrameColorId bloomInput{bloom ? 3u : 0u};
+        EXPECT_EQ(compositeReads[1].id, bloomInput);
     }
 }
 
