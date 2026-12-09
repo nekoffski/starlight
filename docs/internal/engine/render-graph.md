@@ -41,12 +41,13 @@ slot, as in the HDR scene and bloom passes.
 [Color slot declaration](../../../src/engine/starlight/renderer/frontend/graph/FramePass.hh) ·
 [Bloom filter passes](../../../src/engine/starlight/renderer/postprocess/Bloom.cpp)
 
-The texture tracker stores one write status per subresource in a frame-wide
-table. Every 2D texture uses one entry and a cube uses six. A read requires
-every entry for its texture to have been stored in the same recording. The
-tracker rejects reading the active depth attachment. Metal allocates or
-reuses textures from the current frame slot. A reused handle still needs a
-successful store in this recording.
+Acceptance checks depth reads against earlier declared stores and rejects
+duplicate writes and reads of the active depth attachment. The write table
+has one entry per 2D texture and one per cube face. Recording uses the same
+layout to track actual stores and checks feedback against the resolved
+texture handle. A reader needs a successful store of every entry for its
+texture. Metal allocates or reuses textures from the current frame slot.
+[Declaration checks](../../../src/engine/starlight/renderer/frontend/graph/FramePassValidation.cpp) ·
 [Texture tracking](../../../src/engine/starlight/renderer/frontend/graph/FrameTextures.cpp) ·
 [Depth validation tests](../../../src/engine/tests/renderer/Depth.test.cpp) ·
 [Metal frame textures](../../../src/engine/starlight/platform/metal/MetalFrameTextures.cpp)

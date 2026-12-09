@@ -19,10 +19,10 @@ class PassSequence {
         std::span<const DepthTextureDescription> depth = {},
         std::span<const ColorTextureDescription> color = {}
     ) const {
-        FrameColorValidation validation{color, depth};
+        FramePassValidation validation{color, depth};
         FramePassRecorder passes{recorder, depth, color};
         for (const auto& pass : m_passes) {
-            if (const auto r = validation.validatePass(pass.description);
+            if (const auto r = validation.validateColor(pass.description);
                 not r) {
                 return r;
             }

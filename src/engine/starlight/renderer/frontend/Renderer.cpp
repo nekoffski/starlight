@@ -201,12 +201,17 @@ Result<void> Renderer::validateFrame(const FramePlan& frame) {
             );
         }
     }
-    FrameColorValidation colorPlan{frame.colorTextures, frame.depthTextures};
+    FramePassValidation attachments{frame.colorTextures, frame.depthTextures};
     for (const auto& pass : frame.passes) {
-        if (const auto r = colorPlan.validatePass(pass.description); not r) {
+        if (const auto r = attachments.validateColor(pass.description); not r) {
             return r;
         }
-        if (const auto r = validatePass(pass, frame); not r) {
+        const auto depthFormat = attachments.validateDepth(pass.description);
+        if (not depthFormat) {
+            return Error::unexpected(depthFormat.error());
+        }
+        const auto r = validatePass(pass, frame.items.size(), *depthFormat);
+        if (not r) {
             return r;
         }
     }
@@ -224,7 +229,7 @@ Result<void> Renderer::validateFrame(const FramePlan& frame) {
 }
 
 Result<void> Renderer::validatePass(
-    const PassPlan& pass, const FramePlan& frame
+    const PassPlan& pass, u64 itemCount, Opt<DepthFormat> depthFormat
 ) const {
     const auto& description = pass.description;
     const bool hasColor = not description.colorAttachments.empty();
@@ -233,24 +238,9 @@ Result<void> Renderer::validatePass(
             kc::ErrorCode::invalidArgument, "Render pass requires an attachment"
         );
     }
-    const auto& depth = description.depthAttachment;
-    Opt<DepthFormat> depthFormat;
-    if (depth) {
-        const auto format = depth->checkedFormat(frame.depthTextures);
-        if (not format) {
-            return Error::unexpected(format.error());
-        }
-        depthFormat = *format;
-    }
-    const auto r =
-        validateDrawBatches(pass.batches, frame.items.size(), depthFormat);
+    const auto r = validateDrawBatches(pass.batches, itemCount, depthFormat);
     if (not r) {
         return r;
-    }
-    for (const auto& read : description.frameDepthReads) {
-        if (const auto r = read.validate(frame.depthTextures); not r) {
-            return r;
-        }
     }
     for (const auto& attachment : description.colorAttachments) {
         const auto* surface = std::get_if<SurfaceHandle>(&attachment.target);

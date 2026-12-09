@@ -64,7 +64,7 @@ class Renderer : public kc::NonCopyable, public kc::NonMovable {
    private:
     Result<void> validateFrame(const FramePlan& frame);
     Result<void> validatePass(
-        const PassPlan& pass, const FramePlan& frame
+        const PassPlan& pass, u64 itemCount, Opt<DepthFormat> depthFormat
     ) const;
     Result<void> validateItem(const FramePlan& frame, u64 itemIndex);
     Result<void> validateSampledResourceBindings(

@@ -13,6 +13,15 @@ enum class UnavailableSurfacePolicy { fail, skipPass };
 /// Index into `FramePlan::depthTextures`.
 struct FrameDepthId {
     u64 value;
+
+    bool operator==(const FrameDepthId&) const = default;
+};
+
+/// Addresses one writable part of a frame depth texture. A 2D texture uses
+/// index zero and a cube uses the face index.
+struct FrameDepthSubresource {
+    FrameDepthId id;
+    u32 index;
 };
 
 /// Selects the depth buffer paired with the pass's window color attachment.
@@ -41,7 +50,7 @@ struct PassDepth {
 
     /// Window depth yields `nullopt` because the color attachment selects
     /// its window.
-    Opt<FrameDepthId> frameTextureId() const;
+    Opt<FrameDepthSubresource> frameSubresource() const;
 
     /// Validates a frame-texture write before looking up its declared format.
     /// Window depth uses the fixed surface depth format.

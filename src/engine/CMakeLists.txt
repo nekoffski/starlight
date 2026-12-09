@@ -45,6 +45,7 @@ add_library(starlight STATIC
     "starlight/renderer/frontend/RendererResourcePool.cpp"
     "starlight/renderer/frontend/graph/FramePassValidation.cpp"
     "starlight/renderer/frontend/graph/FramePassRecorder.cpp"
+    "starlight/renderer/frontend/graph/FrameTextureWrites.cpp"
     "starlight/renderer/frontend/graph/FrameTextures.cpp"
     "starlight/renderer/postprocess/ToneMapping.cpp"
     "starlight/renderer/postprocess/Bloom.cpp"

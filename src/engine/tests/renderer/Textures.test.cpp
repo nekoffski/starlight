@@ -8,6 +8,7 @@
 #include <fstream>
 #include <future>
 #include <glm/ext/matrix_clip_space.hpp>
+#include <initializer_list>
 #include <kcore/Functional.hh>
 #include <limits>
 #include <string_view>
@@ -1127,36 +1128,142 @@ TEST(RenderViews, RecordsOrderedBatchesWithDifferentDepthStatesInOnePass) {
     EXPECT_EQ(device.frame.bindings[1].back().bytes, shared.bytes);
 }
 
-TEST(RenderViews, ChecksFrameDepthReadsBeforeRecordingTheConsumer) {
+class DepthDependencyPath final : public sl::RenderPath {
+   public:
+    sl::FramePlan frame;
+
+    sl::Result<sl::FramePlan> prepare(
+        sl::RenderRequest, const ShaderLookup&
+    ) const override {
+        return frame;
+    }
+};
+
+TEST(RenderViews, RejectsInvalidFrameDepthDependenciesBeforeQueueing) {
     using namespace sl;
-    class ReadingPath final : public RenderPath {
-       public:
-        Result<FramePlan> prepare(
-            RenderRequest request, const ShaderLookup& lookupShader
-        ) const override {
-            auto frame =
-                ForwardRenderPath{}.prepare(std::move(request), lookupShader);
-            if (frame && not frame->passes.empty()) {
-                const FrameDepthId depth{frame->depthTextures.size()};
-                frame->depthTextures.push_back({.width = 8, .height = 8});
-                frame->passes.front().description.frameDepthReads = {
-                    {depth, "depthIndex"}
-                };
-            }
-            return frame;
-        }
+    constexpr FrameDepthId id{0};
+    constexpr DepthTextureDescription texture{.width = 8, .height = 8};
+    constexpr DepthTextureDescription cube{
+        .width = 8, .height = 8, .shape = TextureShape::cube
+    };
+    const FramePassDescription writer{
+        .depthAttachment = PassDepth{.target = Depth2D{id}}
+    };
+    const FramePassDescription reader{
+        .colorAttachments = {{.target = SurfaceHandle{0}}},
+        .frameDepthReads = {{id, "depthIndex"}},
     };
 
     RecordingDevice device;
     Renderer renderer{{}, device};
-    ASSERT_TRUE(renderer.submit(
-        {.views = {{.target = SurfaceHandle{0}}}}, ReadingPath{}
-    ));
-    EXPECT_EQ(renderer.processPendingFrame(), sl::FrameProgress::consumed);
-    EXPECT_TRUE(device.frame.targets.empty());
-    EXPECT_TRUE(device.frame.depthAcquisitions.empty());
-    EXPECT_EQ(device.recordingError.code(), kc::ErrorCode::invalidArgument);
-    EXPECT_EQ(device.recordingError.message(), "Missing frame depth output: 0");
+    const auto rejects = [&](std::initializer_list<FramePassDescription> passes,
+                             DepthTextureDescription description,
+                             std::string_view message) {
+        SCOPED_TRACE(message);
+        DepthDependencyPath path;
+        path.frame.depthTextures = {description};
+        for (const auto& pass : passes) {
+            path.frame.passes.push_back({.description = pass});
+        }
+        const auto r = renderer.submit({}, path);
+        ASSERT_FALSE(r);
+        EXPECT_EQ(r.error().code(), kc::ErrorCode::invalidArgument);
+        EXPECT_EQ(r.error().message(), message);
+        EXPECT_EQ(
+            renderer.processPendingFrame(), FrameProgress::noPendingFrame
+        );
+        EXPECT_TRUE(device.frame.depthAcquisitions.empty());
+    };
+
+    rejects(
+        {reader}, texture,
+        "Frame depth read requires an earlier storing pass: 0"
+    );
+    rejects(
+        {reader, writer}, texture,
+        "Frame depth read requires an earlier storing pass: 0"
+    );
+    auto discarded = writer;
+    discarded.depthAttachment->storeOp = StoreOp::discard;
+    rejects(
+        {discarded, reader}, texture,
+        "Frame depth read requires an earlier storing pass: 0"
+    );
+    rejects({discarded, writer}, texture, "Conflicting frame depth output: 0");
+
+    auto feedback = writer;
+    feedback.frameDepthReads = reader.frameDepthReads;
+    rejects(
+        {feedback}, texture, "Render pass samples its own depth attachment"
+    );
+
+    const FramePassDescription face{
+        .depthAttachment =
+            PassDepth{.target = CubeFaceDepth{id, CubeFace::positiveX}}
+    };
+    auto cubeReader = reader;
+    cubeReader.frameDepthReads.front().expectedShape = TextureShape::cube;
+    rejects(
+        {face, cubeReader}, cube,
+        "Frame depth cube requires six declared storing faces: 0"
+    );
+    rejects({face, face}, cube, "Conflicting frame depth output: 0");
+}
+
+TEST(RenderViews, ChecksActualCubeStoresAfterAcceptingAllDeclaredFaces) {
+    using namespace sl;
+    constexpr FrameDepthId id{0};
+    DepthDependencyPath path;
+    path.frame.depthTextures = {
+        {.width = 8, .height = 8, .shape = TextureShape::cube},
+    };
+    for (u32 face = 0; face < cubeFaceCount; ++face) {
+        FramePassDescription writer{
+            .depthAttachment = PassDepth{
+                .target = CubeFaceDepth{id, static_cast<CubeFace>(face)}
+            },
+        };
+        if (face == 0) {
+            writer.colorAttachments = {{.target = SurfaceHandle{1}}};
+            writer.unavailableSurface = UnavailableSurfacePolicy::skipPass;
+        }
+        path.frame.passes.push_back({.description = std::move(writer)});
+    }
+    path.frame.passes.push_back({
+        .description = {
+            .colorAttachments = {{.target = SurfaceHandle{0}}},
+            .frameDepthReads = {{id, "cubeDepth", TextureShape::cube}},
+        },
+    });
+
+    for (const bool skipWriter : {false, true}) {
+        SCOPED_TRACE(skipWriter);
+        RecordingDevice device;
+        if (skipWriter) {
+            device.frame.unavailableTarget = SurfaceHandle{1};
+        }
+        Renderer renderer{{}, device};
+        ASSERT_TRUE(renderer.submit({}, path));
+        EXPECT_TRUE(device.frame.depthAcquisitions.empty());
+        EXPECT_EQ(renderer.processPendingFrame(), FrameProgress::consumed);
+        EXPECT_EQ(device.frame.depthAcquisitions.size(), 1);
+        if (skipWriter) {
+            EXPECT_EQ(
+                device.recordingError.message(),
+                "Frame depth cube requires six stored faces: 0"
+            );
+            EXPECT_EQ(
+                device.frame.targets,
+                (std::vector<RenderTarget>{SurfaceHandle{1}})
+            );
+        } else {
+            EXPECT_FALSE(device.recordingError.valid());
+            EXPECT_EQ(
+                device.frame.targets,
+                (std::vector<RenderTarget>{SurfaceHandle{1}, SurfaceHandle{0}})
+            );
+        }
+    }
 }
 
 TEST(RenderViews, RejectsUndeclaredFrameDepthReadsAndWritesBeforeQueueing) {

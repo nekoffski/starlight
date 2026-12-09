@@ -24,13 +24,12 @@ Result<DepthAttachmentWrite> resolveDepth(
         .clearDepth = depth.clearDepth,
         .storeOp = depth.storeOp,
     };
-    const auto id = depth.frameTextureId();
-    if (not id) {
+    const auto subresource = depth.frameSubresource();
+    if (not subresource) {
         return DepthAttachmentWrite{.attachment = attachment};
     }
     const auto* cube = std::get_if<CubeFaceDepth>(&depth.target);
-    const auto write =
-        textures.beginDepthWrite(*id, cube ? u32(cube->face) : 0u);
+    const auto write = textures.beginDepthWrite(*subresource);
     if (not write) {
         return Error::unexpected(write.error());
     }

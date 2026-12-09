@@ -2,12 +2,10 @@
 
 #include <kcore/Concepts.hh>
 
-#include "FramePass.hh"
+#include "FrameTextureWrites.hh"
 #include "starlight/renderer/rhi/RenderPassRecorder.hh"
 
 namespace sl {
-
-enum class WriteStatus : u8 { unwritten, attempted, stored };
 
 /// Carries the acquired handle and the exact subresource reserved by this pass.
 /// Its status reference belongs to the frame's texture table, so completion
@@ -34,7 +32,9 @@ class FrameTextures : public kc::NonCopyable, public kc::NonMovable {
     /// Reserves the whole 2D texture at part zero or the selected cube face.
     /// The caller validates the ID and part first. A duplicate attempt fails
     /// even if the earlier writer skipped or discarded its result.
-    Result<FrameTextureWrite> beginDepthWrite(FrameDepthId id, u32 part);
+    Result<FrameTextureWrite> beginDepthWrite(
+        FrameDepthSubresource subresource
+    );
 
     /// Acquires the attachment for a color writer. The caller validates that
     /// the ID is in range and has a single declared writer.
@@ -51,20 +51,12 @@ class FrameTextures : public kc::NonCopyable, public kc::NonMovable {
     Result<TextureHandle> readColor(FrameColorId id) const;
 
    private:
-    /// Locates a texture's range in `m_writes`. The handle is empty until a
-    /// writer acquires the texture for this recording.
-    struct Texture {
-        Opt<TextureHandle> handle;
-        size_t firstWrite{0};
-        u32 writeCount{1};
-    };
-
     RenderPassRecorder& m_recorder;
     std::span<const DepthTextureDescription> m_depthDescriptions;
     std::span<const ColorTextureDescription> m_colorDescriptions;
-    std::vector<Texture> m_depth;
-    std::vector<Texture> m_color;
-    std::vector<WriteStatus> m_writes;
+    std::vector<Opt<TextureHandle>> m_depth;
+    std::vector<Opt<TextureHandle>> m_color;
+    FrameTextureWrites m_writes;
 };
 
 }  // namespace sl

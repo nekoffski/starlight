@@ -14,8 +14,8 @@ Result<void> validateFrameColorDepth(
         return {};
     }
     const auto& depth = *pass.depthAttachment;
-    const auto id = depth.frameTextureId();
-    if (not id) {
+    const auto subresource = depth.frameSubresource();
+    if (not subresource) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument,
             "Frame color output cannot use surface depth"
@@ -25,7 +25,7 @@ Result<void> validateFrameColorDepth(
     if (const auto r = depth.checkedFormat(depthTextures); not r) {
         return Error::unexpected(r.error());
     }
-    const auto& texture = depthTextures[id->value];
+    const auto& texture = depthTextures[subresource->id.value];
     const bool matchingExtent =
         texture.width == color.width && texture.height == color.height;
     if (not matchingExtent) {
@@ -39,12 +39,12 @@ Result<void> validateFrameColorDepth(
 
 }  // namespace
 
-Opt<FrameDepthId> PassDepth::frameTextureId() const {
+Opt<FrameDepthSubresource> PassDepth::frameSubresource() const {
     if (const auto* flat = std::get_if<Depth2D>(&target)) {
-        return flat->id;
+        return FrameDepthSubresource{.id = flat->id, .index = 0};
     }
     if (const auto* cube = std::get_if<CubeFaceDepth>(&target)) {
-        return cube->id;
+        return FrameDepthSubresource{.id = cube->id, .index = u32(cube->face)};
     }
     return {};
 }
@@ -52,14 +52,15 @@ Opt<FrameDepthId> PassDepth::frameTextureId() const {
 Result<DepthFormat> PassDepth::checkedFormat(
     std::span<const DepthTextureDescription> depthTextures
 ) const {
-    const auto id = frameTextureId();
-    if (not id) {
+    const auto subresource = frameSubresource();
+    if (not subresource) {
         return DepthFormat::depth32float;
     }
-    if (id->value >= depthTextures.size()) {
+    const auto index = subresource->id.value;
+    if (index >= depthTextures.size()) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument,
-            "Undeclared frame depth texture: {}", id->value
+            "Undeclared frame depth texture: {}", index
         );
     }
     if (not std::isfinite(clearDepth) || clearDepth < 0.0f ||
@@ -68,17 +69,17 @@ Result<DepthFormat> PassDepth::checkedFormat(
             kc::ErrorCode::invalidArgument, "Invalid depth clear value"
         );
     }
-    const auto& texture = depthTextures[id->value];
-    const auto* cube = std::get_if<CubeFaceDepth>(&target);
+    const auto& texture = depthTextures[index];
+    const bool cube = std::holds_alternative<CubeFaceDepth>(target);
     const auto targetShape =
         cube ? TextureShape::cube : TextureShape::texture2D;
     if (texture.shape != targetShape) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument,
-            "Frame depth output shape mismatch: {}", id->value
+            "Frame depth output shape mismatch: {}", index
         );
     }
-    if (cube && u32(cube->face) >= cubeFaceCount) {
+    if (cube && subresource->index >= cubeFaceCount) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument, "Invalid frame depth cube face"
         );
@@ -115,15 +116,15 @@ Result<void> FrameDepthRead::validate(
     return {};
 }
 
-FrameColorValidation::FrameColorValidation(
-    std::span<const ColorTextureDescription> descriptions,
+FramePassValidation::FramePassValidation(
+    std::span<const ColorTextureDescription> colorTextures,
     std::span<const DepthTextureDescription> depthTextures
 )
-    : m_descriptions(descriptions),
+    : m_colorTextures(colorTextures),
       m_depthTextures(depthTextures),
-      m_writes(descriptions.size()) {}
+      m_writes(depthTextures, colorTextures.size()) {}
 
-Result<void> FrameColorValidation::validatePass(
+Result<void> FramePassValidation::validateColor(
     const FramePassDescription& pass
 ) {
     const auto output = std::ranges::find_if(
@@ -135,8 +136,8 @@ Result<void> FrameColorValidation::validatePass(
                                ? nullptr
                                : std::get_if<FrameColorId>(&output->target);
     for (const auto& read : pass.frameColorReads) {
-        const auto index = read.id.value;
-        if (index >= m_descriptions.size() || read.parameterName.empty()) {
+        if (read.id.value >= m_colorTextures.size() ||
+            read.parameterName.empty()) {
             return Error::unexpected(
                 kc::ErrorCode::invalidArgument, "Invalid frame color read"
             );
@@ -147,7 +148,7 @@ Result<void> FrameColorValidation::validatePass(
                 "Render pass samples its own frame color attachment"
             );
         }
-        if (m_writes[index] != StoreOp::store) {
+        if (m_writes.color(read.id) != WriteStatus::stored) {
             return Error::unexpected(
                 kc::ErrorCode::invalidArgument,
                 "Frame color read requires an earlier storing pass"
@@ -159,9 +160,10 @@ Result<void> FrameColorValidation::validatePass(
         return {};
     }
     const auto index = outputId->value;
-    const bool availableOutput = index < m_descriptions.size() &&
-                                 not m_writes[index] &&
-                                 pass.colorAttachments.size() == 1;
+    const bool availableOutput =
+        index < m_colorTextures.size() &&
+        m_writes.color(*outputId) == WriteStatus::unwritten &&
+        pass.colorAttachments.size() == 1;
     const bool validStoreOp = output->storeOp == StoreOp::store ||
                               output->storeOp == StoreOp::discard;
     const bool validClear =
@@ -172,7 +174,7 @@ Result<void> FrameColorValidation::validatePass(
         );
     }
 
-    const auto& color = m_descriptions[index];
+    const auto& color = m_colorTextures[index];
     if (const auto r = color.validate(); not r) {
         return r;
     }
@@ -181,8 +183,65 @@ Result<void> FrameColorValidation::validatePass(
         return r;
     }
 
-    m_writes[index] = output->storeOp;
+    m_writes.color(*outputId) = output->storeOp == StoreOp::store
+                                    ? WriteStatus::stored
+                                    : WriteStatus::attempted;
     return {};
+}
+
+Result<Opt<DepthFormat>> FramePassValidation::validateDepth(
+    const FramePassDescription& pass
+) {
+    Opt<DepthFormat> format;
+    Opt<FrameDepthSubresource> output;
+    if (const auto& depth = pass.depthAttachment) {
+        const auto checked = depth->checkedFormat(m_depthTextures);
+        if (not checked) {
+            return Error::unexpected(checked.error());
+        }
+        format = *checked;
+        output = depth->frameSubresource();
+    }
+
+    for (const auto& read : pass.frameDepthReads) {
+        if (const auto r = read.validate(m_depthTextures); not r) {
+            return Error::unexpected(r.error());
+        }
+        if (output && output->id == read.id) {
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument,
+                "Render pass samples its own depth attachment"
+            );
+        }
+        if (not m_writes.depthStored(read.id)) {
+            if (read.expectedShape == TextureShape::cube) {
+                return Error::unexpected(
+                    kc::ErrorCode::invalidArgument,
+                    "Frame depth cube requires six declared storing faces: {}",
+                    read.id.value
+                );
+            }
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument,
+                "Frame depth read requires an earlier storing pass: {}",
+                read.id.value
+            );
+        }
+    }
+
+    if (output) {
+        auto& write = m_writes.depth(*output);
+        if (write != WriteStatus::unwritten) {
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument,
+                "Conflicting frame depth output: {}", output->id.value
+            );
+        }
+        write = pass.depthAttachment->storeOp == StoreOp::store
+                    ? WriteStatus::stored
+                    : WriteStatus::attempted;
+    }
+    return format;
 }
 
 }  // namespace sl
