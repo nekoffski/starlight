@@ -4,7 +4,8 @@
 
 namespace sl {
 
-Result<ForwardLightingParameters> ForwardLightingParameters::fromLights(
+Result<ForwardDirectionalLightParameters>
+ForwardDirectionalLightParameters::fromLights(
     std::span<const DirectionalLightRef> lights
 ) {
     if (lights.size() > 1) {
@@ -14,7 +15,7 @@ Result<ForwardLightingParameters> ForwardLightingParameters::fromLights(
         );
     }
     if (lights.empty()) {
-        return ForwardLightingParameters{};
+        return ForwardDirectionalLightParameters{};
     }
     if (not lights.front()) {
         return Error::unexpected(
@@ -30,7 +31,7 @@ Result<ForwardLightingParameters> ForwardLightingParameters::fromLights(
     const glm::dvec3 direction{light.directionTo};
     const auto length = std::hypot(direction.x, direction.y, direction.z);
 
-    return ForwardLightingParameters{
+    return ForwardDirectionalLightParameters{
         .directionTo = Vec3f{direction / length}, .intensity = light.intensity
     };
 }

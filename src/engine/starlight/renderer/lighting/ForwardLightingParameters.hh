@@ -10,19 +10,19 @@
 
 namespace sl {
 
-struct ForwardLightingParameters {
+struct ForwardDirectionalLightParameters {
     static constexpr std::string_view blockName = "forwardLighting";
 
     Vec3f directionTo{0.0f};
     f32 intensity{0.0f};
 
-    static Result<ForwardLightingParameters> fromLights(
+    static Result<ForwardDirectionalLightParameters> fromLights(
         std::span<const DirectionalLightRef> lights
     );
 };
 
-static_assert(offsetof(ForwardLightingParameters, intensity) == 12);
-static_assert(sizeof(ForwardLightingParameters) == 16);
+static_assert(offsetof(ForwardDirectionalLightParameters, intensity) == 12);
+static_assert(sizeof(ForwardDirectionalLightParameters) == 16);
 
 struct ForwardPointLightParameters {
     static constexpr std::string_view blockName = "forwardPointLight";

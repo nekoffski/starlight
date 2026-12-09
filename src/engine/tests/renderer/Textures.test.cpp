@@ -2315,30 +2315,64 @@ TEST(
             if (not point) {
                 pointLight.castsShadows = false;
             }
-            request.views.push_back({.target = SurfaceHandle{1}});
+            auto secondCamera = *request.views.front().camera;
+            secondCamera.worldToView =
+                glm::translate(Mat4f{1.0f}, Vec3f{5, 0, 0});
+            request.views.push_back(
+                {.target = SurfaceHandle{1}, .camera = secondCamera}
+            );
+            request.views.push_back({.target = SurfaceHandle{2}});
             const auto frame = prepareShadowFrame(request, programs, settings);
             ASSERT_TRUE(frame) << frame.error().message();
             ASSERT_EQ(
-                frame->depthTextures.size(), unsigned(point) + unsigned(sun)
+                frame->depthTextures.size(),
+                unsigned(point) + 2u * unsigned(sun)
             );
             ASSERT_EQ(
-                frame->passes.size(), 2u + 6u * unsigned(point) + unsigned(sun)
+                frame->passes.size(),
+                3u + 6u * unsigned(point) + 2u * unsigned(sun)
             );
 
-            const auto& cameraView =
-                frame->passes[6u * unsigned(point) + unsigned(sun)];
+            const auto firstCameraPass = 6u * unsigned(point) + unsigned(sun);
+            const auto secondCameraPass = firstCameraPass + 1u + unsigned(sun);
+            const auto& cameraView = frame->passes[firstCameraPass];
+            const auto& secondCameraView = frame->passes[secondCameraPass];
             const auto& otherView = frame->passes.back();
+            const std::array cameraPasses{firstCameraPass, secondCameraPass};
+            for (size_t i = 0; i < cameraPasses.size(); ++i) {
+                const auto passIndex = cameraPasses[i];
+                const auto& pass = frame->passes[passIndex];
+                const auto& reads = pass.description.frameDepthReads;
+                ASSERT_EQ(reads.size(), unsigned(sun) + unsigned(point));
+                EXPECT_EQ(
+                    frame->items[pass.batches.at(0).firstItem].shader,
+                    sun || point ? shadowedLitShader : litShader
+                );
+                if (sun) {
+                    const auto& shadow = frame->passes[passIndex - 1];
+                    ASSERT_TRUE(shadow.description.depthAttachment);
+                    const FrameDepthId depth{unsigned(point) + i};
+                    EXPECT_EQ(reads.front().id, depth);
+                    EXPECT_EQ(
+                        shadow.batches.at(0).firstItem,
+                        frame->passes.front().batches.at(0).firstItem
+                    );
+                    EXPECT_EQ(
+                        std::get<Depth2D>(
+                            shadow.description.depthAttachment->target
+                        )
+                            .id,
+                        depth
+                    );
+                }
+            }
+            const auto& cameraLessReceiver =
+                frame->items.at(otherView.batches.at(0).firstItem);
             EXPECT_EQ(
-                cameraView.description.frameDepthReads.size(),
-                unsigned(sun) + unsigned(point)
+                cameraLessReceiver.shader, point ? shadowedLitShader : litShader
             );
             EXPECT_EQ(
-                frame->items[cameraView.batches.at(0).firstItem].shader,
-                sun || point ? shadowedLitShader : litShader
-            );
-            EXPECT_EQ(
-                frame->items[otherView.batches.at(0).firstItem].shader,
-                point ? shadowedLitShader : litShader
+                otherView.description.frameDepthReads.size(), unsigned(point)
             );
             EXPECT_EQ(frame->resources.samplers.size(), unsigned(point));
             if (not point) {
@@ -2370,21 +2404,44 @@ TEST(
                 EXPECT_EQ(read.parameterName, "pointShadowDepth");
             };
             checkCubeRead(cameraView);
+            checkCubeRead(secondCameraView);
             checkCubeRead(otherView);
+            EXPECT_FALSE(
+                std::ranges::contains(
+                    otherView.parameters, "pointShadowDepth",
+                    &ShaderParameterBlock::name
+                )
+            );
             EXPECT_EQ(
                 cameraView.batches.at(0).firstItem,
                 otherView.batches.at(0).firstItem
             );
-            const auto inactiveSun = std::ranges::find(
-                otherView.parameters, "shadowDepth", &ShaderParameterBlock::name
-            );
-            ASSERT_NE(inactiveSun, otherView.parameters.end());
             EXPECT_EQ(
-                inactiveSun->bytes, ShaderParameterBlock::fromValue(
-                                        "shadowDepth", FrameDepthTextureIndex{}
-                                    )
-                                        .bytes
+                cameraLessReceiver.sampledResources.samplers,
+                std::vector{testPointShadows.sampler}
             );
+            const PointShadowParameters configuredPoint{
+                .nearPlane = testPointShadows.nearPlane,
+                .receiverBias = testPointShadows.receiverBias,
+                .samplerIndex = testPointShadows.sampler.id,
+            };
+            const std::array expected{
+                ShaderParameterBlock::fromValue("shadowView", Mat4f{1.0f}),
+                ShaderParameterBlock::fromValue(
+                    "shadowDepth", FrameDepthTextureIndex{}
+                ),
+                ShaderParameterBlock::fromValue(
+                    "pointShadowParameters", configuredPoint
+                ),
+            };
+            for (const auto& block : expected) {
+                const auto found = std::ranges::find(
+                    otherView.parameters, block.name,
+                    &ShaderParameterBlock::name
+                );
+                ASSERT_NE(found, otherView.parameters.end());
+                EXPECT_EQ(found->bytes, block.bytes);
+            }
         }
     }
 }
@@ -2438,11 +2495,14 @@ TEST(ForwardShadows, AddsThePointSamplerOnlyToPointCapableReceivers) {
         pointReceiver, withPointShadowInputs(programs.at(litShader))
     );
     auto settings = testShadowSettings;
-    settings.shaders[pointColor].receiver = pointReceiver;
+    settings.shaders[pointColor] = {
+        .supportsRigidDepth = true, .receiver = pointReceiver
+    };
     settings.point = testPointShadows;
     auto request = shadowRequest(PrimitiveHandle{1, 1});
     auto pointItem = request.scene.items.front();
     pointItem.shader = pointColor;
+    pointItem.castsShadows = true;
     request.scene.items.push_back(std::move(pointItem));
     request.scene.pointLights.push_back(PointLight{.castsShadows = true});
 
@@ -2462,6 +2522,13 @@ TEST(ForwardShadows, AddsThePointSamplerOnlyToPointCapableReceivers) {
         point.sampledResources.samplers, (std::vector{testPointShadows.sampler})
     );
     EXPECT_EQ(frame->resources.samplers, point.sampledResources.samplers);
+
+    const auto& casterBatch = frame->passes.front().batches.at(0);
+    ASSERT_EQ(casterBatch.itemCount, 2);
+    const auto& pointCaster = frame->items.at(casterBatch.firstItem + 1);
+    EXPECT_EQ(pointCaster.shader, rigidDepthShader);
+    EXPECT_EQ(pointCaster.primitives, point.primitives);
+    EXPECT_TRUE(pointCaster.sampledResources.samplers.empty());
 }
 
 TEST(ForwardShadows, OmitsDepthWorkWithoutAConsumerOrContributingCaster) {
