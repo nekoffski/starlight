@@ -1385,45 +1385,66 @@ TEST(Bloom, AppendsFiltersAfterExistingFrameTargetsAndItems) {
     }
 }
 
-TEST(ToneMapping, ValidatesExposureBeforePreparingTheDraw) {
+TEST(ToneMapping, ValidatesExposureBeforeAppendingTheDraw) {
     using namespace sl;
     constexpr auto belowRange = 1.0f / 32.0f;
-    const ToneMappingInputs inputs{
-        .destination = {0}, .sceneColor = {2}, .bloomColor = {2}, .firstItem = 4
+    constexpr FrameColorId sceneColor{0};
+    constexpr ShaderHandle sceneShader{3};
+    constexpr u64 sceneDrawCount = 4;
+    constexpr ToneMapping::Inputs inputs{
+        .destination = {0}, .sceneColor = sceneColor, .bloomColor = sceneColor
     };
+    FramePlan scene{
+        .passes = {{
+            .description =
+                {
+                    .colorAttachments =
+                        {{.target = sceneColor, .loadOp = LoadOp::clear}},
+                },
+            .batches = {{.firstItem = 0, .itemCount = sceneDrawCount}},
+        }},
+        .colorTextures = {{.width = 13, .height = 8}},
+    };
+    scene.items.resize(sceneDrawCount, RenderItem{.shader = sceneShader});
     for (const auto exposure :
          {belowRange, -1.0f, 0.0f, 17.0f, std::numeric_limits<f32>::infinity(),
           std::numeric_limits<f32>::quiet_NaN()}) {
-        const auto toneMapping =
-            prepareToneMapping(inputs, {.exposure = exposure});
-        ASSERT_FALSE(toneMapping);
-        EXPECT_EQ(toneMapping.error().code(), kc::ErrorCode::invalidArgument);
+        const auto r =
+            ToneMapping::append(scene, inputs, {.exposure = exposure});
+        ASSERT_FALSE(r);
+        EXPECT_EQ(r.error().code(), kc::ErrorCode::invalidArgument);
+        ASSERT_EQ(scene.passes.size(), 1);
+        ASSERT_EQ(scene.items.size(), sceneDrawCount);
     }
 
     for (const auto exposure : {1.0f / 16.0f, 1.0f, 16.0f}) {
-        const auto toneMapping = prepareToneMapping(
-            inputs,
+        auto frame = scene;
+        const auto r = ToneMapping::append(
+            frame, inputs,
             {.shader = {5}, .fullscreenTriangle = {7}, .exposure = exposure}
         );
-        ASSERT_TRUE(toneMapping) << toneMapping.error().message();
-        EXPECT_EQ(toneMapping->pass.batches.at(0).firstItem, 4);
-        EXPECT_EQ(toneMapping->pass.batches.at(0).itemCount, 1);
-        EXPECT_EQ(toneMapping->pass.batches.at(0).depth, DepthState{});
-        ASSERT_EQ(toneMapping->pass.description.frameColorReads.size(), 2);
-        EXPECT_EQ(
-            toneMapping->pass.description.frameColorReads.front().id,
-            FrameColorId{2}
-        );
-        EXPECT_EQ(toneMapping->item.shader, ShaderHandle{5});
-        ASSERT_EQ(toneMapping->item.primitives.size(), 1);
-        EXPECT_EQ(
-            toneMapping->item.primitives.front().primitive, PrimitiveHandle{7}
-        );
-        ASSERT_EQ(toneMapping->item.parameters.size(), 1);
+        ASSERT_TRUE(r) << r.error().message();
+        ASSERT_EQ(frame.passes.size(), 2);
+        ASSERT_EQ(frame.items.size(), sceneDrawCount + 1);
+        EXPECT_EQ(frame.items[sceneDrawCount - 1].shader, sceneShader);
+        const auto& pass = frame.passes.back();
+        ASSERT_EQ(pass.batches.size(), 1);
+        const auto& batch = pass.batches.front();
+        ASSERT_EQ(batch.firstItem, sceneDrawCount);
+        EXPECT_EQ(batch.itemCount, 1);
+        EXPECT_EQ(batch.depth, DepthState{});
+        ASSERT_EQ(pass.description.frameColorReads.size(), 2);
+        EXPECT_EQ(pass.description.frameColorReads.front().id, sceneColor);
+        EXPECT_EQ(pass.description.frameColorReads.back().id, sceneColor);
+        const auto& item = frame.items[batch.firstItem];
+        EXPECT_EQ(item.shader, ShaderHandle{5});
+        ASSERT_EQ(item.primitives.size(), 1);
+        EXPECT_EQ(item.primitives.front().primitive, PrimitiveHandle{7});
+        ASSERT_EQ(item.parameters.size(), 1);
         const auto expected = ShaderParameterBlock::fromValue(
             "toneMapping", Vec4f{exposure, 0.f, 0.f, 0.f}
         );
-        EXPECT_EQ(toneMapping->item.parameters.front().bytes, expected.bytes);
+        EXPECT_EQ(item.parameters.front().bytes, expected.bytes);
     }
 }
 

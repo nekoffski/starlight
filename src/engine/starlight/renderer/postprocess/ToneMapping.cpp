@@ -1,6 +1,7 @@
 #include "ToneMapping.hh"
 
 #include <cmath>
+#include <kcore/Functional.hh>
 
 #include "Bloom.hh"
 
@@ -20,8 +21,8 @@ Result<void> ToneMappingSettings::validateExposure() const {
     return {};
 }
 
-Result<ToneMappingPass> prepareToneMapping(
-    const ToneMappingInputs& inputs, const ToneMappingSettings& settings
+Result<void> ToneMapping::append(
+    FramePlan& frame, const Inputs& inputs, const ToneMappingSettings& settings
 ) {
     if (const auto r = settings.validateExposure(); not r) {
         return Error::unexpected(r.error());
@@ -30,31 +31,33 @@ Result<ToneMappingPass> prepareToneMapping(
         return Error::unexpected(r.error());
     }
 
-    return ToneMappingPass{
-        .pass =
+    const auto firstItem = frame.items.size();
+    frame.items.push_back({
+        .primitives = {{.primitive = settings.fullscreenTriangle}},
+        .shader = settings.shader,
+        .parameters = {ShaderParameterBlock::fromValue(
+            "toneMapping",
+            Vec4f{settings.exposure, inputs.bloomStrength, 0.0f, 0.0f}
+        )},
+    });
+    // Keep the draw and pass paired if the pass allocation fails.
+    KCORE_NAMED_DEFER(rollbackDraw) { frame.items.pop_back(); };
+    frame.passes.push_back({
+        .description =
             {
-                .description =
-                    {
-                        .label = "Tone mapping",
-                        .colorAttachments =
-                            {{.target = inputs.destination,
-                              .loadOp = LoadOp::discard,
-                              .storeOp = StoreOp::store}},
-                        .frameColorReads =
-                            {{inputs.sceneColor, "sceneColorIndex"},
-                             {inputs.bloomColor, "bloomColorIndex"}},
-                    },
-                .batches = {{.firstItem = inputs.firstItem, .itemCount = 1}},
+                .label = "Tone mapping",
+                .colorAttachments =
+                    {{.target = inputs.destination,
+                      .loadOp = LoadOp::discard,
+                      .storeOp = StoreOp::store}},
+                .frameColorReads =
+                    {{inputs.sceneColor, "sceneColorIndex"},
+                     {inputs.bloomColor, "bloomColorIndex"}},
             },
-        .item = {
-            .primitives = {{.primitive = settings.fullscreenTriangle}},
-            .shader = settings.shader,
-            .parameters = {ShaderParameterBlock::fromValue(
-                "toneMapping",
-                Vec4f{settings.exposure, inputs.bloomStrength, 0.0f, 0.0f}
-            )},
-        },
-    };
+        .batches = {{.firstItem = firstItem, .itemCount = 1}},
+    });
+    rollbackDraw.dismiss();
+    return {};
 }
 
 }  // namespace sl

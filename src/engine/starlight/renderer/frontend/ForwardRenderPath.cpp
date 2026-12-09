@@ -162,7 +162,7 @@ Result<FramePlan> finishHdrView(
 ) {
     auto& frame = scene.frame;
     // Bind both shader inputs using the single scene texture when bloom is off.
-    ToneMappingInputs compositeInputs{
+    ToneMapping::Inputs compositeInputs{
         .destination = scene.surface,
         .sceneColor = scene.color,
         .bloomColor = scene.color,
@@ -181,13 +181,10 @@ Result<FramePlan> finishHdrView(
         compositeInputs.bloomStrength = settings->strength;
     }
 
-    compositeInputs.firstItem = frame.items.size();
-    auto composite = prepareToneMapping(compositeInputs, toneMapping);
-    if (not composite) {
-        return Error::unexpected(composite.error());
+    const auto r = ToneMapping::append(frame, compositeInputs, toneMapping);
+    if (not r) {
+        return Error::unexpected(r.error());
     }
-    frame.items.push_back(std::move(composite->item));
-    frame.passes.push_back(std::move(composite->pass));
     return std::move(scene.frame);
 }
 

@@ -30,6 +30,11 @@ skips the second sample.
 
 ## Tone mapping
 
+After the HDR scene and any bloom passes, `ToneMapping::append()` adds the
+fullscreen draw and its surface pass. It selects the new draw's position in
+the frame when it appends the pass.
+[Tone-mapping assembly](../../../src/engine/starlight/renderer/postprocess/ToneMapping.cpp)
+
 The fullscreen shader upsamples bloom in normalized coordinates, adds it to
 scene radiance using the configured strength, applies exposure, then evaluates
 PBR Neutral. It returns linear SDR values. Metal's sRGB surface encodes them

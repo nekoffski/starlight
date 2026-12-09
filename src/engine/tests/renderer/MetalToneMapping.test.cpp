@@ -197,18 +197,21 @@ TEST(MetalToneMapping, MapsHdrPatchesToLinearAndSrgbTargets) {
     for (const auto& testCase : cases) {
         SCOPED_TRACE(testCase.nativeFormat);
         SCOPED_TRACE(testCase.exposure);
-        const ToneMappingInputs inputs{
+        FramePlan frame{.colorTextures = {hdrTarget}};
+        const ToneMapping::Inputs inputs{
             .destination = {0},
             .sceneColor = sceneColor,
             .bloomColor = sceneColor
         };
-        const auto toneMapping = prepareToneMapping(
-            inputs, {.shader = *consumer,
-                     .fullscreenTriangle = {0},
-                     .exposure = testCase.exposure}
+        const auto appended = ToneMapping::append(
+            frame, inputs,
+            {.shader = *consumer,
+             .fullscreenTriangle = {0},
+             .exposure = testCase.exposure}
         );
-        ASSERT_TRUE(toneMapping) << toneMapping.error().message();
-        const auto& description = toneMapping->pass.description;
+        ASSERT_TRUE(appended) << appended.error().message();
+        const auto& composite = frame.passes.at(0);
+        const auto& description = composite.description;
         ASSERT_EQ(description.frameColorReads.size(), 2);
         for (const auto& read : description.frameColorReads) {
             const auto indexBlock = std::ranges::find(
@@ -223,12 +226,14 @@ TEST(MetalToneMapping, MapsHdrPatchesToLinearAndSrgbTargets) {
         EXPECT_EQ(array.kind, ShaderResourceKind::colorTexture);
         EXPECT_EQ(array.count, resourceTableCapacity);
 
-        ASSERT_EQ(toneMapping->pass.batches.size(), 1);
+        ASSERT_EQ(composite.batches.size(), 1);
+        const auto& batch = composite.batches.front();
+        const auto& item = frame.items.at(batch.firstItem);
         const auto pipeline = resources.createGraphicsPipeline({
             .attachmentFormats = {.color = testCase.format},
-            .shader = toneMapping->item.shader,
+            .shader = item.shader,
             .vertexLayout = test::fullscreenTriangleLayout(),
-            .depth = toneMapping->pass.batches.front().depth,
+            .depth = batch.depth,
         });
         ASSERT_TRUE(pipeline) << pipeline.error().message();
         auto* outputDescription = MTL::TextureDescriptor::texture2DDescriptor(
@@ -265,7 +270,7 @@ TEST(MetalToneMapping, MapsHdrPatchesToLinearAndSrgbTargets) {
                         "color"
                     );
                 }
-                auto blocks = toneMapping->item.parameters;
+                auto blocks = item.parameters;
                 for (const auto& binding : bindings) {
                     blocks.push_back(textureParameter(binding));
                 }
@@ -281,8 +286,7 @@ TEST(MetalToneMapping, MapsHdrPatchesToLinearAndSrgbTargets) {
         test::ReadbackPassRecorder readback{
             recorder, resources, *commands, *pass
         };
-        const std::array colors{hdrTarget};
-        const auto r = graph.record(readback, {}, colors);
+        const auto r = graph.record(readback, {}, frame.colorTextures);
         ASSERT_TRUE(r) << r.error().message();
         textures.finishRecording();
         commands->commit();
@@ -361,9 +365,7 @@ TEST(MetalToneMapping, UpsamplesAndAddsBloomBeforeExposure) {
         Sample{0.5f, 0.5f, 62, {66, 107, 14}},
     };
     constexpr FrameColorId bloomColor{1};
-    constexpr std::array colors{
-        oddScene, ColorTextureDescription{.width = 2, .height = 2}
-    };
+    constexpr ColorTextureDescription bloomTarget{.width = 2, .height = 2};
     const auto writeHdr = [&](RenderPassEncoder& encoder,
                               std::span<const FrameTextureBinding>) {
         return drawTriangle(encoder, *producer, *triangle, {});
@@ -372,7 +374,8 @@ TEST(MetalToneMapping, UpsamplesAndAddsBloomBeforeExposure) {
     for (const auto& sample : samples) {
         SCOPED_TRACE(sample.exposure);
         SCOPED_TRACE(sample.strength);
-        const ToneMappingInputs inputs{
+        FramePlan frame{.colorTextures = {oddScene, bloomTarget}};
+        const ToneMapping::Inputs inputs{
             .destination = {0},
             .sceneColor = sceneColor,
             .bloomColor = bloomColor,
@@ -383,8 +386,10 @@ TEST(MetalToneMapping, UpsamplesAndAddsBloomBeforeExposure) {
             .fullscreenTriangle = {0},
             .exposure = sample.exposure,
         };
-        const auto toneMapping = prepareToneMapping(inputs, settings);
-        ASSERT_TRUE(toneMapping) << toneMapping.error().message();
+        const auto appended = ToneMapping::append(frame, inputs, settings);
+        ASSERT_TRUE(appended) << appended.error().message();
+        const auto& toneMapping = frame.passes.at(0);
+        const auto& item = frame.items.at(toneMapping.batches.at(0).firstItem);
         sl::test::PassSequence graph;
         graph.addRenderPass(
             {.colorAttachments =
@@ -397,10 +402,10 @@ TEST(MetalToneMapping, UpsamplesAndAddsBloomBeforeExposure) {
             writeHdr
         );
         graph.addRenderPass(
-            toneMapping->pass.description,
+            toneMapping.description,
             [&](RenderPassEncoder& encoder,
                 std::span<const FrameTextureBinding> bindings) -> Result<void> {
-                auto blocks = toneMapping->item.parameters;
+                auto blocks = item.parameters;
                 ShaderResourceDependencies sampled;
                 for (const auto& binding : bindings) {
                     blocks.push_back(textureParameter(binding));
@@ -418,7 +423,7 @@ TEST(MetalToneMapping, UpsamplesAndAddsBloomBeforeExposure) {
         test::ReadbackPassRecorder readback{
             recorder, resources, *commands, *pass
         };
-        const auto r = graph.record(readback, {}, colors);
+        const auto r = graph.record(readback, {}, frame.colorTextures);
         ASSERT_TRUE(r) << r.error().message();
         textures.finishRecording();
         commands->commit();
