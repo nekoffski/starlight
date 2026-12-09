@@ -405,7 +405,7 @@ TEST(PipelineAllocation, CacheInsertionFailureReleasesPipelineAndCanRetry) {
     device.afterPipelineCreation = [&] { failure.emplace(0); };
     bool threw = false;
     try {
-        renderer.tick();
+        renderer.processPendingFrame();
     } catch (const std::bad_alloc&) {
         threw = true;
     }
@@ -418,9 +418,9 @@ TEST(PipelineAllocation, CacheInsertionFailureReleasesPipelineAndCanRetry) {
     EXPECT_TRUE(device.pipelines.empty());
 
     ASSERT_TRUE(renderer.submit(request));
-    renderer.tick();
+    renderer.processPendingFrame();
     ASSERT_TRUE(renderer.submit(request));
-    renderer.tick();
+    renderer.processPendingFrame();
     EXPECT_EQ(device.createdPipelines, 2);
     EXPECT_EQ(device.pipelines.size(), 1);
     EXPECT_FALSE(device.boundStalePipeline);
@@ -451,7 +451,7 @@ TEST(PipelineAllocation, RetirementAllocatesBeforeDestroyingAnyPipeline) {
              .shader = ShaderHandle{2}}
         );
         ASSERT_TRUE(renderer.submit(request));
-        renderer.tick();
+        renderer.processPendingFrame();
         ASSERT_EQ(device.pipelines.size(), 3);
 
         std::optional<AllocationFailure> failure;
@@ -470,7 +470,7 @@ TEST(PipelineAllocation, RetirementAllocatesBeforeDestroyingAnyPipeline) {
             EXPECT_EQ(device.pipelines.size(), 3);
             EXPECT_TRUE(device.shaders.contains(ShaderHandle{1}));
             ASSERT_TRUE(renderer.submit(request));
-            renderer.tick();
+            renderer.processPendingFrame();
             EXPECT_EQ(device.createdPipelines, 3);
             EXPECT_FALSE(device.boundStalePipeline);
             renderer.destroyShader(ShaderHandle{1});
@@ -481,7 +481,7 @@ TEST(PipelineAllocation, RetirementAllocatesBeforeDestroyingAnyPipeline) {
         ASSERT_TRUE(
             renderer.submit(pipelineRequest(*primitive, ShaderHandle{2}))
         );
-        renderer.tick();
+        renderer.processPendingFrame();
         EXPECT_EQ(device.createdPipelines, 3);
         renderer.destroyShader(ShaderHandle{2});
         EXPECT_TRUE(device.pipelines.empty());
@@ -505,7 +505,7 @@ TEST(PipelineErrors, PreservesBackendErrorAndRetriesWithoutCachingFailure) {
     device.pipelineError =
         Error{kc::ErrorCode::invalidArgument, "Unsupported pipeline"};
     ASSERT_TRUE(renderer.submit(request));
-    renderer.tick();
+    renderer.processPendingFrame();
     EXPECT_EQ(device.recordingError.code(), kc::ErrorCode::invalidArgument);
     EXPECT_EQ(device.recordingError.message(), "Unsupported pipeline");
     EXPECT_EQ(device.createdPipelines, 0);
@@ -513,7 +513,7 @@ TEST(PipelineErrors, PreservesBackendErrorAndRetriesWithoutCachingFailure) {
 
     device.pipelineError.reset();
     ASSERT_TRUE(renderer.submit(request));
-    renderer.tick();
+    renderer.processPendingFrame();
     EXPECT_FALSE(device.recordingError.valid());
     EXPECT_EQ(device.createdPipelines, 1);
     renderer.destroyShader(ShaderHandle{1});

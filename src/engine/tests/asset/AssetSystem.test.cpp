@@ -2550,7 +2550,7 @@ TEST(
     EXPECT_FALSE(renderer.submit(stale));
     ASSERT_TRUE(renderer.submit(request));
     device.busy = true;
-    ASSERT_TRUE(renderer.tick());
+    ASSERT_EQ(renderer.processPendingFrame(), FrameProgress::slotBusy);
     EXPECT_EQ(device.events, (std::vector<Str>{"busy"}));
     renderer.destroyPrimitive(*primitive);
     EXPECT_EQ(
@@ -2593,7 +2593,9 @@ TEST(GeometryRanges, RejectsInvalidRangesBeforeAcceptingFrames) {
         const auto r = renderer.submit(request);
         ASSERT_FALSE(r);
         EXPECT_EQ(r.error().code(), kc::ErrorCode::invalidArgument);
-        EXPECT_FALSE(renderer.tick());
+        EXPECT_EQ(
+            renderer.processPendingFrame(), FrameProgress::noPendingFrame
+        );
     }
     EXPECT_EQ(device.pipelineCount, 0);
     renderer.destroyPrimitive(*primitive);
@@ -2633,7 +2635,7 @@ TEST(GeometryRanges, SharesBuffersAcrossMaterialsAndRetainsAcceptedSections) {
     const auto submitted = request;
     ASSERT_TRUE(renderer.submit(request));
     device.busy = true;
-    renderer.tick();
+    renderer.processPendingFrame();
     EXPECT_TRUE(device.recorder.encoder.indexedDraws.empty());
     request.scene.items.clear();
     renderer.destroyPrimitive(*primitive);
@@ -3422,7 +3424,7 @@ TEST(
     };
     ASSERT_TRUE(renderer.submit(request));
     device.busy = true;
-    renderer.tick();
+    renderer.processPendingFrame();
     renderer.destroyShader(*shader);
     EXPECT_EQ(
         device.events,
@@ -3434,7 +3436,7 @@ TEST(
     EXPECT_FALSE(renderer.submit(request));
     request.scene.items.erase(request.scene.items.begin());
     ASSERT_TRUE(renderer.submit(request));
-    renderer.tick();
+    renderer.processPendingFrame();
     EXPECT_EQ(device.pipelineCount, 2);
     renderer.destroyShader(*other);
     EXPECT_EQ(device.events[device.events.size() - 2], "destroy pipeline 2");

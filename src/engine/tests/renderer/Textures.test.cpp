@@ -2,11 +2,13 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <future>
 #include <glm/ext/matrix_clip_space.hpp>
+#include <kcore/Functional.hh>
 #include <limits>
 #include <string_view>
 #include <unordered_map>
@@ -339,7 +341,9 @@ TEST(RendererValidation, RejectsInvalidParameterBlocksBeforeAcceptance) {
         ASSERT_FALSE(r);
         EXPECT_EQ(r.error().code(), kc::ErrorCode::invalidArgument);
         EXPECT_NE(r.error().message().find(message), std::string::npos);
-        EXPECT_FALSE(renderer.tick());
+        EXPECT_EQ(
+            renderer.processPendingFrame(), sl::FrameProgress::noPendingFrame
+        );
         EXPECT_TRUE(device.frame.bindings.empty());
         EXPECT_TRUE(device.frame.targets.empty());
     };
@@ -365,7 +369,7 @@ TEST(RendererValidation, RejectsInvalidParameterBlocksBeforeAcceptance) {
                    .parameters = {surface}}}},
         .views = {{.target = sl::SurfaceHandle{0}}},
     }));
-    ASSERT_TRUE(renderer.tick());
+    ASSERT_EQ(renderer.processPendingFrame(), sl::FrameProgress::consumed);
     ASSERT_EQ(device.frame.bindings.size(), 1);
     EXPECT_EQ(device.frame.bindings.front().front().bytes, surface.bytes);
 }
@@ -401,7 +405,9 @@ TEST(RendererValidation, RequiresCompleteParametersForEveryItemAndView) {
         const auto r = renderer.submit(request);
         ASSERT_FALSE(r);
         EXPECT_EQ(r.error().code(), kc::ErrorCode::invalidArgument);
-        EXPECT_FALSE(renderer.tick());
+        EXPECT_EQ(
+            renderer.processPendingFrame(), sl::FrameProgress::noPendingFrame
+        );
         EXPECT_TRUE(device.frame.targets.empty());
     };
     rejectsView({});
@@ -416,14 +422,16 @@ TEST(RendererValidation, RequiresCompleteParametersForEveryItemAndView) {
         {.primitives = {{.primitive = *primitive}}, .shader = device.shader}
     );
     EXPECT_FALSE(renderer.submit(request));
-    EXPECT_FALSE(renderer.tick());
+    EXPECT_EQ(
+        renderer.processPendingFrame(), sl::FrameProgress::noPendingFrame
+    );
     EXPECT_TRUE(device.frame.bindings.empty());
     request.scene.items.back().parameters = {
         sl::ShaderParameterBlock::fromValue("surface", sl::u32{9})
     };
     request.views.back().parameters.push_back(unused);
     ASSERT_TRUE(renderer.submit(request));
-    ASSERT_TRUE(renderer.tick());
+    ASSERT_EQ(renderer.processPendingFrame(), sl::FrameProgress::consumed);
     ASSERT_EQ(device.frame.bindings.size(), 4);
     EXPECT_EQ(device.frame.bindings[0][0].bytes, surface.bytes);
     EXPECT_EQ(
@@ -438,12 +446,14 @@ TEST(RendererValidation, ValidatesItemParametersWithoutViews) {
     sl::Renderer renderer{{}, device};
     sl::RenderRequest request{.scene = {.items = {{.shader = device.shader}}}};
     EXPECT_FALSE(renderer.submit(request));
-    EXPECT_FALSE(renderer.tick());
+    EXPECT_EQ(
+        renderer.processPendingFrame(), sl::FrameProgress::noPendingFrame
+    );
     request.scene.items.front().parameters = {
         sl::ShaderParameterBlock::fromValue("surface", sl::u32{3})
     };
     EXPECT_TRUE(renderer.submit(request));
-    EXPECT_TRUE(renderer.tick());
+    EXPECT_EQ(renderer.processPendingFrame(), sl::FrameProgress::consumed);
     EXPECT_TRUE(device.frame.bindings.empty());
 }
 
@@ -487,13 +497,15 @@ TEST(RendererValidation, ChecksSamplerSlotsWithOrWithoutTextureRequirements) {
             invalid.error().message(),
             "Sampled resource index exceeds shader array capacity"
         );
-        EXPECT_FALSE(renderer.tick());
+        EXPECT_EQ(
+            renderer.processPendingFrame(), sl::FrameProgress::noPendingFrame
+        );
 
         request.resources.samplers = {validSampler};
         item.sampledResources.samplers = {validSampler};
         const auto recordedDraws = device.frame.sampledResources.size();
         ASSERT_TRUE(renderer.submit(request));
-        ASSERT_TRUE(renderer.tick());
+        ASSERT_EQ(renderer.processPendingFrame(), sl::FrameProgress::consumed);
         ASSERT_EQ(device.frame.sampledResources.size(), recordedDraws + 1);
         EXPECT_EQ(
             device.frame.sampledResources.back().samplers,
@@ -531,7 +543,7 @@ TEST(RenderViews, RecordsIndependentViewSnapshotsForTheSameScene) {
     };
     ASSERT_TRUE(renderer.submit(request));
     request.views.front().parameters.front().bytes.clear();
-    ASSERT_TRUE(renderer.tick());
+    ASSERT_EQ(renderer.processPendingFrame(), sl::FrameProgress::consumed);
     ASSERT_EQ(device.frame.bindings.size(), 2);
     ASSERT_EQ(device.frame.bindings[0].size(), 2);
     ASSERT_EQ(device.frame.bindings[1].size(), 2);
@@ -619,7 +631,7 @@ TEST(ForwardRenderPath, BindsSharedLightingAndPreservesCustomLightBlocks) {
     request.views.clear();
     request.scene.directionalLights.clear();
     request.scene.pointLights.clear();
-    ASSERT_TRUE(renderer.tick());
+    ASSERT_EQ(renderer.processPendingFrame(), sl::FrameProgress::consumed);
 
     const auto& bindings = device.frame.bindings;
     ASSERT_EQ(bindings.size(), 4);
@@ -660,7 +672,9 @@ TEST(ForwardRenderPath, RejectsInvalidTypedInputsBeforeQueueing) {
         ASSERT_FALSE(r);
         EXPECT_EQ(r.error().code(), kc::ErrorCode::invalidArgument);
         EXPECT_EQ(r.error().message(), message);
-        EXPECT_FALSE(renderer.tick());
+        EXPECT_EQ(
+            renderer.processPendingFrame(), sl::FrameProgress::noPendingFrame
+        );
     };
     request.scene.directionalLights = {nullptr};
     expectRejected("Missing directional light reference");
@@ -721,14 +735,18 @@ TEST(ForwardRenderPath, RejectsInvalidPointLightsBeforeQueueing) {
         ASSERT_FALSE(r);
         EXPECT_EQ(r.error().code(), kc::ErrorCode::invalidArgument);
         EXPECT_EQ(r.error().message(), "Invalid point light");
-        EXPECT_FALSE(renderer.tick());
+        EXPECT_EQ(
+            renderer.processPendingFrame(), sl::FrameProgress::noPendingFrame
+        );
     }
 
     request.scene.pointLights = {PointLight{}, PointLight{}};
     const auto r = renderer.submit(request);
     ASSERT_FALSE(r);
     EXPECT_EQ(r.error().message(), "The forward path supports one point light");
-    EXPECT_FALSE(renderer.tick());
+    EXPECT_EQ(
+        renderer.processPendingFrame(), sl::FrameProgress::noPendingFrame
+    );
 }
 
 TEST(RenderViews, SkipsUnavailableTargetAndRecordsTheNextView) {
@@ -752,8 +770,10 @@ TEST(RenderViews, SkipsUnavailableTargetAndRecordsTheNextView) {
         },
     };
     ASSERT_TRUE(renderer.submit(request));
-    EXPECT_TRUE(renderer.tick());
-    EXPECT_FALSE(renderer.tick());
+    EXPECT_EQ(renderer.processPendingFrame(), sl::FrameProgress::consumed);
+    EXPECT_EQ(
+        renderer.processPendingFrame(), sl::FrameProgress::noPendingFrame
+    );
     EXPECT_FALSE(device.recordingError.valid());
     EXPECT_EQ(
         device.frame.targets, (std::vector<sl::RenderTarget>{
@@ -790,11 +810,15 @@ TEST(RendererResources, BindsOnlyEachItemsSampledResources) {
     const auto missingResources = renderer.submit(request);
     ASSERT_FALSE(missingResources);
     EXPECT_EQ(missingResources.error().code(), kc::ErrorCode::invalidArgument);
-    EXPECT_FALSE(renderer.tick());
+    EXPECT_EQ(
+        renderer.processPendingFrame(), sl::FrameProgress::noPendingFrame
+    );
 
     request.resources.textures.push_back(second.textures.front());
     EXPECT_FALSE(renderer.submit(request));
-    EXPECT_FALSE(renderer.tick());
+    EXPECT_EQ(
+        renderer.processPendingFrame(), sl::FrameProgress::noPendingFrame
+    );
 
     request.resources.mergeWith(second);
     ASSERT_TRUE(renderer.submit(request));
@@ -819,7 +843,9 @@ TEST(RenderViews, RejectsInvalidAndUnknownSurfacesBeforeQueueing) {
         );
         ASSERT_FALSE(r);
         EXPECT_EQ(r.error().code(), kc::ErrorCode::invalidArgument);
-        EXPECT_FALSE(renderer.tick());
+        EXPECT_EQ(
+            renderer.processPendingFrame(), sl::FrameProgress::noPendingFrame
+        );
         EXPECT_TRUE(device.frame.targets.empty());
     }
 }
@@ -876,10 +902,10 @@ TEST(RenderViews, RetriesOwnedFramesInOrderBeforeRetiringAResource) {
     request = {};
     EXPECT_EQ(preparations, 2);
 
-    ASSERT_TRUE(renderer.tick());
-    ASSERT_TRUE(renderer.tick());
+    ASSERT_EQ(renderer.processPendingFrame(), sl::FrameProgress::slotBusy);
+    ASSERT_EQ(renderer.processPendingFrame(), sl::FrameProgress::slotBusy);
     EXPECT_TRUE(device.frame.targets.empty());
-    ASSERT_TRUE(renderer.tick());
+    ASSERT_EQ(renderer.processPendingFrame(), sl::FrameProgress::consumed);
     ASSERT_EQ(device.frame.targets.size(), 1);
     EXPECT_EQ(
         device.frame.targets.front(), sl::RenderTarget{sl::SurfaceHandle{0}}
@@ -906,7 +932,9 @@ TEST(RenderViews, RetriesOwnedFramesInOrderBeforeRetiringAResource) {
                            "busy", "busy", "submit", "submit", "idle", "destroy"
                        })
     );
-    EXPECT_FALSE(renderer.tick());
+    EXPECT_EQ(
+        renderer.processPendingFrame(), sl::FrameProgress::noPendingFrame
+    );
 }
 
 TEST(RenderViews, ReportsPreparationErrorsAndAcceptsFramesWithoutPasses) {
@@ -937,14 +965,18 @@ TEST(RenderViews, ReportsPreparationErrorsAndAcceptsFramesWithoutPasses) {
         );
         if (returnEmpty) {
             ASSERT_TRUE(r);
-            EXPECT_TRUE(renderer.tick());
+            EXPECT_EQ(
+                renderer.processPendingFrame(), sl::FrameProgress::consumed
+            );
             EXPECT_TRUE(device.frame.targets.empty());
         } else {
             ASSERT_FALSE(r);
             EXPECT_EQ(r.error().code(), kc::ErrorCode::invalidArgument);
             EXPECT_EQ(r.error().message(), "Unsupported by fixture path");
         }
-        EXPECT_FALSE(renderer.tick());
+        EXPECT_EQ(
+            renderer.processPendingFrame(), sl::FrameProgress::noPendingFrame
+        );
     }
 }
 
@@ -970,7 +1002,9 @@ TEST(RenderViews, RejectsInvalidBatchRangesBeforeQueueing) {
     const auto r = renderer.submit({}, InvalidPath{});
     ASSERT_FALSE(r);
     EXPECT_EQ(r.error().message(), "Invalid pass draw range");
-    EXPECT_FALSE(renderer.tick());
+    EXPECT_EQ(
+        renderer.processPendingFrame(), sl::FrameProgress::noPendingFrame
+    );
 }
 
 TEST(RenderViews, RecordsOrderedBatchesWithDifferentDepthStatesInOnePass) {
@@ -1039,7 +1073,9 @@ TEST(RenderViews, RecordsOrderedBatchesWithDifferentDepthStatesInOnePass) {
         const auto r = renderer.submit(request, path);
         ASSERT_FALSE(r);
         EXPECT_EQ(r.error().message(), message);
-        EXPECT_FALSE(renderer.tick());
+        EXPECT_EQ(
+            renderer.processPendingFrame(), sl::FrameProgress::noPendingFrame
+        );
     };
     path.pass.batches.back().itemCount = std::numeric_limits<u64>::max();
     rejects("Invalid pass draw range");
@@ -1057,7 +1093,7 @@ TEST(RenderViews, RecordsOrderedBatchesWithDifferentDepthStatesInOnePass) {
 
     const auto accepted = renderer.submit(request, path);
     ASSERT_TRUE(accepted) << accepted.error().message();
-    ASSERT_TRUE(renderer.tick());
+    ASSERT_EQ(renderer.processPendingFrame(), sl::FrameProgress::consumed);
     EXPECT_FALSE(device.recordingError.valid())
         << device.recordingError.message();
     EXPECT_EQ(device.frame.targets.size(), 1);
@@ -1096,7 +1132,7 @@ TEST(RenderViews, ChecksFrameDepthReadsBeforeRecordingTheConsumer) {
     ASSERT_TRUE(renderer.submit(
         {.views = {{.target = SurfaceHandle{0}}}}, ReadingPath{}
     ));
-    EXPECT_TRUE(renderer.tick());
+    EXPECT_EQ(renderer.processPendingFrame(), sl::FrameProgress::consumed);
     EXPECT_TRUE(device.frame.targets.empty());
     EXPECT_TRUE(device.frame.depthAcquisitions.empty());
     EXPECT_EQ(device.recordingError.code(), kc::ErrorCode::invalidArgument);
@@ -1140,7 +1176,9 @@ TEST(RenderViews, RejectsUndeclaredFrameDepthReadsAndWritesBeforeQueueing) {
         const auto r = renderer.submit({}, *path);
         ASSERT_FALSE(r);
         EXPECT_EQ(r.error().message(), "Undeclared frame depth texture: 1");
-        EXPECT_FALSE(renderer.tick());
+        EXPECT_EQ(
+            renderer.processPendingFrame(), sl::FrameProgress::noPendingFrame
+        );
         EXPECT_TRUE(device.frame.depthAcquisitions.empty());
     }
 }
@@ -1324,11 +1362,13 @@ TEST(FrameColor, BindsNamedStoredTargetsAfterRetryingABusySlot) {
     };
     ASSERT_TRUE(renderer.submit(request, path));
     EXPECT_TRUE(device.frame.colorAcquisitions.empty());
-    EXPECT_TRUE(renderer.tick());
+    EXPECT_EQ(renderer.processPendingFrame(), sl::FrameProgress::slotBusy);
     EXPECT_TRUE(device.frame.colorAcquisitions.empty());
     EXPECT_TRUE(device.frame.targets.empty());
-    EXPECT_TRUE(renderer.tick());
-    EXPECT_FALSE(renderer.tick());
+    EXPECT_EQ(renderer.processPendingFrame(), sl::FrameProgress::consumed);
+    EXPECT_EQ(
+        renderer.processPendingFrame(), sl::FrameProgress::noPendingFrame
+    );
     EXPECT_FALSE(device.recordingError.valid());
 
     EXPECT_EQ(
@@ -1373,7 +1413,9 @@ TEST(FrameColor, RejectsInvalidProducerAndReadDeclarationsBeforeQueueing) {
         const auto r = renderer.submit({}, path);
         ASSERT_FALSE(r);
         EXPECT_EQ(r.error().message(), message);
-        EXPECT_FALSE(renderer.tick());
+        EXPECT_EQ(
+            renderer.processPendingFrame(), sl::FrameProgress::noPendingFrame
+        );
         EXPECT_TRUE(device.frame.colorAcquisitions.empty());
     };
     TestColorPath path;
@@ -1431,7 +1473,9 @@ TEST(FrameColor, RejectsCollisionsWithNamedViewAndDepthBlocks) {
             r.error().message(),
             Str{"Duplicate view parameter block: "} + Str{name}
         );
-        EXPECT_FALSE(renderer.tick());
+        EXPECT_EQ(
+            renderer.processPendingFrame(), sl::FrameProgress::noPendingFrame
+        );
         EXPECT_TRUE(device.frame.colorAcquisitions.empty());
     };
 
@@ -1473,7 +1517,9 @@ TEST(FrameColor, RejectsIncompatibleShaderBlocksAndColorArrays) {
         const auto r = renderer.submit(request, path);
         ASSERT_FALSE(r);
         EXPECT_NE(r.error().message().find(message), std::string::npos);
-        EXPECT_FALSE(renderer.tick());
+        EXPECT_EQ(
+            renderer.processPendingFrame(), sl::FrameProgress::noPendingFrame
+        );
     };
     rejects("requires a color texture array");
     device.shaderDescription.resourceTables = {colorTable};
@@ -1676,16 +1722,20 @@ TEST(RenderViews, ResolvesFrameDepthAfterABusySlotAndBindsItToTheConsumer) {
     const auto invalid = renderer.submit(request, path);
     ASSERT_FALSE(invalid);
     EXPECT_EQ(invalid.error().code(), kc::ErrorCode::invalidArgument);
-    EXPECT_FALSE(renderer.tick());
+    EXPECT_EQ(
+        renderer.processPendingFrame(), sl::FrameProgress::noPendingFrame
+    );
 
     device.shaderDescription.uniforms.front().size = sizeof(Vec4u);
     ASSERT_TRUE(renderer.submit(request, path));
     EXPECT_TRUE(device.frame.depthAcquisitions.empty());
-    EXPECT_TRUE(renderer.tick());
+    EXPECT_EQ(renderer.processPendingFrame(), sl::FrameProgress::slotBusy);
     EXPECT_TRUE(device.frame.depthAcquisitions.empty());
     EXPECT_TRUE(device.frame.depthAttachments.empty());
-    EXPECT_TRUE(renderer.tick());
-    EXPECT_FALSE(renderer.tick());
+    EXPECT_EQ(renderer.processPendingFrame(), sl::FrameProgress::consumed);
+    EXPECT_EQ(
+        renderer.processPendingFrame(), sl::FrameProgress::noPendingFrame
+    );
 
     ASSERT_EQ(device.frame.depthAcquisitions.size(), 1);
     EXPECT_EQ(
@@ -2541,7 +2591,9 @@ TEST(ForwardHdr, RejectsInvalidViewsBeforeQueueing) {
         const auto r = renderer.submit(request, *hdr);
         ASSERT_FALSE(r);
         EXPECT_EQ(r.error().message(), message);
-        EXPECT_FALSE(renderer.tick());
+        EXPECT_EQ(
+            renderer.processPendingFrame(), sl::FrameProgress::noPendingFrame
+        );
         EXPECT_TRUE(device.frame.drawableAcquisitions.empty());
     };
     rejects({}, "HDR requires exactly one view");
@@ -2679,10 +2731,10 @@ TEST(ForwardBloom, DefersAllFiltersUntilDrawablePreflightSucceeds) {
     ASSERT_TRUE(r) << r.error().message();
 
     device.busyAttempts = 1;
-    EXPECT_TRUE(renderer.tick());
+    EXPECT_EQ(renderer.processPendingFrame(), sl::FrameProgress::slotBusy);
     EXPECT_TRUE(device.frame.drawableAcquisitions.empty());
     EXPECT_TRUE(device.frame.colorAcquisitions.empty());
-    EXPECT_TRUE(renderer.tick());
+    EXPECT_EQ(renderer.processPendingFrame(), sl::FrameProgress::consumed);
     EXPECT_EQ(device.frame.drawableAcquisitions.size(), 1);
     EXPECT_TRUE(device.frame.colorAcquisitions.empty());
     EXPECT_TRUE(device.frame.depthAcquisitions.empty());
@@ -2690,7 +2742,7 @@ TEST(ForwardBloom, DefersAllFiltersUntilDrawablePreflightSucceeds) {
     device.frame.drawableSize = Vec2u{101, 79};
     r = renderer.submit(request, *path);
     ASSERT_TRUE(r) << r.error().message();
-    EXPECT_TRUE(renderer.tick());
+    EXPECT_EQ(renderer.processPendingFrame(), sl::FrameProgress::consumed);
     EXPECT_EQ(device.frame.drawableAcquisitions.size(), 2);
     EXPECT_TRUE(device.frame.colorAcquisitions.empty());
     EXPECT_TRUE(device.frame.depthAcquisitions.empty());
@@ -2699,8 +2751,10 @@ TEST(ForwardBloom, DefersAllFiltersUntilDrawablePreflightSucceeds) {
     request.views.front().drawableSize = *device.frame.drawableSize;
     r = renderer.submit(request, *path);
     ASSERT_TRUE(r) << r.error().message();
-    EXPECT_TRUE(renderer.tick());
-    EXPECT_FALSE(renderer.tick());
+    EXPECT_EQ(renderer.processPendingFrame(), sl::FrameProgress::consumed);
+    EXPECT_EQ(
+        renderer.processPendingFrame(), sl::FrameProgress::noPendingFrame
+    );
     EXPECT_FALSE(device.recordingError.valid())
         << device.recordingError.message();
     EXPECT_EQ(device.frame.drawableAcquisitions.size(), 3);
@@ -2758,10 +2812,12 @@ TEST(ForwardHdr, DropsUnavailableAndResizedFramesBeforeAnyAllocation) {
     ASSERT_TRUE(queued) << queued.error().message();
 
     device.busyAttempts = 1;
-    EXPECT_TRUE(renderer.tick());
+    EXPECT_EQ(renderer.processPendingFrame(), sl::FrameProgress::slotBusy);
     EXPECT_TRUE(device.frame.drawableAcquisitions.empty());
-    EXPECT_TRUE(renderer.tick());
-    EXPECT_FALSE(renderer.tick());
+    EXPECT_EQ(renderer.processPendingFrame(), sl::FrameProgress::consumed);
+    EXPECT_EQ(
+        renderer.processPendingFrame(), sl::FrameProgress::noPendingFrame
+    );
     ASSERT_EQ(device.frame.drawableAcquisitions.size(), 1);
     EXPECT_FALSE(device.recordingError.valid());
     EXPECT_TRUE(device.frame.colorAcquisitions.empty());
@@ -2770,8 +2826,10 @@ TEST(ForwardHdr, DropsUnavailableAndResizedFramesBeforeAnyAllocation) {
     const auto resized = renderer.submit(request, *path);
     ASSERT_TRUE(resized) << resized.error().message();
     device.frame.drawableSize = Vec2u{120, 90};
-    EXPECT_TRUE(renderer.tick());
-    EXPECT_FALSE(renderer.tick());
+    EXPECT_EQ(renderer.processPendingFrame(), sl::FrameProgress::consumed);
+    EXPECT_EQ(
+        renderer.processPendingFrame(), sl::FrameProgress::noPendingFrame
+    );
     ASSERT_EQ(device.frame.drawableAcquisitions.size(), 2);
     EXPECT_FALSE(device.recordingError.valid());
     EXPECT_TRUE(device.frame.colorAcquisitions.empty());
@@ -2781,8 +2839,10 @@ TEST(ForwardHdr, DropsUnavailableAndResizedFramesBeforeAnyAllocation) {
     request.views.front().drawableSize = *device.frame.drawableSize;
     const auto recovered = renderer.submit(request, *path);
     ASSERT_TRUE(recovered) << recovered.error().message();
-    EXPECT_TRUE(renderer.tick());
-    EXPECT_FALSE(renderer.tick());
+    EXPECT_EQ(renderer.processPendingFrame(), sl::FrameProgress::consumed);
+    EXPECT_EQ(
+        renderer.processPendingFrame(), sl::FrameProgress::noPendingFrame
+    );
     EXPECT_FALSE(device.recordingError.valid())
         << device.recordingError.message();
     EXPECT_EQ(
@@ -2906,10 +2966,10 @@ TEST(
     ASSERT_TRUE(dispatchWithReply(std::move(shadow)));
     EXPECT_TRUE(pathLifetime.expired());
 
-    ASSERT_TRUE(renderer.tick());
+    ASSERT_EQ(renderer.processPendingFrame(), sl::FrameProgress::consumed);
     EXPECT_TRUE(device.frame.depthAcquisitions.empty());
     EXPECT_EQ(device.frame.indexedDraws, 2);
-    ASSERT_TRUE(renderer.tick());
+    ASSERT_EQ(renderer.processPendingFrame(), sl::FrameProgress::consumed);
     ASSERT_EQ(device.frame.depthAcquisitions.size(), 1);
     EXPECT_EQ(device.frame.indexedDraws, 5);
 
@@ -2935,7 +2995,7 @@ TEST(
             .path = std::make_shared<const ForwardRenderPath>(refreshed)
         }
     ));
-    ASSERT_TRUE(renderer.tick());
+    ASSERT_EQ(renderer.processPendingFrame(), sl::FrameProgress::consumed);
     EXPECT_EQ(device.frame.depthAcquisitions.size(), 2);
     EXPECT_EQ(device.frame.indexedDraws, 8);
 }
@@ -2956,7 +3016,7 @@ TEST(
     device.frame.parameterError =
         Error{ErrorCode::renderEncodingFailed, "Producer failed"};
     ASSERT_TRUE(renderer.submit(request, path));
-    EXPECT_TRUE(renderer.tick());
+    EXPECT_EQ(renderer.processPendingFrame(), sl::FrameProgress::consumed);
     EXPECT_TRUE(device.frame.targets.empty());
     EXPECT_EQ(device.recordingError.code(), ErrorCode::renderEncodingFailed);
     device.frame.parameterError.reset();
@@ -2966,7 +3026,7 @@ TEST(
     device.frame.unavailableTarget = SurfaceHandle{1};
     device.busyAttempts = 1;
     ASSERT_TRUE(renderer.submit(request, path));
-    ASSERT_TRUE(renderer.tick());
+    ASSERT_EQ(renderer.processPendingFrame(), sl::FrameProgress::slotBusy);
     EXPECT_TRUE(device.frame.depthAcquisitions.empty());
     renderer.destroyShader(rigidDepthShader);
     EXPECT_EQ(
@@ -2989,16 +3049,29 @@ TEST(
     EXPECT_TRUE(device.frame.sampledResources[2].textures.empty());
     EXPECT_TRUE(device.frame.sampledResources[3].textures.empty());
     EXPECT_FALSE(renderer.submit(request, path));
-    EXPECT_FALSE(renderer.tick());
+    EXPECT_EQ(
+        renderer.processPendingFrame(), sl::FrameProgress::noPendingFrame
+    );
 }
 
-TEST(RenderExecutor, RetriesPendingFrameAndAcceptsAnotherCommand) {
+TEST(RenderExecutor, HandlesCommandsWhileWaitingForAFrameSlot) {
     using namespace sl;
     class FrameRecordingDevice : public RecordingDevice {
        public:
+        std::atomic_bool slotAvailable{false};
+        std::promise<void> slotBusy;
         std::promise<void> frameRecorded;
 
         Result<void> trySubmitFrame(RecordFrame record) override {
+            if (not slotAvailable.load()) {
+                if (events.empty()) {
+                    events.push_back("busy");
+                    slotBusy.set_value();
+                }
+                return Error::unexpected(
+                    ErrorCode::tooManyFramesInFlight, "busy"
+                );
+            }
             auto r = RecordingDevice::trySubmitFrame(std::move(record));
             if (r) {
                 frameRecorded.set_value();
@@ -3006,21 +3079,28 @@ TEST(RenderExecutor, RetriesPendingFrameAndAcceptsAnotherCommand) {
             return r;
         }
     } device;
-    device.busyAttempts = 1;
     Renderer renderer{{}, device};
     ASSERT_TRUE(renderer.submit({.views = {{.target = SurfaceHandle{0}}}}));
 
+    auto busy = device.slotBusy.get_future();
     auto recorded = device.frameRecorded.get_future();
     RenderExecutor executor{renderer};
+    KCORE_DEFER { device.slotAvailable.store(true); };
     executor.start();
     constexpr auto timeout = std::chrono::seconds{2};
-    ASSERT_EQ(recorded.wait_for(timeout), std::future_status::ready);
+    ASSERT_EQ(busy.wait_for(timeout), std::future_status::ready);
 
     RendererProxy proxy{executor.createSubmitter()};
     auto shader = proxy.createShaderAsync({});
     ASSERT_TRUE(shader);
     ASSERT_EQ(shader->wait_for(timeout), std::future_status::ready);
     EXPECT_TRUE(shader->get());
+    EXPECT_EQ(
+        recorded.wait_for(std::chrono::milliseconds{0}),
+        std::future_status::timeout
+    );
+    device.slotAvailable.store(true);
+    ASSERT_EQ(recorded.wait_for(timeout), std::future_status::ready);
 
     executor.stop();
     EXPECT_EQ(device.events, (std::vector<std::string>{"busy", "submit"}));
@@ -3034,7 +3114,7 @@ TEST(RenderViews, ProxyAcknowledgesRetirementAndOtherTargetsStillRender) {
     ASSERT_TRUE(target);
     const sl::RenderRequest request{.views = {{.target = *target}}};
     ASSERT_TRUE(renderer.submit(request));
-    ASSERT_TRUE(renderer.tick());
+    ASSERT_EQ(renderer.processPendingFrame(), sl::FrameProgress::slotBusy);
 
     sl::RenderExecutor executor{renderer};
     sl::RendererProxy proxy{executor.createSubmitter()};
@@ -3073,8 +3153,10 @@ TEST(RenderViews, RecordingErrorStopsTheFrameAndAllowsLaterRequests) {
         },
     };
     ASSERT_TRUE(renderer.submit(request));
-    EXPECT_TRUE(renderer.tick());
-    EXPECT_FALSE(renderer.tick());
+    EXPECT_EQ(renderer.processPendingFrame(), sl::FrameProgress::consumed);
+    EXPECT_EQ(
+        renderer.processPendingFrame(), sl::FrameProgress::noPendingFrame
+    );
     EXPECT_EQ(device.recordingError.code(), kc::ErrorCode::invalidArgument);
     EXPECT_EQ(
         device.recordingError.message(), "Injected parameter binding failure"
@@ -3085,8 +3167,10 @@ TEST(RenderViews, RecordingErrorStopsTheFrameAndAllowsLaterRequests) {
 
     device.frame.parameterError.reset();
     ASSERT_TRUE(renderer.submit(request));
-    EXPECT_TRUE(renderer.tick());
-    EXPECT_FALSE(renderer.tick());
+    EXPECT_EQ(renderer.processPendingFrame(), sl::FrameProgress::consumed);
+    EXPECT_EQ(
+        renderer.processPendingFrame(), sl::FrameProgress::noPendingFrame
+    );
     EXPECT_FALSE(device.recordingError.valid());
     EXPECT_EQ(device.frame.bindings.size(), 5);
     EXPECT_EQ(device.frame.targets.size(), 3);
@@ -3146,7 +3230,9 @@ TEST(TextureBindings, RejectsIncompatibleCubeRequirementsBeforeQueueing) {
         const auto r = renderer.submit(request);
         ASSERT_FALSE(r);
         EXPECT_EQ(r.error().message(), message);
-        EXPECT_FALSE(renderer.tick());
+        EXPECT_EQ(
+            renderer.processPendingFrame(), sl::FrameProgress::noPendingFrame
+        );
     };
     rejects("Texture kind requirement needs a declared draw dependency");
 
@@ -3173,7 +3259,7 @@ TEST(TextureBindings, RejectsIncompatibleCubeRequirementsBeforeQueueing) {
 
 TEST(TextureLifetime, DrainsAcceptedCubeDrawsAndWaitsBeforeRelease) {
     RecordingDevice device;
-    device.busyAttempts = 1;
+    device.busyAttempts = 2;
     device.textureKind = sl::ShaderResourceKind::colorCube;
     device.shaderDescription.resourceTables = {
         {.arrays = {{.kind = sl::ShaderResourceKind::colorCube, .count = 1}}}
@@ -3197,12 +3283,12 @@ TEST(TextureLifetime, DrainsAcceptedCubeDrawsAndWaitsBeforeRelease) {
     };
     const auto accepted = renderer.submit(request);
     ASSERT_TRUE(accepted) << accepted.error().message();
-    ASSERT_TRUE(renderer.tick());
+    ASSERT_EQ(renderer.processPendingFrame(), sl::FrameProgress::slotBusy);
     EXPECT_EQ(device.frame.indexedDraws, 0);
     renderer.destroyTexture(cube);
     EXPECT_EQ(
         device.events,
-        (std::vector<std::string>{"busy", "submit", "idle", "destroy"})
+        (std::vector<std::string>{"busy", "busy", "submit", "idle", "destroy"})
     );
     EXPECT_EQ(device.frame.indexedDraws, 1);
     ASSERT_EQ(device.frame.sampledResources.size(), 1);
@@ -3221,7 +3307,7 @@ TEST(TextureLifetime, SamplerReleaseAlsoDrainsBeforeWaiting) {
     sl::RenderRequest request;
     request.resources.samplers = {sl::SamplerHandle{0}};
     ASSERT_TRUE(renderer.submit(request));
-    renderer.tick();
+    EXPECT_EQ(renderer.processPendingFrame(), sl::FrameProgress::slotBusy);
     renderer.destroySampler(sl::SamplerHandle{0});
     EXPECT_EQ(
         device.events,

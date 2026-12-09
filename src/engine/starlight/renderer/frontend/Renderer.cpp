@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <kcore/Functional.hh>
 #include <string_view>
+#include <thread>
 #include <unordered_set>
 
 #include "ForwardRenderPath.hh"
@@ -133,18 +134,32 @@ Renderer::Renderer(const Config& config, RenderDevice& device)
       m_resourcePool(config, device),
       m_drawListEncoder(device, m_resourcePool) {}
 
-bool Renderer::tick() {
+FrameProgress Renderer::processPendingFrame() {
     if (not hasPendingFrames()) {
-        return false;
+        return FrameProgress::noPendingFrame;
     }
-    tryToSubmitFrame();
-    return true;
+
+    const auto& frame = m_pendingFrames.front();
+    KCORE_NAMED_DEFER(frameDropper) { m_pendingFrames.pop(); };
+
+    const auto r = m_device.trySubmitFrame([this, &frame](auto& recorder) {
+        return m_drawListEncoder.encode(recorder, frame);
+    });
+
+    if (not r) [[unlikely]] {
+        if (r.error().code() == ErrorCode::tooManyFramesInFlight) {
+            frameDropper.dismiss();
+            return FrameProgress::slotBusy;
+        }
+        log::error("Failed to record frame: {}", r.error());
+    }
+    return FrameProgress::consumed;
 }
 
 void Renderer::flush() {
-    for (;;) {
-        if (not tick()) {
-            break;
+    while (hasPendingFrames()) {
+        if (processPendingFrame() == FrameProgress::slotBusy) {
+            std::this_thread::sleep_for(frameSlotRetryDelay);
         }
     }
 }
@@ -477,24 +492,6 @@ void Renderer::destroyShader(ShaderHandle handle) {
     m_device.waitIdle();
     m_drawListEncoder.destroyPipelinesForShader(handle);
     m_device.destroyShader(handle);
-}
-
-void Renderer::tryToSubmitFrame() {
-    const auto& frame = m_pendingFrames.front();
-    KCORE_NAMED_DEFER(frameDropper) { m_pendingFrames.pop(); };
-
-    const auto r = m_device.trySubmitFrame([this, &frame](auto& recorder) {
-        return m_drawListEncoder.encode(recorder, frame);
-    });
-
-    if (not r) [[unlikely]] {
-        if (r.error().code() != ErrorCode::tooManyFramesInFlight) [[likely]] {
-            log::error("Failed to record frame: {}", r.error());
-        } else {
-            frameDropper.dismiss();
-        }
-        return;
-    }
 }
 
 }  // namespace sl

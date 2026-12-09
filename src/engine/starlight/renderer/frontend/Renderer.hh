@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <kcore/Concepts.hh>
 #include <memory>
 #include <queue>
@@ -17,12 +18,20 @@
 
 namespace sl {
 
+enum class FrameProgress {
+    noPendingFrame,
+    consumed,  // The plan was recorded or dropped.
+    slotBusy,
+};
+
 class Renderer : public kc::NonCopyable, public kc::NonMovable {
    public:
+    static constexpr auto frameSlotRetryDelay = std::chrono::milliseconds{1};
+
     explicit Renderer(const Config& config, RenderDevice& device);
 
     bool hasPendingFrames() const { return not m_pendingFrames.empty(); }
-    bool tick();
+    FrameProgress processPendingFrame();
     void flush();
 
     Result<void> submit(const RenderRequest& request);
@@ -68,8 +77,6 @@ class Renderer : public kc::NonCopyable, public kc::NonMovable {
     Result<void> validatePrimitive(
         const ShaderDescription& shader, const PrimitiveDraw& draw
     );
-
-    void tryToSubmitFrame();
 
     Config m_config;
     RenderDevice& m_device;

@@ -23,12 +23,14 @@ A successful reply acknowledges acceptance.
 ## Recording and completion
 
 The render worker waits for a command when it has no accepted frame to record.
-With a pending frame, it checks for commands without blocking so a frame can
-retry even if the host submits nothing else. Closing the queue wakes the worker
-and allows it to drain queued commands and pending frames before exit.
+With a pending frame, it checks for commands before trying to record the frame.
+After a busy slot, the worker waits on the command queue for up to one
+millisecond before retrying. A new command or closing the queue also wakes the
+worker. On close the worker drains queued commands and pending frames before
+exit.
 [Render worker](../../../src/engine/starlight/renderer/executor/RenderExecutor.cpp)
 
-On a tick, the encoder records the front plan through the
+The encoder records the front plan through the
 [render graph](render-graph.md). If the next Metal frame slot is busy, the
 plan stays at the front for retry. Other recording errors are logged and drop
 that plan. On successful recording Metal schedules presentations and commits
@@ -38,8 +40,9 @@ the command buffer. The completion handler releases the slot latch for reuse.
 
 ## Retirement
 
-`flushRenderer()` drains CPU-pending frames. Retirement of surfaces, shaders,
-primitives, textures, and samplers also waits for GPU idle before reclaiming
+`flushRenderer()` drains CPU-pending frames, pausing for one millisecond between
+attempts when a frame slot is busy. Retirement of surfaces, shaders, primitives,
+textures, and samplers also waits for GPU idle before reclaiming
 resources. Surface retirement replies after detaching the target, so the host
 can release the window provider on its owning thread.
 [Retirement code](../../../src/engine/starlight/renderer/frontend/Renderer.cpp) ·

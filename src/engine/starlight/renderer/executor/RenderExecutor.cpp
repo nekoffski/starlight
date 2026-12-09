@@ -1,5 +1,7 @@
 #include "RenderExecutor.hh"
 
+#include <chrono>
+
 #include "starlight/renderer/frontend/Renderer.hh"
 
 namespace sl {
@@ -32,17 +34,27 @@ RenderExecutor::DispatcherThread::DispatcherThread(
       m_queue(queue) {}
 
 void RenderExecutor::DispatcherThread::run() {
+    bool frameSlotBusy = false;
     for (;;) {
-        const bool framesPending = m_renderer.hasPendingFrames();
-        // Check closure before a nonblocking pop to account for a final push.
-        const bool queueClosed = framesPending && m_queue.closed();
-        auto command = framesPending ? m_queue.tryPop() : m_queue.pop();
-        if (command) {
+        if (m_renderer.hasPendingFrames()) {
+            const auto commandWait = frameSlotBusy
+                                         ? Renderer::frameSlotRetryDelay
+                                         : std::chrono::milliseconds{0};
+            auto command = m_queue.popFor(commandWait);
+            if (command) {
+                m_dispatcher.dispatch(std::move(*command));
+            } else if (command.error().code() == kc::ErrorCode::queueClosed) {
+                break;
+            }
+        } else {
+            auto command = m_queue.pop();
+            if (not command) {
+                break;
+            }
             m_dispatcher.dispatch(std::move(*command));
-        } else if (queueClosed || not framesPending) {
-            break;
         }
-        m_renderer.tick();
+        frameSlotBusy =
+            m_renderer.processPendingFrame() == FrameProgress::slotBusy;
     }
     m_renderer.flush();
 }
