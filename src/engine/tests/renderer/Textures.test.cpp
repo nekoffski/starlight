@@ -853,27 +853,36 @@ TEST(RenderViews, RejectsInvalidAndUnknownSurfacesBeforeQueueing) {
 TEST(RenderViews, RetriesOwnedFramesInOrderBeforeRetiringAResource) {
     class ObservedPath final : public sl::RenderPath {
        public:
-        explicit ObservedPath(size_t& preparations)
-            : m_preparations(preparations) {}
+        const sl::RenderItem* submittedItems{nullptr};
+        mutable size_t preparations{0};
 
         sl::Result<sl::FramePlan> prepare(
             sl::RenderRequest request, const ShaderLookup& lookupShader
         ) const override {
-            ++m_preparations;
+            ++preparations;
+            EXPECT_EQ(request.scene.items.data(), submittedItems);
             return m_forward.prepare(std::move(request), lookupShader);
         }
 
        private:
-        size_t& m_preparations;
         sl::ForwardRenderPath m_forward;
     };
 
     RecordingDevice device;
     device.busyAttempts = 2;
     device.shaderDescription.uniforms = {{0, sizeof(sl::u32), "view"}};
-    size_t preparations{0};
-    sl::Renderer renderer{{}, device};
-    const ObservedPath path{preparations};
+    sl::Config config;
+    config.renderer.maxFramesInFlight = 2;
+    sl::Renderer renderer{config, device};
+    sl::RendererCommandDispatcher dispatcher{renderer};
+    const auto path = std::make_shared<ObservedPath>();
+    const auto submit = [&](const sl::RenderRequest& request) {
+        sl::RendererSubmit command{.request = request, .path = path};
+        path->submittedItems = command.request.scene.items.data();
+        auto reply = command.completion.get_future();
+        dispatcher.dispatch(std::move(command));
+        return reply.get();
+    };
     const auto primitive =
         renderer.createPrimitive(sl::ProceduralGeometry::cube());
     ASSERT_TRUE(primitive);
@@ -894,13 +903,16 @@ TEST(RenderViews, RetriesOwnedFramesInOrderBeforeRetiringAResource) {
         .views = {{.target = sl::SurfaceHandle{0}, .parameters = {first}}},
         .resources = resources,
     };
-    ASSERT_TRUE(renderer.submit(request, path));
+    ASSERT_TRUE(submit(request));
     request.views.front() = {
         .target = sl::SurfaceHandle{1}, .parameters = {second}
     };
-    ASSERT_TRUE(renderer.submit(request, path));
+    ASSERT_TRUE(submit(request));
+    const auto full = submit(request);
+    ASSERT_FALSE(full);
+    EXPECT_EQ(full.error().code(), sl::ErrorCode::tooManyFrameRequests);
     request = {};
-    EXPECT_EQ(preparations, 2);
+    EXPECT_EQ(path->preparations, 2);
 
     ASSERT_EQ(renderer.processPendingFrame(), sl::FrameProgress::slotBusy);
     ASSERT_EQ(renderer.processPendingFrame(), sl::FrameProgress::slotBusy);
@@ -926,7 +938,7 @@ TEST(RenderViews, RetriesOwnedFramesInOrderBeforeRetiringAResource) {
     EXPECT_EQ(device.frame.sampledResources[0].textures, resources.textures);
     EXPECT_EQ(device.frame.sampledResources[1].textures, resources.textures);
     EXPECT_EQ(device.frame.indexedDraws, 2);
-    EXPECT_EQ(preparations, 2);
+    EXPECT_EQ(path->preparations, 2);
     EXPECT_EQ(
         device.events, (std::vector<std::string>{
                            "busy", "busy", "submit", "submit", "idle", "destroy"
@@ -3128,9 +3140,12 @@ TEST(RenderViews, ProxyAcknowledgesRetirementAndOtherTargetsStillRender) {
     ASSERT_FALSE(r);
     EXPECT_EQ(r.error().code(), kc::ErrorCode::invalidArgument);
 
-    ASSERT_TRUE(proxy.submit({.views = {{.target = sl::SurfaceHandle{0}}}}));
+    const sl::RenderRequest otherRequest{.views = {{.target = {0}}}};
+    ASSERT_TRUE(proxy.submit(otherRequest));
+    ASSERT_TRUE(proxy.submit(otherRequest));
     ASSERT_TRUE(proxy.flushRenderer());
-    ASSERT_EQ(device.events.size(), 5);
+    ASSERT_EQ(device.events.size(), 6);
+    EXPECT_EQ(device.events[4], "submit");
     EXPECT_EQ(device.events.back(), "submit");
 }
 

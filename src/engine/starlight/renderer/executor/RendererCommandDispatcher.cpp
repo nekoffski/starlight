@@ -39,7 +39,7 @@ void RendererCommandDispatcher::dispatch(RendererCommand command) {
                 return;
             }
             command.completion.set_value(
-                m_renderer.submit(command.request, *command.path)
+                m_renderer.submit(std::move(command.request), *command.path)
             );
         },
 

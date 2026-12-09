@@ -12,10 +12,11 @@ reports too many pending frames.
 
 ## Acceptance
 
-`RendererProxy::submit()` queues an owned request with a render path and waits
-on the command reply. On the render thread, the renderer checks queue capacity,
-asks the path to prepare a `FramePlan`, then validates and queues the plan.
-A successful reply acknowledges acceptance.
+`RendererProxy::submit()` copies the caller's request into a command with its
+render path and waits for the reply. The dispatcher moves the request into the
+renderer. After checking queue capacity, the renderer moves the request into
+the path for preparation. The renderer validates and queues the resulting
+`FramePlan` before replying with success.
 [RendererProxy](../../../src/engine/starlight/renderer/RendererProxy.cpp) ·
 [Command dispatcher](../../../src/engine/starlight/renderer/executor/RendererCommandDispatcher.cpp) ·
 [Renderer](../../../src/engine/starlight/renderer/frontend/Renderer.cpp)

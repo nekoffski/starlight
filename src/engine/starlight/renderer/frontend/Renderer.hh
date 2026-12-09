@@ -34,8 +34,8 @@ class Renderer : public kc::NonCopyable, public kc::NonMovable {
     FrameProgress processPendingFrame();
     void flush();
 
-    Result<void> submit(const RenderRequest& request);
-    Result<void> submit(const RenderRequest& request, const RenderPath& path);
+    Result<void> submit(RenderRequest request);
+    Result<void> submit(RenderRequest request, const RenderPath& path);
 
     Result<SurfaceHandle> createTarget(
         std::shared_ptr<RenderSurfaceProvider> surfaceProvider
