@@ -2,11 +2,13 @@
 
 #include <functional>
 
-#include "RenderGraph.hh"
 #include "RenderRequest.hh"
+#include "graph/FramePass.hh"
 
 namespace sl {
 
+/// Selects a contiguous range in the frame's draw list. Several batches can
+/// share a pass's attachments while using distinct depth states.
 struct DrawBatch {
     u64 firstItem{0};
     u64 itemCount{0};
@@ -17,18 +19,24 @@ struct DrawBatch {
     }
 };
 
+/// Couples one pass's attachment and texture declarations to its draws.
+/// Batches run in order with the same attachments and pass parameters.
 struct PassPlan {
-    RenderGraphPassDescription description;
+    FramePassDescription description;
     std::vector<ShaderParameterBlock> parameters;
-    // Recorded in order using the same attachments and pass parameters.
     std::vector<DrawBatch> batches;
 };
 
+/// Captures the surface size used when planning offscreen attachments.
+/// Recording compares it with the acquired drawable before using those sizes.
 struct DrawableExtent {
     SurfaceHandle surface;
     Vec2u size;
 };
 
+/// Owns the ordered draws, passes, and frame texture descriptions from
+/// preparation through recording. The queued plan survives a busy frame slot,
+/// and recording resolves its texture IDs when a slot is available.
 struct FramePlan {
     std::vector<RenderItem> items;
     std::vector<PassPlan> passes;

@@ -14,6 +14,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include "PassSequence.hh"
 #include "starlight/asset/Texture.hh"
 #include "starlight/asset/loaders/ShaderLoader.hh"
 #include "starlight/geometry/ProceduralGeometry.hh"
@@ -23,6 +24,7 @@
 #include "starlight/renderer/executor/RenderExecutor.hh"
 #include "starlight/renderer/executor/RendererCommandDispatcher.hh"
 #include "starlight/renderer/frontend/ForwardRenderPath.hh"
+#include "starlight/renderer/frontend/FrameTextureParameters.hh"
 #include "starlight/renderer/frontend/Renderer.hh"
 #include "starlight/renderer/lighting/ForwardLightingParameters.hh"
 #include "starlight/renderer/lighting/PointShadowParameters.hh"
@@ -1073,7 +1075,10 @@ TEST(RenderViews, RecordsOrderedBatchesWithDifferentDepthStatesInOnePass) {
         .description =
             {
                 .colorAttachments = {{.target = SurfaceHandle{0}}},
-                .depthAttachment = DepthAttachment{},
+                .depthAttachment =
+                    PassDepth{
+                        .target = WindowDepth{}, .storeOp = StoreOp::discard
+                    },
             },
         .parameters = {shared},
         .batches = {
@@ -1096,7 +1101,8 @@ TEST(RenderViews, RecordsOrderedBatchesWithDifferentDepthStatesInOnePass) {
     path.pass.batches.front().depth = DepthState{};
     path.pass.description.depthAttachment.reset();
     rejects("Depth testing or writes require a depth attachment");
-    path.pass.description.depthAttachment = DepthAttachment{};
+    path.pass.description.depthAttachment =
+        PassDepth{.target = WindowDepth{}, .storeOp = StoreOp::discard};
     path.pass.batches.front().depth = write;
 
     request.scene.items.front().parameters.clear();
@@ -1131,8 +1137,10 @@ TEST(RenderViews, ChecksFrameDepthReadsBeforeRecordingTheConsumer) {
             auto frame =
                 ForwardRenderPath{}.prepare(std::move(request), lookupShader);
             if (frame && not frame->passes.empty()) {
-                frame->passes.front().description.sampledDepthOutputs = {
-                    TextureHandle{0}
+                const FrameDepthId depth{frame->depthTextures.size()};
+                frame->depthTextures.push_back({.width = 8, .height = 8});
+                frame->passes.front().description.frameDepthReads = {
+                    {depth, "depthIndex"}
                 };
             }
             return frame;
@@ -1148,17 +1156,14 @@ TEST(RenderViews, ChecksFrameDepthReadsBeforeRecordingTheConsumer) {
     EXPECT_TRUE(device.frame.targets.empty());
     EXPECT_TRUE(device.frame.depthAcquisitions.empty());
     EXPECT_EQ(device.recordingError.code(), kc::ErrorCode::invalidArgument);
-    EXPECT_EQ(
-        device.recordingError.message(),
-        "Sampled depth requires an earlier pass that stored it"
-    );
+    EXPECT_EQ(device.recordingError.message(), "Missing frame depth output: 0");
 }
 
 TEST(RenderViews, RejectsUndeclaredFrameDepthReadsAndWritesBeforeQueueing) {
     using namespace sl;
     class DepthPath final : public RenderPath {
        public:
-        explicit DepthPath(RenderGraphPassDescription pass)
+        explicit DepthPath(FramePassDescription pass)
             : m_pass(std::move(pass)) {}
 
         Result<FramePlan> prepare(
@@ -1171,12 +1176,12 @@ TEST(RenderViews, RejectsUndeclaredFrameDepthReadsAndWritesBeforeQueueing) {
         }
 
        private:
-        RenderGraphPassDescription m_pass;
+        FramePassDescription m_pass;
     };
 
     constexpr FrameDepthId missing{1};
     const DepthPath writer{
-        {.frameDepthOutput = FrameDepthOutput{.id = missing}}
+        {.depthAttachment = PassDepth{.target = Depth2D{missing}}}
     };
     const DepthPath reader{{
         .colorAttachments = {{.target = SurfaceHandle{0}}},
@@ -1288,21 +1293,21 @@ class TestColorPath final : public sl::RenderPath {
     static constexpr sl::ColorTextureDescription color{
         .width = 8, .height = 16
     };
-    sl::RenderGraphPassDescription writer{
+    sl::FramePassDescription writer{
         .frameColorOutput = sl::FrameColorOutput{.id = {0}},
     };
-    sl::RenderGraphPassDescription reader{
+    sl::FramePassDescription reader{
         .colorAttachments = {{.target = sl::SurfaceHandle{0}}},
         .frameColorReads = {{{0}, "colorIndex"}},
     };
-    sl::Opt<sl::RenderGraphPassDescription> secondWriter;
+    sl::Opt<sl::FramePassDescription> secondWriter;
     std::vector<sl::ShaderParameterBlock> readerParameters;
     bool readFirst{false};
     bool duplicateWriter{false};
     std::vector<sl::DepthTextureDescription> depthTextures;
 
     void addSecondColor() {
-        secondWriter = sl::RenderGraphPassDescription{
+        secondWriter = sl::FramePassDescription{
             .frameColorOutput = sl::FrameColorOutput{.id = {1}}
         };
         reader.frameColorReads.push_back({{1}, "secondColorIndex"});
@@ -1345,6 +1350,7 @@ TEST(FrameColor, BindsNamedStoredTargetsAfterRetryingABusySlot) {
         {2, sizeof(f32), "exposure"},
         {3, sizeof(Vec4u), "secondColorIndex"},
         {4, sizeof(Vec4u), "firstColorAlias"},
+        {5, sizeof(Vec4u), "depthIndex"},
     };
     device.shaderDescription.resourceTables = {
         {"resources", 1, 256, {{ShaderResourceKind::colorTexture, 32, 0, 8, 0}}}
@@ -1367,7 +1373,8 @@ TEST(FrameColor, BindsNamedStoredTargetsAfterRetryingABusySlot) {
     TestColorPath path;
     path.addSecondColor();
     path.reader.frameColorReads.push_back({{0}, "firstColorAlias"});
-    path.writer.frameDepthOutput = FrameDepthOutput{.id = {0}};
+    path.reader.frameDepthReads = {{{0}, "depthIndex"}};
+    path.writer.depthAttachment = PassDepth{.target = Depth2D{{0}}};
     path.depthTextures = {
         {.width = TestColorPath::color.width,
          .height = TestColorPath::color.height}
@@ -1388,6 +1395,7 @@ TEST(FrameColor, BindsNamedStoredTargetsAfterRetryingABusySlot) {
         (std::vector{TestColorPath::color, TestColorPath::color})
     );
     EXPECT_EQ(device.frame.depthAcquisitions, path.depthTextures);
+    const auto depth = device.frame.frameDepthTexture;
     const auto texture = device.frame.frameColorTexture;
     const TextureHandle secondTexture{texture.id + 1, texture.generation};
     EXPECT_EQ(
@@ -1397,14 +1405,21 @@ TEST(FrameColor, BindsNamedStoredTargetsAfterRetryingABusySlot) {
     ASSERT_EQ(device.frame.sampledResources.size(), 1);
     EXPECT_EQ(
         device.frame.sampledResources.front().textures,
-        (std::vector{texture, secondTexture})
+        (std::vector{depth, texture, secondTexture})
     );
     ASSERT_EQ(device.frame.bindings.size(), 1);
     const std::array expected{
         exposure,
-        path.reader.frameColorReads[0].parameterBlock(texture.id),
-        path.reader.frameColorReads[1].parameterBlock(secondTexture.id),
-        path.reader.frameColorReads[2].parameterBlock(texture.id),
+        ShaderParameterBlock::fromValue("depthIndex", Vec4u{depth.id, 1, 0, 0}),
+        colorTextureParameter(
+            path.reader.frameColorReads[0].parameterName, texture.id
+        ),
+        colorTextureParameter(
+            path.reader.frameColorReads[1].parameterName, secondTexture.id
+        ),
+        colorTextureParameter(
+            path.reader.frameColorReads[2].parameterName, texture.id
+        ),
     };
     const auto& blocks = device.frame.bindings.front();
     ASSERT_EQ(blocks.size(), expected.size());
@@ -1464,10 +1479,11 @@ TEST(FrameColor, RejectsInvalidProducerAndReadDeclarationsBeforeQueueing) {
     path.secondWriter->frameColorOutput->storeOp = StoreOp::discard;
     rejects(path, "Frame color read requires an earlier storing pass");
     path = {};
-    path.writer.depthAttachment = DepthAttachment{};
+    path.writer.depthAttachment =
+        PassDepth{.target = WindowDepth{}, .storeOp = StoreOp::discard};
     rejects(path, "Frame color output cannot use surface depth");
     path = {};
-    path.writer.frameDepthOutput = FrameDepthOutput{.id = {0}};
+    path.writer.depthAttachment = PassDepth{.target = Depth2D{{0}}};
     path.depthTextures = {{.width = 8, .height = 8}};
     rejects(path, "Frame depth and color target sizes must match");
 }
@@ -1502,7 +1518,7 @@ TEST(FrameColor, RejectsCollisionsWithNamedViewAndDepthBlocks) {
     path.depthTextures = {
         {.width = path.color.width, .height = path.color.height}
     };
-    path.writer.frameDepthOutput = FrameDepthOutput{.id = {0}};
+    path.writer.depthAttachment = PassDepth{.target = Depth2D{{0}}};
     path.reader.frameDepthReads = {{{0}, "secondColorIndex"}};
     rejects("secondColorIndex");
 }
@@ -1550,7 +1566,7 @@ TEST(FrameColor, RejectsIncompatibleShaderBlocksAndColorArrays) {
     rejects("size mismatch");
     device.shaderDescription.uniforms.back().size = sizeof(Vec4u);
     request.scene.items.front().parameters = {
-        path.reader.frameColorReads.back().parameterBlock()
+        colorTextureParameter(path.reader.frameColorReads.back().parameterName)
     };
     rejects("Duplicate shader parameter block");
 }
@@ -1561,7 +1577,7 @@ TEST(FrameColor, RejectsRawOverwritesOfAStoredFrameColor) {
         [](RenderPassEncoder&,
            std::span<const FrameTextureBinding>) -> Result<void> { return {}; };
     CapturedFrame frame;
-    RenderGraph graph;
+    sl::test::PassSequence graph;
     graph.addRenderPass(TestColorPath{}.writer, noDraw);
     graph.addRenderPass(
         {.colorAttachments = {{.target = frame.frameColorTexture}}}, noDraw
@@ -1586,7 +1602,7 @@ TEST(FrameColor, RejectsAReadAfterTheProducerWasSkipped) {
     const auto noDraw =
         [](RenderPassEncoder&,
            std::span<const FrameTextureBinding>) -> Result<void> { return {}; };
-    RenderGraph graph;
+    sl::test::PassSequence graph;
     graph.addRenderPass(path.writer, noDraw);
     graph.addRenderPass(*path.secondWriter, noDraw);
     graph.addRenderPass(path.reader, noDraw);
@@ -1605,7 +1621,7 @@ TEST(FrameColor, RejectsAReadAfterTheProducerWasSkipped) {
     EXPECT_EQ(frame.targets, (std::vector<RenderTarget>{first, second}));
 }
 
-TEST(RenderGraph, PublishesOneCubeAfterAllFacesStoreInTheCurrentRecording) {
+TEST(FramePassRecorder, PublishesOneCubeAfterAllFacesStoreInTheCurrentRecording) {
     using namespace sl;
     constexpr std::array faces{
         CubeFace::positiveX, CubeFace::negativeX, CubeFace::positiveY,
@@ -1621,10 +1637,10 @@ TEST(RenderGraph, PublishesOneCubeAfterAllFacesStoreInTheCurrentRecording) {
         [](RenderPassEncoder&,
            std::span<const FrameTextureBinding>) -> Result<void> { return {}; };
 
-    RenderGraph graph;
+    sl::test::PassSequence graph;
     for (const auto face : faces) {
-        RenderGraphPassDescription pass{
-            .frameDepthOutput = FrameDepthOutput{.id = cube, .target = face},
+        FramePassDescription pass{
+            .depthAttachment = PassDepth{.target = CubeFaceDepth{cube, face}},
         };
         if (face == CubeFace::negativeZ) {
             pass.colorAttachments.push_back({.target = skippableSurface});
@@ -1632,11 +1648,17 @@ TEST(RenderGraph, PublishesOneCubeAfterAllFacesStoreInTheCurrentRecording) {
         }
         graph.addRenderPass(std::move(pass), recordFace);
     }
-    std::vector<FrameTextureBinding> received;
+    struct Sample {
+        TextureHandle texture;
+        ShaderParameterBlock parameter;
+    };
+    std::vector<Sample> received;
     const auto recordRead =
         [&](RenderPassEncoder&,
             std::span<const FrameTextureBinding> bindings) -> Result<void> {
-        received.assign(bindings.begin(), bindings.end());
+        for (const auto& binding : bindings) {
+            received.push_back({binding.texture, textureParameter(binding)});
+        }
         return {};
     };
     graph.addRenderPass({.frameDepthReads = {read}}, recordRead);
@@ -1673,13 +1695,12 @@ TEST(RenderGraph, PublishesOneCubeAfterAllFacesStoreInTheCurrentRecording) {
     EXPECT_EQ(frame.depthAcquisitions.size(), 2);
     EXPECT_TRUE(received.empty());
 
-    RenderGraph discardedCube;
+    sl::test::PassSequence discardedCube;
     for (const auto face : faces) {
         discardedCube.addRenderPass(
-            {.frameDepthOutput =
-                 FrameDepthOutput{
-                     .id = cube,
-                     .target = face,
+            {.depthAttachment =
+                 PassDepth{
+                     .target = CubeFaceDepth{cube, face},
                      .storeOp = face == CubeFace::negativeZ ? StoreOp::discard
                                                             : StoreOp::store
                  }},
@@ -1702,16 +1723,17 @@ TEST(RenderViews, ResolvesFrameDepthAfterABusySlotAndBindsItToTheConsumer) {
         Result<FramePlan> prepare(
             RenderRequest request, const ShaderLookup&
         ) const override {
-            const FrameDepthOutput output{.id = {0}, .clearDepth = 0.5f};
-            const RenderGraphPassDescription reader{
+            constexpr FrameDepthId id{0};
+            const PassDepth output{.target = Depth2D{id}, .clearDepth = 0.5f};
+            const FramePassDescription reader{
                 .colorAttachments = {{.target = SurfaceHandle{0}}},
-                .frameDepthReads = {{output.id, "depthIndex"}},
+                .frameDepthReads = {{id, "depthIndex"}},
             };
             return FramePlan{
                 .items = std::move(request.scene.items),
                 .passes =
                     {
-                        {.description = {.frameDepthOutput = output}},
+                        {.description = {.depthAttachment = output}},
                         {.description = reader, .batches = {{.itemCount = 1}}},
                     },
                 .depthTextures = {{.width = 8, .height = 16}},
@@ -1918,10 +1940,12 @@ TEST(ForwardShadows, SharesDrawsAndFitsIndependentMapsForTypedViews) {
         custom.shader
     );
 
-    ASSERT_TRUE(firstDepth.description.frameDepthOutput);
-    ASSERT_TRUE(secondDepth.description.frameDepthOutput);
-    const auto firstId = firstDepth.description.frameDepthOutput->id.value;
-    const auto secondId = secondDepth.description.frameDepthOutput->id.value;
+    ASSERT_TRUE(firstDepth.description.depthAttachment);
+    ASSERT_TRUE(secondDepth.description.depthAttachment);
+    const auto& first = *firstDepth.description.depthAttachment;
+    const auto& second = *secondDepth.description.depthAttachment;
+    const auto firstId = std::get<Depth2D>(first.target).id.value;
+    const auto secondId = std::get<Depth2D>(second.target).id.value;
     EXPECT_EQ(firstId, 0);
     EXPECT_EQ(secondId, 1);
     ASSERT_EQ(frame->depthTextures.size(), 2);
@@ -2149,6 +2173,10 @@ TEST(
                 frame->passes[6u * unsigned(point) + unsigned(sun)];
             const auto& otherView = frame->passes.back();
             EXPECT_EQ(
+                cameraView.description.frameDepthReads.size(),
+                unsigned(sun) + unsigned(point)
+            );
+            EXPECT_EQ(
                 frame->items[cameraView.batches.at(0).firstItem].shader,
                 sun || point ? shadowedLitShader : litShader
             );
@@ -2167,12 +2195,12 @@ TEST(
             );
             for (u32 i = 0; i < 6; ++i) {
                 const auto& faceWriter = frame->passes[i];
-                ASSERT_TRUE(faceWriter.description.frameDepthOutput);
-                const auto& output = *faceWriter.description.frameDepthOutput;
-                EXPECT_EQ(output.id.value, 0u);
-                const auto* face = std::get_if<CubeFace>(&output.target);
-                ASSERT_NE(face, nullptr);
-                EXPECT_EQ(u32(*face), i);
+                ASSERT_TRUE(faceWriter.description.depthAttachment);
+                const auto& output = *faceWriter.description.depthAttachment;
+                const auto* cube = std::get_if<CubeFaceDepth>(&output.target);
+                ASSERT_NE(cube, nullptr);
+                EXPECT_EQ(cube->id.value, 0u);
+                EXPECT_EQ(u32(cube->face), i);
                 EXPECT_EQ(
                     faceWriter.batches.at(0).firstItem,
                     frame->passes.front().batches.at(0).firstItem
@@ -2291,8 +2319,12 @@ TEST(ForwardShadows, OmitsDepthWorkWithoutAConsumerOrContributingCaster) {
         ASSERT_EQ(frame->passes.size(), 1);
         EXPECT_EQ(frame->items.size(), 2);
         EXPECT_TRUE(frame->depthTextures.empty());
-        EXPECT_FALSE(frame->passes.front().description.frameDepthOutput);
-        EXPECT_TRUE(frame->passes.front().description.frameDepthReads.empty());
+        const auto& pass = frame->passes.front().description;
+        ASSERT_TRUE(pass.depthAttachment);
+        const auto& depth = *pass.depthAttachment;
+        EXPECT_TRUE(std::holds_alternative<WindowDepth>(depth.target));
+        EXPECT_EQ(depth.storeOp, StoreOp::discard);
+        EXPECT_TRUE(pass.frameDepthReads.empty());
     };
     expectOrdinary(ForwardRenderPath{}, request);
     auto without = request;
@@ -2452,16 +2484,14 @@ TEST(ForwardSkybox, DrawsIntoHdrBeforeBloomAndPreservesShadowPasses) {
         ASSERT_TRUE(frame) << frame.error().message();
         ASSERT_EQ(frame->passes.size(), bloom ? 6 : 3);
         ASSERT_EQ(frame->passes[0].batches.size(), 1);
-        ASSERT_TRUE(frame->passes[0].description.frameDepthOutput);
+        ASSERT_TRUE(frame->passes[0].description.depthAttachment);
         const auto& scene = frame->passes[1];
         ASSERT_EQ(scene.batches.size(), 2);
         ASSERT_TRUE(scene.description.frameColorOutput);
-        ASSERT_TRUE(scene.description.frameDepthOutput);
+        ASSERT_TRUE(scene.description.depthAttachment);
         ASSERT_FALSE(frame->passes[2].description.frameColorReads.empty());
         EXPECT_EQ(scene.description.frameColorOutput->id, FrameColorId{0});
-        EXPECT_EQ(
-            scene.description.frameDepthOutput->storeOp, StoreOp::discard
-        );
+        EXPECT_EQ(scene.description.depthAttachment->storeOp, StoreOp::discard);
         EXPECT_EQ(
             frame->items.at(scene.batches.back().firstItem).shader, sky.shader
         );
@@ -2551,13 +2581,13 @@ TEST(ForwardHdr, DrawsOpaqueIntoMatchingColorAndDepthBeforeToneMapping) {
 
     const auto& opaque = frame->passes[0];
     EXPECT_TRUE(opaque.description.colorAttachments.empty());
-    EXPECT_FALSE(opaque.description.depthAttachment);
     ASSERT_TRUE(opaque.description.frameColorOutput);
     EXPECT_EQ(opaque.description.frameColorOutput->clearColor, clear);
     EXPECT_EQ(opaque.description.frameColorOutput->storeOp, StoreOp::store);
-    ASSERT_TRUE(opaque.description.frameDepthOutput);
-    EXPECT_EQ(opaque.description.frameDepthOutput->id.value, 0);
-    EXPECT_EQ(opaque.description.frameDepthOutput->storeOp, StoreOp::discard);
+    ASSERT_TRUE(opaque.description.depthAttachment);
+    const auto& depth = *opaque.description.depthAttachment;
+    EXPECT_EQ(std::get<Depth2D>(depth.target).id.value, 0);
+    EXPECT_EQ(depth.storeOp, StoreOp::discard);
     EXPECT_EQ(opaque.batches.at(0).depth.compare, DepthCompare::less);
     EXPECT_TRUE(opaque.batches.at(0).depth.writeEnabled);
     EXPECT_EQ(opaque.batches.at(0).firstItem, 0);

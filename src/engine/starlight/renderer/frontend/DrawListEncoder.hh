@@ -14,22 +14,33 @@ class DrawListEncoder : public kc::NonCopyable, public kc::NonMovable {
         RenderDevice& device, RendererResourcePool& resources
     );
 
-    // The renderer validates pass ranges before queueing the frame.
+    /// Records a prepared frame in pass order. Draw ranges must be validated
+    /// on acceptance because each batch borrows a slice of the frame's items.
     Result<void> encode(RenderPassRecorder& recorder, const FramePlan& frame);
 
     void destroyPipelinesForShader(ShaderHandle handle);
 
-    static bool usesParameter(const ShaderDescription& shader, const Str& name);
+    static bool usesParameter(
+        const ShaderDescription& shader, std::string_view name
+    );
 
+    /// Keeps the draw's own blocks and selects pass blocks named in the
+    /// shader reflection. Acceptance and encoding share this selection so
+    /// they see the same blocks for the draw.
     static std::vector<ShaderParameterBlock> resolveParameters(
         const ShaderDescription& shader, const RenderItem& item,
         std::span<const ShaderParameterBlock> viewParameters
     );
 
    private:
+    struct TextureParameter {
+        TextureHandle texture;
+        ShaderParameterBlock block;
+    };
+
     struct DrawInputs {
         std::span<const ShaderParameterBlock> viewParameters;
-        std::span<const FrameTextureBinding> textureBindings;
+        std::span<const TextureParameter> textureParameters;
         DepthState depth;
     };
 

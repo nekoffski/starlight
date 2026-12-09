@@ -3,7 +3,8 @@
 #include <algorithm>
 #include <kcore/Pipeline.hh>
 
-#include "RenderGraph.hh"
+#include "FrameTextureParameters.hh"
+#include "graph/FramePassRecorder.hh"
 
 namespace sl {
 
@@ -28,22 +29,32 @@ Result<void> DrawListEncoder::encode(
         }
     }
 
-    RenderGraph graph;
+    FramePassRecorder passes{
+        recorder, frame.depthTextures, frame.colorTextures
+    };
     const auto items = std::span(frame.items);
+    std::vector<TextureParameter> textureParameters;
     for (const auto& pass : frame.passes) {
         const auto batches = std::span(pass.batches);
         const auto parameters = std::span(pass.parameters);
         auto recordPass =
-            [this, items, batches, parameters](
+            [this, items, batches, parameters, &textureParameters](
                 RenderPassEncoder& encoder,
                 std::span<const FrameTextureBinding> textureBindings
             ) -> Result<void> {
+            textureParameters.clear();
+            textureParameters.reserve(textureBindings.size());
+            for (const auto& binding : textureBindings) {
+                textureParameters.push_back(
+                    {binding.texture, textureParameter(binding)}
+                );
+            }
             for (const auto& batch : batches) {
                 const auto draws =
                     items.subspan(batch.firstItem, batch.itemCount);
                 const DrawInputs inputs{
                     .viewParameters = parameters,
-                    .textureBindings = textureBindings,
+                    .textureParameters = textureParameters,
                     .depth = batch.depth,
                 };
                 const auto r = encodeItems(encoder, draws, inputs);
@@ -53,10 +64,11 @@ Result<void> DrawListEncoder::encode(
             }
             return {};
         };
-        graph.addRenderPass(pass.description, std::move(recordPass));
+        if (const auto r = passes.record(pass.description, recordPass); not r) {
+            return r;
+        }
     }
-
-    return graph.record(recorder, frame.depthTextures, frame.colorTextures);
+    return {};
 }
 
 void DrawListEncoder::destroyPipelinesForShader(ShaderHandle handle) {
@@ -75,7 +87,7 @@ void DrawListEncoder::destroyPipelinesForShader(ShaderHandle handle) {
 }
 
 bool DrawListEncoder::usesParameter(
-    const ShaderDescription& shader, const Str& name
+    const ShaderDescription& shader, std::string_view name
 ) {
     return std::ranges::contains(shader.uniforms, name, &ShaderUniform::name);
 }
@@ -148,18 +160,18 @@ Result<void> DrawListEncoder::encodeItem(
 
     auto parameters = resolveParameters(*shader, item, inputs.viewParameters);
     Opt<ShaderResourceDependencies> sampledFrameResources;
-    for (const auto& binding : inputs.textureBindings) {
-        if (not usesParameter(*shader, binding.parameter.name)) {
+    for (const auto& parameter : inputs.textureParameters) {
+        if (not usesParameter(*shader, parameter.block.name)) {
             continue;
         }
-        parameters.push_back(binding.parameter);
+        parameters.push_back(parameter.block);
         if (not sampledFrameResources) {
             sampledFrameResources = item.sampledResources;
         }
         if (not std::ranges::contains(
-                sampledFrameResources->textures, binding.texture
+                sampledFrameResources->textures, parameter.texture
             )) {
-            sampledFrameResources->textures.push_back(binding.texture);
+            sampledFrameResources->textures.push_back(parameter.texture);
         }
     }
     const auto& dependencies =

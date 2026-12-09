@@ -6,7 +6,9 @@
 
 #include "MetalReadbackRecorder.hh"
 #include "MetalTestPipeline.hh"
+#include "PassSequence.hh"
 #include "starlight/asset/loaders/ShaderLoader.hh"
+#include "starlight/renderer/frontend/FrameTextureParameters.hh"
 #include "starlight/renderer/postprocess/ToneMapping.hh"
 
 namespace {
@@ -243,7 +245,7 @@ TEST(MetalToneMapping, MapsHdrPatchesToLinearAndSrgbTargets) {
         attachment->setLoadAction(MTL::LoadActionDontCare);
         attachment->setStoreAction(MTL::StoreActionStore);
 
-        RenderGraph graph;
+        sl::test::PassSequence graph;
         graph.addRenderPass(
             {.frameColorOutput = FrameColorOutput{.id = sceneColor}},
             [&](
@@ -264,7 +266,7 @@ TEST(MetalToneMapping, MapsHdrPatchesToLinearAndSrgbTargets) {
                 }
                 auto blocks = toneMapping->item.parameters;
                 for (const auto& binding : bindings) {
-                    blocks.push_back(binding.parameter);
+                    blocks.push_back(textureParameter(binding));
                 }
                 return drawTriangle(
                     encoder, *pipeline, *triangle, blocks,
@@ -382,7 +384,7 @@ TEST(MetalToneMapping, UpsamplesAndAddsBloomBeforeExposure) {
         };
         const auto toneMapping = prepareToneMapping(inputs, settings);
         ASSERT_TRUE(toneMapping) << toneMapping.error().message();
-        RenderGraph graph;
+        sl::test::PassSequence graph;
         graph.addRenderPass(
             {.frameColorOutput = FrameColorOutput{.id = sceneColor}}, writeHdr
         );
@@ -396,7 +398,7 @@ TEST(MetalToneMapping, UpsamplesAndAddsBloomBeforeExposure) {
                 auto blocks = toneMapping->item.parameters;
                 ShaderResourceDependencies sampled;
                 for (const auto& binding : bindings) {
-                    blocks.push_back(binding.parameter);
+                    blocks.push_back(textureParameter(binding));
                     sampled.textures.push_back(binding.texture);
                 }
                 return drawTriangle(

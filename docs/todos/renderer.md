@@ -48,7 +48,7 @@
   ordering, store-before-read checks, feedback checks, and frame-slot
   ownership. Verify direct-to-surface passes, flat and cube depth, and a
   post-process pass that reads one frame-local color and writes another.
-  [Graph pass description](../../src/engine/starlight/renderer/frontend/RenderGraph.hh) ·
+  [Graph pass description](../../src/engine/starlight/renderer/frontend/graph/FramePass.hh) ·
   [RHI pass description](../../src/engine/starlight/renderer/rhi/RenderPass.hh)
 
 - [ ] **Extract frame plan validation from `Renderer.cpp`.** Give the
@@ -73,5 +73,5 @@
   sampling rules for each target.
   Verify that one draw writes distinct values to two targets and a later
   pass can sample both.
-  [Render graph](../../src/engine/starlight/renderer/frontend/RenderGraph.hh) ·
+  [Graph pass description](../../src/engine/starlight/renderer/frontend/graph/FramePass.hh) ·
   [Metal pipeline](../../src/engine/starlight/platform/metal/MetalGraphicsPipeline.cpp)

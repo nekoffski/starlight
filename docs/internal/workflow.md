@@ -22,6 +22,8 @@ a larger coherent phase. Explain what belongs together and why.
    the scope before editing.
 2. Read the affected code and callers. Reuse existing code where it fits, preserve
    unrelated working-tree edits, and follow the [C++ style guide](coding-style.md).
+   Apply the [coupling rules](coding-style.md#reduce-coupling-across-the-whole-path)
+   to an actual call path before changing a design.
    If the scoped approach requires breaking a contract or adding a workaround
    that introduces a code smell, stop and agree on an approach with the operator.
    Record concrete deferred improvements in [TODOs](../todos/README.md).
@@ -38,6 +40,8 @@ a larger coherent phase. Explain what belongs together and why.
    changed code and tests.
 5. Report what passed, what was untested, and any blockers. Tell the operator
    where to start reading the diff and what behavior or tradeoff to review.
+   For a design change, show one changed call site and identify where the
+   remaining decision is enforced.
    Stop for review and wait for the operator before starting the next phase.
 
 ## Skills

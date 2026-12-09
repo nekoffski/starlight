@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "starlight/renderer/core/TransformParameters.hh"
+#include "starlight/renderer/frontend/FrameTextureParameters.hh"
 #include "starlight/renderer/lighting/ForwardLightingParameters.hh"
 #include "starlight/renderer/lighting/PointShadowParameters.hh"
 #include "starlight/renderer/lighting/PointShadowProjection.hh"
@@ -183,11 +184,11 @@ Result<std::vector<RenderItem>> makeShadowCasters(
 }
 
 PassPlan makeShadowPass(
-    std::string_view label, FrameDepthOutput output, ForwardDrawRange casters,
+    std::string_view label, PassDepth depth, ForwardDrawRange casters,
     const ShaderParameterBlock& projection
 ) {
     return PassPlan{
-        .description = {.label = Str{label}, .frameDepthOutput = output},
+        .description = {.label = Str{label}, .depthAttachment = depth},
         .parameters = {projection},
         .batches = {{
             .firstItem = casters.first,
@@ -238,12 +239,12 @@ Result<PointShadowPlan> makePointShadow(
 
     shadow.passes.reserve(projection->size());
     for (const auto& face : *projection) {
-        const FrameDepthOutput output{.id = id, .target = face.face};
+        const PassDepth depth{.target = CubeFaceDepth{id, face.face}};
         const auto view = ShaderParameterBlock::fromValue(
             Str{shadowViewBlock}, face.worldToClip
         );
         shadow.passes.push_back(
-            makeShadowPass("Point Shadow Face", output, casters, view)
+            makeShadowPass("Point Shadow Face", depth, casters, view)
         );
     }
     return shadow;
@@ -490,7 +491,7 @@ Result<DirectionalShadowPlan> makeDirectionalShadow(
     auto shadowView =
         ShaderParameterBlock::fromValue(Str{shadowViewBlock}, *projection);
     auto pass = makeShadowPass(
-        "Directional Shadow Pass", FrameDepthOutput{.id = id}, casters,
+        "Directional Shadow Pass", PassDepth{.target = Depth2D{id}}, casters,
         shadowView
     );
     return DirectionalShadowPlan{

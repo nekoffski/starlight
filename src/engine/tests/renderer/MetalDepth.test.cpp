@@ -62,7 +62,7 @@ TEST(MetalDepth, RecordsTwoBatchesWithDifferentDepthStatesInOnePass) {
     const PassPlan pass{
         .description =
             {
-                .frameDepthOutput = FrameDepthOutput{.id = {0}},
+                .depthAttachment = PassDepth{.target = Depth2D{{0}}},
                 .frameColorOutput = FrameColorOutput{.id = {0}},
             },
         .batches = {

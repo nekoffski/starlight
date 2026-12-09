@@ -6,6 +6,7 @@
 
 #include "MetalReadbackRecorder.hh"
 #include "MetalTestPipeline.hh"
+#include "PassSequence.hh"
 #include "starlight/asset/loaders/ShaderLoader.hh"
 #include "starlight/geometry/Vertex.hh"
 #include "starlight/math/CameraMatrices.hh"
@@ -14,6 +15,7 @@
 #include "starlight/renderer/core/TransformParameters.hh"
 #include "starlight/renderer/frontend/DrawListEncoder.hh"
 #include "starlight/renderer/frontend/ForwardRenderPath.hh"
+#include "starlight/renderer/frontend/FrameTextureParameters.hh"
 #include "starlight/renderer/lighting/ForwardLightingParameters.hh"
 #include "starlight/renderer/lighting/MetallicRoughnessParameters.hh"
 #include "starlight/renderer/lighting/PointShadowParameters.hh"
@@ -55,7 +57,7 @@ Result<void> drawVertices(
 void expectStoredDepth(
     MetalContext& context, MetalResourcePool& resources,
     MTL::CommandBuffer* commands, MetalRenderPassRecorder& recorder,
-    RenderGraph& graph, TextureHandle image, float expectedCenter
+    sl::test::PassSequence& graph, TextureHandle image, float expectedCenter
 ) {
     // The depth handle is outside the smaller color array's index range.
     const char* source = R"(
@@ -138,9 +140,9 @@ void expectStoredDepth(
                 );
             }
             const auto& depth = depthBindings.front();
+            const auto parameter = textureParameter(depth);
             const auto r = encoder.setShaderParameters(
-                std::span(&depth.parameter, 1),
-                {.textures = {image, depth.texture}}
+                std::span(&parameter, 1), {.textures = {image, depth.texture}}
             );
             if (not r) {
                 return r;
@@ -237,16 +239,17 @@ TEST(MetalDepth, BindsAnIndexedDepthCubeAlongside2DTexturesAndASampler) {
     const auto clear =
         [](RenderPassEncoder&,
            std::span<const FrameTextureBinding>) -> Result<void> { return {}; };
-    RenderGraph graph;
-    const FrameDepthOutput flatOutput{.id = flatDepth, .clearDepth = flatClear};
-    graph.addRenderPass({.frameDepthOutput = flatOutput}, clear);
+    sl::test::PassSequence graph;
+    const PassDepth flatOutput{
+        .target = Depth2D{flatDepth}, .clearDepth = flatClear
+    };
+    graph.addRenderPass({.depthAttachment = flatOutput}, clear);
     for (const auto face : faces) {
-        const FrameDepthOutput output{
-            .id = cubeDepth,
-            .target = face,
+        const PassDepth output{
+            .target = CubeFaceDepth{cubeDepth, face},
             .clearDepth = face == CubeFace::positiveZ ? positiveZClear : 1.0f,
         };
-        graph.addRenderPass({.frameDepthOutput = output}, clear);
+        graph.addRenderPass({.depthAttachment = output}, clear);
     }
 
     const auto draw = ShaderParameterBlock::fromValue(
@@ -265,14 +268,16 @@ TEST(MetalDepth, BindsAnIndexedDepthCubeAlongside2DTexturesAndASampler) {
         const auto& cube = bindings[1];
         EXPECT_EQ(flat.texture.id, 2u);
         EXPECT_EQ(cube.texture.id, 3u);
-        const std::array blocks{draw, flat.parameter, cube.parameter};
+        const std::array blocks{
+            draw, textureParameter(flat), textureParameter(cube)
+        };
         return drawVertices(
             encoder, {.pipeline = *pipeline, .vertices = *triangle}, blocks,
             {.textures = {*image, flat.texture, cube.texture},
              .samplers = {*sampler}}
         );
     };
-    const RenderGraphPassDescription readPass{
+    const FramePassDescription readPass{
         .colorAttachments = {{.target = SurfaceHandle{0}}},
         .frameDepthReads = {
             {flatDepth, "flatDepthIndex"},
@@ -527,15 +532,17 @@ TEST(MetalDepth, ComparesPointShadowDepthAcrossFacesAndEdges) {
 
     for (const bool withShadow : {false, true}) {
         SCOPED_TRACE(withShadow);
-        RenderGraph graph;
+        sl::test::PassSequence graph;
         if (withShadow) {
             for (const auto& face : *faces) {
                 const auto view = ShaderParameterBlock::fromValue(
                     "shadowView", face.worldToClip
                 );
                 graph.addRenderPass(
-                    {.frameDepthOutput =
-                         FrameDepthOutput{.id = read.id, .target = face.face}},
+                    {.depthAttachment =
+                         PassDepth{
+                             .target = CubeFaceDepth{read.id, face.face}
+                         }},
                     [&, view](
                         RenderPassEncoder& encoder,
                         std::span<const FrameTextureBinding>
@@ -547,7 +554,7 @@ TEST(MetalDepth, ComparesPointShadowDepthAcrossFacesAndEdges) {
             }
         }
 
-        RenderGraphPassDescription receiver{
+        FramePassDescription receiver{
             .colorAttachments = {{.target = SurfaceHandle{0}}}
         };
         if (withShadow) {
@@ -557,9 +564,9 @@ TEST(MetalDepth, ComparesPointShadowDepthAcrossFacesAndEdges) {
             std::move(receiver),
             [&](RenderPassEncoder& encoder,
                 std::span<const FrameTextureBinding> bindings) {
-                const auto depth = bindings.empty()
-                                       ? read.parameterBlock()
-                                       : bindings.front().parameter;
+                const auto depth =
+                    bindings.empty() ? depthTextureParameter(read.parameterName)
+                                     : textureParameter(bindings.front());
                 const std::array blocks{lightBlock, pointShadow, depth};
                 if (bindings.empty()) {
                     return drawVertices(encoder, probeDraw, blocks);
@@ -892,11 +899,11 @@ TEST_P(StoredDepth, SamplesDepthInALaterPass) {
     invalid.depthAttachment->target = DepthTexture2D{*image};
     EXPECT_FALSE(recorder.renderPass(invalid, recordImported));
     ASSERT_TRUE(recorder.renderPass(pass, recordImported));
-    RenderGraph graph;
+    sl::test::PassSequence graph;
     graph.addRenderPass(
-        {.frameDepthOutput =
-             FrameDepthOutput{
-                 .id = readbackDepth,
+        {.depthAttachment =
+             PassDepth{
+                 .target = Depth2D{readbackDepth},
                  .clearDepth = 0.75f,
              }},
         [&](RenderPassEncoder& encoder, std::span<const FrameTextureBinding>) {
@@ -1186,7 +1193,7 @@ TEST_P(ShadowReceivers, ForwardShadowsFollowMovingCasters) {
         ASSERT_TRUE(frame) << frame.error().message();
         ASSERT_EQ(frame->passes.size(), (pointShadows ? 8u : 2u) + sample.hdr);
 
-        RenderGraph graph;
+        sl::test::PassSequence graph;
         for (const auto& passPlan : frame->passes) {
             ASSERT_EQ(passPlan.batches.size(), 1);
             graph.addRenderPass(
@@ -1227,9 +1234,9 @@ TEST_P(ShadowReceivers, ForwardShadowsFollowMovingCasters) {
                         auto sampled = item.sampledResources;
                         for (const auto& binding : bindings) {
                             if (DrawListEncoder::usesParameter(
-                                    shader, binding.parameter.name
+                                    shader, binding.parameterName
                                 )) {
-                                blocks.push_back(binding.parameter);
+                                blocks.push_back(textureParameter(binding));
                                 sampled.textures.push_back(binding.texture);
                             }
                         }

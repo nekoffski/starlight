@@ -21,6 +21,27 @@ and [Godot's C++ guide](https://contributing.godotengine.org/en/latest/developme
   the decoding policy. `createTexture(data)` names the separate operation of
   creating a texture from supplied data. See [AssetSystem](../../src/engine/starlight/asset/AssetSystem.hh).
 
+## Reduce coupling across the whole path
+
+- **Trace a real caller through execution.** Compare how the caller, validator,
+  and implementation share the work before and after the change. Identify
+  which decisions callers can stop making and which invariants have a single
+  owner. If the same checks and translations move behind a new type or helper,
+  explain which dependency that move removes.
+  [C++ Core Guidelines P.11](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#Rp-messy)
+- **Keep one authoritative representation per decision.** Reuse a type when
+  the data and its rules mean the same thing. When two representations have
+  different identities or lifetimes, convert where responsibility passes
+  between modules. For example, the frame plan names a texture by frame ID,
+  and recording resolves that ID to the device handle used by the backend.
+  [Parnas on information hiding](https://doi.org/10.1145/361598.361623) ·
+  [Render graph](engine/render-graph.md)
+- **Give compatibility a concrete reason.** Identify the supported caller or
+  documented guarantee that needs the old path. When a test uses a path that
+  production callers never take, identify the behavior worth keeping and
+  exercise it through the supported interface. Review any contract removal
+  through the [phase workflow](workflow.md#deliver-and-review-one-phase).
+
 ## Make the call site and valid states clear
 
 - Use a named input struct or a domain type when positional booleans, integers,
@@ -34,8 +55,11 @@ and [Godot's C++ guide](https://contributing.godotengine.org/en/latest/developme
   [a model node's parent](../../src/engine/starlight/asset/Model.hh). If several
   values must appear together, group them under one optional named struct, as
   [Application's WindowBinding](../../src/engine/starlight/app/Application.hh)
-  does for a window and its target. Use an enum for named outcomes and a variant
-  when exclusive modes carry different data.
+  does for a window and its target. Use an enum for named outcomes. When using
+  a variant, write down the question it answers at the call site and name the
+  alternatives as answers to that question. Keep fields used in only one
+  state with that state. Share fields when they have the same meaning and
+  rules in every alternative.
   [BloomMode](../../src/engine/starlight/renderer/postprocess/Bloom.hh)
   keeps filter settings in the enabled alternative. Validate remaining
   relationships at the boundary. See [C.1](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#rc-org).
@@ -79,7 +103,30 @@ and [Godot's C++ guide](https://contributing.godotengine.org/en/latest/developme
   Move a multiline call out of an `if` initializer and check its result
   immediately. Use `r` for status-only results and a descriptive name for values.
   See [F.2](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#rf-logical).
-- Use comments for invariants, ownership, and non-obvious choices. Consider
+- Consider established design patterns when evaluating responsibilities and
+  coupling. Add a pattern when it solves a concrete problem in the change.
   [GoF patterns](https://www.informit.com/store/design-patterns-elements-of-reusable-object-oriented-9780201633610)
-  when evaluating responsibilities and coupling. Add a pattern when it solves
-  a concrete problem in the change.
+
+## Document contracts and non-obvious decisions
+
+Read the declaration and a real caller first. Add a comment when it gives the
+reader a fact they need to use or change the code correctly.
+
+- **At a type definition**, explain its role, the source of a value, or an
+  invariant shared by its uses. For example, `FrameDepthRead` links a texture
+  declared by an earlier pass to the shader parameter that samples it.
+  [Frame pass declarations](../../src/engine/starlight/renderer/frontend/graph/FramePass.hh)
+- **At a method declaration**, give the caller the contract they need.
+  Document meaningful absence, lifetime, ordering, side effects, and errors
+  when the signature leaves them unclear. The recorder's skip behavior
+  belongs on `FramePassRecorder::record()`, where a caller needs to know
+  whether success publishes an output.
+  [Frame pass recorder](../../src/engine/starlight/renderer/frontend/graph/FramePassRecorder.hh)
+- **Beside an implementation**, explain why a step, order, or invariant
+  matters. For example, the texture tracker sizes its write table once so
+  references to entries stay valid through pass recording.
+  [Texture tracking](../../src/engine/starlight/renderer/frontend/graph/FrameTextures.cpp)
+
+Use the shortest explanation that preserves the necessary context. Leave
+self-explanatory declarations, including enums with clear alternatives,
+uncommented. When a rule moves in a refactor, move or remove its comment too.

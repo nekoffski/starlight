@@ -4,9 +4,10 @@
 
 #include "MetalReadbackRecorder.hh"
 #include "MetalTestPipeline.hh"
+#include "PassSequence.hh"
 #include "starlight/platform/metal/MetalDevice.hh"
 #include "starlight/platform/metal/MetalRenderPass.hh"
-#include "starlight/renderer/frontend/RenderGraph.hh"
+#include "starlight/renderer/frontend/FrameTextureParameters.hh"
 
 namespace {
 using namespace sl;
@@ -351,7 +352,7 @@ TEST_F(MetalFrameColor, SamplesTwoNamedGraphOutputsInOneDraw) {
     const auto storeClear =
         [](RenderPassEncoder&,
            std::span<const FrameTextureBinding>) -> Result<void> { return {}; };
-    RenderGraph graph;
+    sl::test::PassSequence graph;
     graph.addRenderPass(
         {.frameColorOutput = FrameColorOutput{first, {2.0f, 0.0f, 0.0f, 1.0f}}},
         storeClear
@@ -378,7 +379,7 @@ TEST_F(MetalFrameColor, SamplesTwoNamedGraphOutputsInOneDraw) {
             std::vector<ShaderParameterBlock> parameters;
             ShaderResourceDependencies sampled;
             for (const auto& binding : bindings) {
-                parameters.push_back(binding.parameter);
+                parameters.push_back(textureParameter(binding));
                 sampled.textures.push_back(binding.texture);
             }
             if (const auto r = encoder.setShaderParameters(parameters, sampled);

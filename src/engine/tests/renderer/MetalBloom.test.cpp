@@ -8,7 +8,9 @@
 
 #include "MetalReadbackRecorder.hh"
 #include "MetalTestPipeline.hh"
+#include "PassSequence.hh"
 #include "starlight/asset/loaders/ShaderLoader.hh"
+#include "starlight/renderer/frontend/FrameTextureParameters.hh"
 #include "starlight/renderer/postprocess/Bloom.hh"
 
 namespace {
@@ -67,7 +69,7 @@ Result<void> drawFilteredColor(
     std::vector<ShaderParameterBlock> blocks(
         itemParameters.begin(), itemParameters.end()
     );
-    blocks.push_back(binding.parameter);
+    blocks.push_back(textureParameter(binding));
     return draw(encoder, fullscreen, blocks, {.textures = {binding.texture}});
 }
 
@@ -109,7 +111,7 @@ void checkBloom(
     const auto bloom = prepareBloomFilter(inputs, draws.shaders);
     ASSERT_TRUE(bloom) << bloom.error().message();
 
-    RenderGraph graph;
+    sl::test::PassSequence graph;
     graph.addRenderPass(
         {.frameColorOutput = FrameColorOutput{.id = {0}}},
         [&](RenderPassEncoder& encoder, std::span<const FrameTextureBinding>) {

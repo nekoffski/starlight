@@ -7,6 +7,8 @@
 #include <unordered_set>
 
 #include "ForwardRenderPath.hh"
+#include "FrameTextureParameters.hh"
+#include "graph/FramePassValidation.hh"
 #include "starlight/renderer/core/RenderResource.hh"
 
 namespace sl {
@@ -225,31 +227,21 @@ Result<void> Renderer::validatePass(
     const PassPlan& pass, const FramePlan& frame
 ) const {
     const auto& description = pass.description;
-    const bool hasDepth =
-        description.depthAttachment || description.frameDepthOutput;
     const bool hasColor = not description.colorAttachments.empty() ||
                           description.frameColorOutput;
-    if (not hasColor && not hasDepth) {
+    if (not hasColor && not description.depthAttachment) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument, "Render pass requires an attachment"
         );
     }
-    auto depthFormat =
-        description.depthAttachment.transform([](const DepthAttachment& depth) {
-            return depth.format;
-        });
-    if (const auto& depth = description.frameDepthOutput) {
-        if (description.depthAttachment) {
-            return Error::unexpected(
-                kc::ErrorCode::invalidArgument,
-                "Render pass requires a single depth attachment"
-            );
+    const auto& depth = description.depthAttachment;
+    Opt<DepthFormat> depthFormat;
+    if (depth) {
+        const auto format = depth->checkedFormat(frame.depthTextures);
+        if (not format) {
+            return Error::unexpected(format.error());
         }
-        const auto r = depth->validate(frame.depthTextures);
-        if (not r) {
-            return r;
-        }
-        depthFormat = frame.depthTextures[depth->id.value].format;
+        depthFormat = *format;
     }
     const auto r =
         validateDrawBatches(pass.batches, frame.items.size(), depthFormat);
@@ -267,16 +259,6 @@ Result<void> Renderer::validatePass(
             return Error::unexpected(
                 kc::ErrorCode::invalidArgument, "Invalid view surface"
             );
-        }
-    }
-
-    const auto depthTexture =
-        description.depthAttachment.and_then(&DepthAttachment::textureHandle);
-    if (depthTexture) {
-        const auto r =
-            m_device.validateResources({.textures = {*depthTexture}});
-        if (not r) {
-            return r;
         }
     }
 
@@ -380,7 +362,7 @@ Result<void> Renderer::validateItemParameters(
             if (m_drawListEncoder.usesParameter(shader, read.parameterName)) {
                 // The index is resolved during recording. Validation needs the
                 // block's name and size.
-                blocks.push_back(read.parameterBlock());
+                blocks.push_back(depthTextureParameter(read.parameterName));
             }
         }
         const auto& colorReads = pass.description.frameColorReads;
@@ -392,7 +374,7 @@ Result<void> Renderer::validateItemParameters(
                 return r;
             }
             for (const auto& read : colorReads) {
-                blocks.push_back(read.parameterBlock());
+                blocks.push_back(colorTextureParameter(read.parameterName));
             }
         }
         const auto r =

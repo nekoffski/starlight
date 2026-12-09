@@ -9,7 +9,7 @@
 namespace sl {
 namespace {
 
-RenderGraphPassDescription surfaceAttachments(
+FramePassDescription surfaceAttachments(
     SurfaceHandle target, const Vec4f& clearColor
 ) {
     return {
@@ -19,7 +19,8 @@ RenderGraphPassDescription surfaceAttachments(
             .storeOp = StoreOp::store,
             .clearColor = clearColor,
         }},
-        .depthAttachment = DepthAttachment{},
+        .depthAttachment =
+            PassDepth{.target = WindowDepth{}, .storeOp = StoreOp::discard},
         .unavailableSurface = UnavailableSurfacePolicy::skipPass,
     };
 }
@@ -27,7 +28,7 @@ RenderGraphPassDescription surfaceAttachments(
 Result<PassPlan> makeOpaquePass(
     RenderView&& view, ForwardViewLighting&& viewLighting,
     std::span<const ShaderParameterBlock> lighting,
-    RenderGraphPassDescription&& description
+    FramePassDescription&& description
 ) {
     view.parameters.append_range(
         std::views::as_rvalue(viewLighting.parameters)
@@ -69,7 +70,7 @@ struct SceneViewInputs {
 
 Result<FramePlan> appendScenePass(
     FramePlan&& frame, RenderView&& view, ForwardViewLighting&& lighting,
-    RenderGraphPassDescription&& attachments, const SceneViewInputs& inputs
+    FramePassDescription&& attachments, const SceneViewInputs& inputs
 ) {
     const auto* camera = view.camera ? &*view.camera : nullptr;
     if (lighting.shadowPass) {
@@ -132,9 +133,11 @@ Result<HdrScene> prepareHdrScene(
     frame.colorTextures.push_back(color);
     frame.depthTextures.push_back({.width = size.x, .height = size.y});
     frame.requiredDrawable = DrawableExtent{surface, size};
-    RenderGraphPassDescription attachments{
-        .frameDepthOutput =
-            FrameDepthOutput{.id = sceneDepth, .storeOp = StoreOp::discard},
+    FramePassDescription attachments{
+        .depthAttachment =
+            PassDepth{
+                .target = Depth2D{sceneDepth}, .storeOp = StoreOp::discard
+            },
         .frameColorOutput =
             FrameColorOutput{.id = sceneColor, .clearColor = inputs.clearColor},
     };
