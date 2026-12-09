@@ -1226,9 +1226,10 @@ TEST(Bloom, PlansFiltersAfterExistingFrameTargetsAndItems) {
         EXPECT_EQ(
             filter.texture, (ColorTextureDescription{.width = 5, .height = 4})
         );
-        ASSERT_TRUE(filter.pass.description.frameColorOutput);
+        const auto& outputs = filter.pass.description.colorAttachments;
+        ASSERT_EQ(outputs.size(), 1);
         EXPECT_EQ(
-            filter.pass.description.frameColorOutput->id, FrameColorId{2 + i}
+            std::get<FrameColorId>(outputs.front().target), FrameColorId{2 + i}
         );
         const auto& reads = filter.pass.description.frameColorReads;
         ASSERT_EQ(reads.size(), 1);
@@ -1294,7 +1295,9 @@ class TestColorPath final : public sl::RenderPath {
         .width = 8, .height = 16
     };
     sl::FramePassDescription writer{
-        .frameColorOutput = sl::FrameColorOutput{.id = {0}},
+        .colorAttachments = {
+            {.target = sl::FrameColorId{0}, .loadOp = sl::LoadOp::clear}
+        },
     };
     sl::FramePassDescription reader{
         .colorAttachments = {{.target = sl::SurfaceHandle{0}}},
@@ -1308,7 +1311,9 @@ class TestColorPath final : public sl::RenderPath {
 
     void addSecondColor() {
         secondWriter = sl::FramePassDescription{
-            .frameColorOutput = sl::FrameColorOutput{.id = {1}}
+            .colorAttachments = {
+                {.target = sl::FrameColorId{1}, .loadOp = sl::LoadOp::clear}
+            }
         };
         reader.frameColorReads.push_back({{1}, "secondColorIndex"});
     }
@@ -1446,7 +1451,7 @@ TEST(FrameColor, RejectsInvalidProducerAndReadDeclarationsBeforeQueueing) {
         EXPECT_TRUE(device.frame.colorAcquisitions.empty());
     };
     TestColorPath path;
-    path.writer.frameColorOutput->id = {1};
+    path.writer.colorAttachments.front().target = FrameColorId{1};
     rejects(path, "Invalid frame color output");
     path = {};
     path.addSecondColor();
@@ -1466,17 +1471,19 @@ TEST(FrameColor, RejectsInvalidProducerAndReadDeclarationsBeforeQueueing) {
     path.duplicateWriter = true;
     rejects(path, "Invalid frame color output");
     path = {};
-    path.writer.frameColorOutput->loadOp = LoadOp::load;
+    path.writer.colorAttachments.front().loadOp = LoadOp::load;
     rejects(path, "Invalid frame color output");
     path = {};
-    path.writer.colorAttachments = path.reader.colorAttachments;
+    path.writer.colorAttachments.push_back(
+        path.reader.colorAttachments.front()
+    );
     rejects(path, "Invalid frame color output");
     path = {};
     path.readFirst = true;
     rejects(path, "Frame color read requires an earlier storing pass");
     path = {};
     path.addSecondColor();
-    path.secondWriter->frameColorOutput->storeOp = StoreOp::discard;
+    path.secondWriter->colorAttachments.front().storeOp = StoreOp::discard;
     rejects(path, "Frame color read requires an earlier storing pass");
     path = {};
     path.writer.depthAttachment =
@@ -1569,29 +1576,6 @@ TEST(FrameColor, RejectsIncompatibleShaderBlocksAndColorArrays) {
         colorTextureParameter(path.reader.frameColorReads.back().parameterName)
     };
     rejects("Duplicate shader parameter block");
-}
-
-TEST(FrameColor, RejectsRawOverwritesOfAStoredFrameColor) {
-    using namespace sl;
-    const auto noDraw =
-        [](RenderPassEncoder&,
-           std::span<const FrameTextureBinding>) -> Result<void> { return {}; };
-    CapturedFrame frame;
-    sl::test::PassSequence graph;
-    graph.addRenderPass(TestColorPath{}.writer, noDraw);
-    graph.addRenderPass(
-        {.colorAttachments = {{.target = frame.frameColorTexture}}}, noDraw
-    );
-    const std::array colors{TestColorPath::color};
-    const auto r = graph.record(frame, {}, colors);
-    ASSERT_FALSE(r);
-    EXPECT_EQ(
-        r.error().message(),
-        "Frame color attachments must use their declared ID"
-    );
-    EXPECT_EQ(
-        frame.targets, std::vector<RenderTarget>{frame.frameColorTexture}
-    );
 }
 
 TEST(FrameColor, RejectsAReadAfterTheProducerWasSkipped) {
@@ -2487,10 +2471,15 @@ TEST(ForwardSkybox, DrawsIntoHdrBeforeBloomAndPreservesShadowPasses) {
         ASSERT_TRUE(frame->passes[0].description.depthAttachment);
         const auto& scene = frame->passes[1];
         ASSERT_EQ(scene.batches.size(), 2);
-        ASSERT_TRUE(scene.description.frameColorOutput);
+        ASSERT_EQ(scene.description.colorAttachments.size(), 1);
         ASSERT_TRUE(scene.description.depthAttachment);
         ASSERT_FALSE(frame->passes[2].description.frameColorReads.empty());
-        EXPECT_EQ(scene.description.frameColorOutput->id, FrameColorId{0});
+        EXPECT_EQ(
+            std::get<FrameColorId>(
+                scene.description.colorAttachments.front().target
+            ),
+            FrameColorId{0}
+        );
         EXPECT_EQ(scene.description.depthAttachment->storeOp, StoreOp::discard);
         EXPECT_EQ(
             frame->items.at(scene.batches.back().firstItem).shader, sky.shader
@@ -2580,10 +2569,10 @@ TEST(ForwardHdr, DrawsOpaqueIntoMatchingColorAndDepthBeforeToneMapping) {
     );
 
     const auto& opaque = frame->passes[0];
-    EXPECT_TRUE(opaque.description.colorAttachments.empty());
-    ASSERT_TRUE(opaque.description.frameColorOutput);
-    EXPECT_EQ(opaque.description.frameColorOutput->clearColor, clear);
-    EXPECT_EQ(opaque.description.frameColorOutput->storeOp, StoreOp::store);
+    ASSERT_EQ(opaque.description.colorAttachments.size(), 1);
+    const auto& sceneColor = opaque.description.colorAttachments.front();
+    EXPECT_EQ(sceneColor.clearColor, clear);
+    EXPECT_EQ(sceneColor.storeOp, StoreOp::store);
     ASSERT_TRUE(opaque.description.depthAttachment);
     const auto& depth = *opaque.description.depthAttachment;
     EXPECT_EQ(std::get<Depth2D>(depth.target).id.value, 0);
@@ -2612,7 +2601,7 @@ TEST(ForwardHdr, DrawsOpaqueIntoMatchingColorAndDepthBeforeToneMapping) {
     EXPECT_EQ(reads.front().parameterName, "sceneColorIndex");
     EXPECT_EQ(reads.back().parameterName, "bloomColorIndex");
     for (const auto& read : reads) {
-        EXPECT_EQ(read.id, opaque.description.frameColorOutput->id);
+        EXPECT_EQ(read.id, std::get<FrameColorId>(sceneColor.target));
     }
     ASSERT_EQ(composite.description.colorAttachments.size(), 1);
     const auto& output = composite.description.colorAttachments.front();

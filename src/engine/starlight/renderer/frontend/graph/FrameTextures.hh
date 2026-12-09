@@ -50,8 +50,6 @@ class FrameTextures : public kc::NonCopyable, public kc::NonMovable {
     /// Takes a validated ID and returns its handle after a successful store.
     Result<TextureHandle> readColor(FrameColorId id) const;
 
-    bool containsStoredColor(TextureHandle handle) const;
-
    private:
     /// Locates a texture's range in `m_writes`. The handle is empty until a
     /// writer acquires the texture for this recording.

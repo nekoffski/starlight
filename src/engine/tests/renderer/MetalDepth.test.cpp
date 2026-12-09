@@ -62,8 +62,9 @@ TEST(MetalDepth, RecordsTwoBatchesWithDifferentDepthStatesInOnePass) {
     const PassPlan pass{
         .description =
             {
+                .colorAttachments =
+                    {{.target = FrameColorId{0}, .loadOp = LoadOp::clear}},
                 .depthAttachment = PassDepth{.target = Depth2D{{0}}},
-                .frameColorOutput = FrameColorOutput{.id = {0}},
             },
         .batches = {
             {.itemCount = 1,

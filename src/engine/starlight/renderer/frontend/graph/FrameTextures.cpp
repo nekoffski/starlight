@@ -112,11 +112,4 @@ Result<TextureHandle> FrameTextures::readColor(FrameColorId id) const {
     return *texture.handle;
 }
 
-bool FrameTextures::containsStoredColor(TextureHandle handle) const {
-    return std::ranges::any_of(m_color, [&](const Texture& texture) {
-        return texture.handle == handle &&
-               m_writes[texture.firstWrite] == WriteStatus::stored;
-    });
-}
-
 }  // namespace sl

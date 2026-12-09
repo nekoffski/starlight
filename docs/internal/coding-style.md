@@ -12,6 +12,7 @@ and [Godot's C++ guide](https://contributing.godotengine.org/en/latest/developme
   their roles in the owning module. Read the names of related inputs, outputs,
   and helpers together. Qualify generic nouns such as `Item` or `Data` when their
   role is unclear. Reuse the module's term when it means the same thing.
+  [Google C++ naming guidance](https://google.github.io/styleguide/cppguide.html#General_Naming_Rules)
 - Name transforms by direction. `localToParent`, `modelToWorld`, and
   `worldToView` make composition and order reviewable at the call site.
   [Model draw preparation](../../src/engine/starlight/scene/RenderRequestBuilder.cpp) ·

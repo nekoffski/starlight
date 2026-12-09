@@ -72,41 +72,34 @@ Result<void> FramePassRecorder::record(
         };
     }
 
-    // A raw attachment could overwrite a graph output outside its ID's
-    // write tracking.
-    for (const auto& attachment : pass.colorAttachments) {
-        const auto* texture = std::get_if<TextureHandle>(&attachment.target);
-        if (texture && m_textures.containsStoredColor(*texture)) {
-            return Error::unexpected(
-                kc::ErrorCode::invalidArgument,
-                "Frame color attachments must use their declared ID"
-            );
+    m_colorAttachments.clear();
+    m_colorAttachments.reserve(pass.colorAttachments.size());
+    Opt<FrameTextureWrite> colorWrite;
+    for (const auto& color : pass.colorAttachments) {
+        RenderTarget target;
+        if (const auto* id = std::get_if<FrameColorId>(&color.target)) {
+            const auto write = m_textures.beginColorWrite(*id);
+            if (not write) {
+                return Error::unexpected(write.error());
+            }
+            target = write->texture;
+            if (color.storeOp == StoreOp::store) {
+                colorWrite.emplace(*write);
+            }
+        } else {
+            target = std::get<SurfaceHandle>(color.target);
         }
+        m_colorAttachments.push_back({
+            .target = target,
+            .loadOp = color.loadOp,
+            .storeOp = color.storeOp,
+            .clearColor = color.clearColor,
+        });
     }
 
     RenderPassDescription description{
-        .label = pass.label,
-        .colorAttachments = pass.colorAttachments,
+        .label = pass.label, .colorAttachments = m_colorAttachments
     };
-    ColorAttachment colorAttachment;
-    Opt<FrameTextureWrite> colorWrite;
-    if (const auto& output = pass.frameColorOutput) {
-        const auto write = m_textures.beginColorWrite(output->id);
-        if (not write) {
-            return Error::unexpected(write.error());
-        }
-        colorAttachment = {
-            .target = write->texture,
-            .loadOp = output->loadOp,
-            .storeOp = output->storeOp,
-            .clearColor = output->clearColor,
-        };
-        description.colorAttachments = std::span{&colorAttachment, 1};
-        if (output->storeOp == StoreOp::store) {
-            colorWrite.emplace(*write);
-        }
-    }
-
     Opt<FrameTextureWrite> depthWrite;
     if (const auto& depth = pass.depthAttachment) {
         const auto resolved = resolveDepth(*depth, m_depth, m_textures);

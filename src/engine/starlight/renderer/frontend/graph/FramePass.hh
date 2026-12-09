@@ -71,13 +71,14 @@ struct FrameColorId {
     bool operator==(const FrameColorId&) const = default;
 };
 
-/// Declares the pass's sole color attachment when its target comes from the
-/// frame plan. A frame color output requires `LoadOp::clear`.
-struct FrameColorOutput {
-    FrameColorId id;
-    Vec4f clearColor{0.0f};
-    LoadOp loadOp{LoadOp::clear};
+/// Selects a window or a texture declared in the frame plan for one color slot.
+/// A frame texture requires `LoadOp::clear` and occupies the pass's sole
+/// color slot.
+struct ColorAttachmentPlan {
+    std::variant<SurfaceHandle, FrameColorId> target;
+    LoadOp loadOp{LoadOp::load};
     StoreOp storeOp{StoreOp::store};
+    Vec4f clearColor{0.0f};
 };
 
 /// Names a frame color texture to sample and the shader parameter that will
@@ -91,11 +92,10 @@ struct FrameColorRead {
 /// A pass can sample declared depth textures with an empty depth attachment.
 struct FramePassDescription {
     Str label;
-    std::vector<ColorAttachment> colorAttachments;
+    std::vector<ColorAttachmentPlan> colorAttachments;
     Opt<PassDepth> depthAttachment;
     UnavailableSurfacePolicy unavailableSurface{UnavailableSurfacePolicy::fail};
     std::vector<FrameDepthRead> frameDepthReads;
-    Opt<FrameColorOutput> frameColorOutput;
     std::vector<FrameColorRead> frameColorReads;
 };
 

@@ -1,5 +1,6 @@
 #include "FramePassValidation.hh"
 
+#include <algorithm>
 #include <cmath>
 
 namespace sl {
@@ -125,7 +126,14 @@ FrameColorValidation::FrameColorValidation(
 Result<void> FrameColorValidation::validatePass(
     const FramePassDescription& pass
 ) {
-    const auto& output = pass.frameColorOutput;
+    const auto output = std::ranges::find_if(
+        pass.colorAttachments, [](const ColorAttachmentPlan& color) {
+            return std::holds_alternative<FrameColorId>(color.target);
+        }
+    );
+    const auto* outputId = output == pass.colorAttachments.end()
+                               ? nullptr
+                               : std::get_if<FrameColorId>(&output->target);
     for (const auto& read : pass.frameColorReads) {
         const auto index = read.id.value;
         if (index >= m_descriptions.size() || read.parameterName.empty()) {
@@ -133,7 +141,7 @@ Result<void> FrameColorValidation::validatePass(
                 kc::ErrorCode::invalidArgument, "Invalid frame color read"
             );
         }
-        if (output && output->id == read.id) {
+        if (outputId && *outputId == read.id) {
             return Error::unexpected(
                 kc::ErrorCode::invalidArgument,
                 "Render pass samples its own frame color attachment"
@@ -147,13 +155,13 @@ Result<void> FrameColorValidation::validatePass(
         }
     }
 
-    if (not output) {
+    if (not outputId) {
         return {};
     }
-    const auto index = output->id.value;
+    const auto index = outputId->value;
     const bool availableOutput = index < m_descriptions.size() &&
                                  not m_writes[index] &&
-                                 pass.colorAttachments.empty();
+                                 pass.colorAttachments.size() == 1;
     const bool validStoreOp = output->storeOp == StoreOp::store ||
                               output->storeOp == StoreOp::discard;
     const bool validClear =

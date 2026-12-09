@@ -227,8 +227,7 @@ Result<void> Renderer::validatePass(
     const PassPlan& pass, const FramePlan& frame
 ) const {
     const auto& description = pass.description;
-    const bool hasColor = not description.colorAttachments.empty() ||
-                          description.frameColorOutput;
+    const bool hasColor = not description.colorAttachments.empty();
     if (not hasColor && not description.depthAttachment) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument, "Render pass requires an attachment"
@@ -255,7 +254,7 @@ Result<void> Renderer::validatePass(
     }
     for (const auto& attachment : description.colorAttachments) {
         const auto* surface = std::get_if<SurfaceHandle>(&attachment.target);
-        if (not surface || not m_device.hasSurface(*surface)) {
+        if (surface && not m_device.hasSurface(*surface)) {
             return Error::unexpected(
                 kc::ErrorCode::invalidArgument, "Invalid view surface"
             );

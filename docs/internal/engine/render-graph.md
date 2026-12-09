@@ -34,6 +34,13 @@ and stored an output. A skipped producer leaves the required read unavailable.
 [Shader parameter packing](../../../src/engine/starlight/renderer/frontend/FrameTextureParameters.hh) ·
 [Frame color tests](../../../src/engine/tests/renderer/Textures.test.cpp)
 
+Each `ColorAttachmentPlan` declares a surface or a frame color ID and its load,
+store, and clear policy. Recording resolves it to a backend `ColorAttachment`.
+A frame color target must clear on entry and occupy the pass's sole color
+slot, as in the HDR scene and bloom passes.
+[Color slot declaration](../../../src/engine/starlight/renderer/frontend/graph/FramePass.hh) ·
+[Bloom filter passes](../../../src/engine/starlight/renderer/postprocess/Bloom.cpp)
+
 The texture tracker stores one write status per subresource in a frame-wide
 table. Every 2D texture uses one entry and a cube uses six. A read requires
 every entry for its texture to have been stored in the same recording. The

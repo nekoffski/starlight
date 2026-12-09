@@ -26,8 +26,9 @@ BloomFilterPass makeBloomPass(
                 .description =
                     {
                         .label = Str{inputs.label},
-                        .frameColorOutput =
-                            FrameColorOutput{.id = inputs.output},
+                        .colorAttachments =
+                            {{.target = inputs.output,
+                              .loadOp = LoadOp::clear}},
                         .frameColorReads = {{inputs.source, "bloomSource"}},
                     },
                 .batches = {{.firstItem = inputs.itemIndex, .itemCount = 1}},

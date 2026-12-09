@@ -247,7 +247,8 @@ TEST(MetalToneMapping, MapsHdrPatchesToLinearAndSrgbTargets) {
 
         sl::test::PassSequence graph;
         graph.addRenderPass(
-            {.frameColorOutput = FrameColorOutput{.id = sceneColor}},
+            {.colorAttachments =
+                 {{.target = sceneColor, .loadOp = LoadOp::clear}}},
             [&](
                 RenderPassEncoder& encoder, std::span<const FrameTextureBinding>
             ) { return drawTriangle(encoder, *producer, *triangle, {}); }
@@ -386,10 +387,14 @@ TEST(MetalToneMapping, UpsamplesAndAddsBloomBeforeExposure) {
         ASSERT_TRUE(toneMapping) << toneMapping.error().message();
         sl::test::PassSequence graph;
         graph.addRenderPass(
-            {.frameColorOutput = FrameColorOutput{.id = sceneColor}}, writeHdr
+            {.colorAttachments =
+                 {{.target = sceneColor, .loadOp = LoadOp::clear}}},
+            writeHdr
         );
         graph.addRenderPass(
-            {.frameColorOutput = FrameColorOutput{.id = bloomColor}}, writeHdr
+            {.colorAttachments =
+                 {{.target = bloomColor, .loadOp = LoadOp::clear}}},
+            writeHdr
         );
         graph.addRenderPass(
             toneMapping->pass.description,

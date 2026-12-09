@@ -30,6 +30,7 @@ class FramePassRecorder : public kc::NonCopyable, public kc::NonMovable {
     RenderPassRecorder& m_recorder;
     std::span<const DepthTextureDescription> m_depth;
     FrameTextures m_textures;
+    std::vector<ColorAttachment> m_colorAttachments;
     std::vector<FrameTextureBinding> m_bindings;
 };
 

@@ -113,7 +113,8 @@ void checkBloom(
 
     sl::test::PassSequence graph;
     graph.addRenderPass(
-        {.frameColorOutput = FrameColorOutput{.id = {0}}},
+        {.colorAttachments =
+             {{.target = FrameColorId{0}, .loadOp = LoadOp::clear}}},
         [&](RenderPassEncoder& encoder, std::span<const FrameTextureBinding>) {
             const std::array blocks{
                 ShaderParameterBlock::fromValue(

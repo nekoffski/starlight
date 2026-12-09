@@ -40,17 +40,6 @@
 
 ## Renderer refactoring
 
-- [ ] **Give each graph attachment slot one source.** Put concrete and
-  frame-local outputs in the same slot using a variant. Keep an ordered color
-  attachment list and one optional depth attachment. Keep sampled reads
-  explicit and typed by color or depth. Resolve graph attachments into the
-  existing concrete RHI pass description during recording. Preserve pass
-  ordering, store-before-read checks, feedback checks, and frame-slot
-  ownership. Verify direct-to-surface passes, flat and cube depth, and a
-  post-process pass that reads one frame-local color and writes another.
-  [Graph pass description](../../src/engine/starlight/renderer/frontend/graph/FramePass.hh) ·
-  [RHI pass description](../../src/engine/starlight/renderer/rhi/RenderPass.hh)
-
 - [ ] **Extract frame plan validation from `Renderer.cpp`.** Give the
   frontend validator one entry point for checking attachment declarations,
   draw ranges, live resource dependencies, reflected shader parameters, and

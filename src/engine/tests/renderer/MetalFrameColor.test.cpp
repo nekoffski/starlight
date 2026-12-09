@@ -354,12 +354,17 @@ TEST_F(MetalFrameColor, SamplesTwoNamedGraphOutputsInOneDraw) {
            std::span<const FrameTextureBinding>) -> Result<void> { return {}; };
     sl::test::PassSequence graph;
     graph.addRenderPass(
-        {.frameColorOutput = FrameColorOutput{first, {2.0f, 0.0f, 0.0f, 1.0f}}},
+        {.colorAttachments =
+             {{.target = first,
+               .loadOp = LoadOp::clear,
+               .clearColor = {2.0f, 0.0f, 0.0f, 1.0f}}}},
         storeClear
     );
     graph.addRenderPass(
-        {.frameColorOutput =
-             FrameColorOutput{second, {0.0f, 6.0f, 0.0f, 1.0f}}},
+        {.colorAttachments =
+             {{.target = second,
+               .loadOp = LoadOp::clear,
+               .clearColor = {0.0f, 6.0f, 0.0f, 1.0f}}}},
         storeClear
     );
     graph.addRenderPass(

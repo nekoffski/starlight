@@ -134,12 +134,14 @@ Result<HdrScene> prepareHdrScene(
     frame.depthTextures.push_back({.width = size.x, .height = size.y});
     frame.requiredDrawable = DrawableExtent{surface, size};
     FramePassDescription attachments{
-        .depthAttachment =
-            PassDepth{
-                .target = Depth2D{sceneDepth}, .storeOp = StoreOp::discard
-            },
-        .frameColorOutput =
-            FrameColorOutput{.id = sceneColor, .clearColor = inputs.clearColor},
+        .colorAttachments = {{
+            .target = sceneColor,
+            .loadOp = LoadOp::clear,
+            .clearColor = inputs.clearColor,
+        }},
+        .depthAttachment = PassDepth{
+            .target = Depth2D{sceneDepth}, .storeOp = StoreOp::discard
+        },
     };
     auto scene = appendScenePass(
         std::move(frame), std::move(view), std::move(lighting),
