@@ -21,10 +21,12 @@ bytes. The vertex shader uses `mul(matrix, vector)`.
 [Transform layout](../../../src/engine/starlight/renderer/core/TransformParameters.hh) ·
 [Vertex shader](../../../assets/shaders/textured.slangh)
 
-For each pass selecting a draw item, acceptance validates the draw's blocks
-with the pass bindings its shader uses, including planned frame-texture inputs.
-Validation checks required names, uniqueness, and sizes. The
-encoder shares parameter selection with that check.
+Acceptance and recording keep every block supplied by the draw. They select
+shared pass blocks and frame depth reads by the names in shader reflection.
+Every declared frame color read is required for each draw in the pass.
+Acceptance checks required names, uniqueness, and sizes. Recording binds
+the resolved textures selected for that draw.
+[Draw parameter selection](../../../src/engine/starlight/renderer/frontend/DrawParameters.cpp) ·
 [Acceptance](../../../src/engine/starlight/renderer/frontend/Renderer.cpp) ·
 [Draw encoding](../../../src/engine/starlight/renderer/frontend/DrawListEncoder.cpp)
 

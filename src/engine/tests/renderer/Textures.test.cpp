@@ -3217,6 +3217,7 @@ TEST(
     EXPECT_EQ(device.recordingError.code(), ErrorCode::renderEncodingFailed);
     device.frame.parameterError.reset();
     device.frame.depthAcquisitions.clear();
+    device.frame.bindings.clear();
     device.frame.sampledResources.clear();
 
     device.frame.unavailableTarget = SurfaceHandle{1};
@@ -3244,6 +3245,20 @@ TEST(
     );
     EXPECT_TRUE(device.frame.sampledResources[2].textures.empty());
     EXPECT_TRUE(device.frame.sampledResources[3].textures.empty());
+    ASSERT_EQ(device.frame.bindings.size(), 5);
+    const auto& receiverBlocks = device.frame.bindings[1];
+    ASSERT_EQ(receiverBlocks.size(), 3);
+    EXPECT_EQ(receiverBlocks[0].name, "transform");
+    EXPECT_EQ(receiverBlocks[1].name, "shadowView");
+    EXPECT_EQ(receiverBlocks[2].name, "shadowDepth");
+    const auto shadowIndex = depthTextureParameter(
+        "shadowDepth",
+        {.textureIndex = device.frame.frameDepthTexture.id, .available = 1}
+    );
+    EXPECT_EQ(receiverBlocks[2].bytes, shadowIndex.bytes);
+    const auto& unlitBlocks = device.frame.bindings[2];
+    ASSERT_EQ(unlitBlocks.size(), 1);
+    EXPECT_EQ(unlitBlocks.front().name, "transform");
     EXPECT_FALSE(renderer.submit(request, path));
     EXPECT_EQ(
         renderer.processPendingFrame(), sl::FrameProgress::noPendingFrame

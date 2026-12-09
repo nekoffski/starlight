@@ -6,6 +6,7 @@
 #include <thread>
 #include <unordered_set>
 
+#include "DrawParameters.hh"
 #include "ForwardRenderPath.hh"
 #include "FrameTextureParameters.hh"
 #include "graph/FramePassValidation.hh"
@@ -345,14 +346,21 @@ Result<void> Renderer::validateItemParameters(
         if (not selected) {
             continue;
         }
-        auto blocks =
-            m_drawListEncoder.resolveParameters(shader, item, pass.parameters);
-        for (const auto& read : pass.description.frameDepthReads) {
-            if (m_drawListEncoder.usesParameter(shader, read.parameterName)) {
-                // The index is resolved during recording. Validation needs the
-                // block's name and size.
-                blocks.push_back(depthTextureParameter(read.parameterName));
+        auto blocks = DrawParameters::select(shader, item, pass.parameters);
+        // Recording supplies the index. Validation needs only the block's
+        // name and size.
+        const auto appendRead = [&](FrameTextureKind kind,
+                                    std::string_view name) {
+            if (DrawParameters::selectsFrameTexture(shader, kind, name)) {
+                blocks.push_back(
+                    kind == FrameTextureKind::depth
+                        ? depthTextureParameter(name)
+                        : colorTextureParameter(name)
+                );
             }
+        };
+        for (const auto& read : pass.description.frameDepthReads) {
+            appendRead(FrameTextureKind::depth, read.parameterName);
         }
         const auto& colorReads = pass.description.frameColorReads;
         if (not colorReads.empty()) {
@@ -363,7 +371,7 @@ Result<void> Renderer::validateItemParameters(
                 return r;
             }
             for (const auto& read : colorReads) {
-                blocks.push_back(colorTextureParameter(read.parameterName));
+                appendRead(FrameTextureKind::color, read.parameterName);
             }
         }
         const auto r =

@@ -5,6 +5,7 @@
 
 #include "RenderPath.hh"
 #include "RendererResourcePool.hh"
+#include "graph/FrameTextureBinding.hh"
 
 namespace sl {
 
@@ -20,26 +21,15 @@ class DrawListEncoder : public kc::NonCopyable, public kc::NonMovable {
 
     void destroyPipelinesForShader(ShaderHandle handle);
 
-    static bool usesParameter(
-        const ShaderDescription& shader, std::string_view name
-    );
-
-    /// Keeps the draw's own blocks and selects pass blocks named in the
-    /// shader reflection. Acceptance and encoding share this selection so
-    /// they see the same blocks for the draw.
-    static std::vector<ShaderParameterBlock> resolveParameters(
-        const ShaderDescription& shader, const RenderItem& item,
-        std::span<const ShaderParameterBlock> viewParameters
-    );
-
    private:
     struct TextureParameter {
         TextureHandle texture;
         ShaderParameterBlock block;
+        FrameTextureKind kind;
     };
 
     struct DrawInputs {
-        std::span<const ShaderParameterBlock> viewParameters;
+        std::span<const ShaderParameterBlock> passParameters;
         std::span<const TextureParameter> textureParameters;
         DepthState depth;
     };

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <kcore/Pipeline.hh>
 
+#include "DrawParameters.hh"
 #include "FrameTextureParameters.hh"
 #include "graph/FramePassRecorder.hh"
 
@@ -45,15 +46,17 @@ Result<void> DrawListEncoder::encode(
             textureParameters.clear();
             textureParameters.reserve(textureBindings.size());
             for (const auto& binding : textureBindings) {
-                textureParameters.push_back(
-                    {binding.texture, textureParameter(binding)}
-                );
+                textureParameters.push_back({
+                    .texture = binding.texture,
+                    .block = textureParameter(binding),
+                    .kind = binding.kind,
+                });
             }
             for (const auto& batch : batches) {
                 const auto draws =
                     items.subspan(batch.firstItem, batch.itemCount);
                 const DrawInputs inputs{
-                    .viewParameters = parameters,
+                    .passParameters = parameters,
                     .textureParameters = textureParameters,
                     .depth = batch.depth,
                 };
@@ -84,27 +87,6 @@ void DrawListEncoder::destroyPipelinesForShader(ShaderHandle handle) {
         m_device.destroyGraphicsPipeline(*pipeline);
     }
     m_graphicsPipelines.remove(expired);
-}
-
-bool DrawListEncoder::usesParameter(
-    const ShaderDescription& shader, std::string_view name
-) {
-    return std::ranges::contains(shader.uniforms, name, &ShaderUniform::name);
-}
-
-std::vector<ShaderParameterBlock> DrawListEncoder::resolveParameters(
-    const ShaderDescription& shader, const RenderItem& item,
-    std::span<const ShaderParameterBlock> viewParameters
-) {
-    std::vector<ShaderParameterBlock> blocks;
-    blocks.reserve(item.parameters.size() + viewParameters.size());
-    blocks.insert(blocks.end(), item.parameters.begin(), item.parameters.end());
-    for (const auto& block : viewParameters) {
-        if (usesParameter(shader, block.name)) {
-            blocks.push_back(block);
-        }
-    }
-    return blocks;
 }
 
 Result<GraphicsPipelineHandle> DrawListEncoder::resolveGraphicsPipeline(
@@ -158,10 +140,14 @@ Result<void> DrawListEncoder::encodeItem(
         return Error::unexpected(formats.error());
     }
 
-    auto parameters = resolveParameters(*shader, item, inputs.viewParameters);
+    auto parameters =
+        DrawParameters::select(*shader, item, inputs.passParameters);
     Opt<ShaderResourceDependencies> sampledFrameResources;
     for (const auto& parameter : inputs.textureParameters) {
-        if (not usesParameter(*shader, parameter.block.name)) {
+        const bool selected = DrawParameters::selectsFrameTexture(
+            *shader, parameter.kind, parameter.block.name
+        );
+        if (not selected) {
             continue;
         }
         parameters.push_back(parameter.block);

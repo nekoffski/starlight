@@ -14,7 +14,7 @@
 #include "starlight/math/Math.hh"
 #include "starlight/platform/metal/MetalRenderPass.hh"
 #include "starlight/renderer/core/TransformParameters.hh"
-#include "starlight/renderer/frontend/DrawListEncoder.hh"
+#include "starlight/renderer/frontend/DrawParameters.hh"
 #include "starlight/renderer/frontend/ForwardRenderPath.hh"
 #include "starlight/renderer/frontend/RenderRequest.hh"
 
@@ -699,7 +699,7 @@ TEST(MetalTextures, LightsScaledNormalsInWorldSpaceAndKeepsUnlitCubeUnlit) {
                                   const ShaderDescription& shader,
                                   const RenderItem& item) {
                 ASSERT_TRUE(encoder.setPipeline(pipeline));
-                const auto parameters = DrawListEncoder::resolveParameters(
+                const auto parameters = DrawParameters::select(
                     shader, item, frame->passes.front().parameters
                 );
                 const auto r =

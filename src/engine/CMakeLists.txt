@@ -42,6 +42,7 @@ add_library(starlight STATIC
     "starlight/renderer/frontend/Renderer.cpp"
     "starlight/renderer/frontend/ForwardRenderPath.cpp"
     "starlight/renderer/frontend/DrawListEncoder.cpp"
+    "starlight/renderer/frontend/DrawParameters.cpp"
     "starlight/renderer/frontend/RendererResourcePool.cpp"
     "starlight/renderer/frontend/graph/FramePassValidation.cpp"
     "starlight/renderer/frontend/graph/FramePassRecorder.cpp"

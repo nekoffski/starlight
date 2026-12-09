@@ -13,7 +13,7 @@
 #include "starlight/platform/metal/MetalRenderPass.hh"
 #include "starlight/platform/metal/MetalRenderPassRecorder.hh"
 #include "starlight/renderer/core/TransformParameters.hh"
-#include "starlight/renderer/frontend/DrawListEncoder.hh"
+#include "starlight/renderer/frontend/DrawParameters.hh"
 #include "starlight/renderer/frontend/ForwardRenderPath.hh"
 #include "starlight/renderer/frontend/FrameTextureParameters.hh"
 #include "starlight/renderer/lighting/ForwardLightingParameters.hh"
@@ -1228,13 +1228,13 @@ TEST_P(ShadowReceivers, ForwardShadowsFollowMovingCasters) {
 
                         const auto& shader =
                             resources.getShader(item.shader)->description();
-                        auto blocks = DrawListEncoder::resolveParameters(
+                        auto blocks = DrawParameters::select(
                             shader, item, passPlan.parameters
                         );
                         auto sampled = item.sampledResources;
                         for (const auto& binding : bindings) {
-                            if (DrawListEncoder::usesParameter(
-                                    shader, binding.parameterName
+                            if (DrawParameters::selectsFrameTexture(
+                                    shader, binding.kind, binding.parameterName
                                 )) {
                                 blocks.push_back(textureParameter(binding));
                                 sampled.textures.push_back(binding.texture);
