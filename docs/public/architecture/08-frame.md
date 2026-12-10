@@ -67,7 +67,7 @@ the slot.
 ## 8.4 Retire resources after their last use
 
 Work can hold a texture handle while it waits on the CPU or runs on the GPU.
-The retirement sequence is shown in Figure 5.1. `flushRenderer()` drains
+The retirement sequence is shown in Figure 5.1. `flushPendingFrames()` drains
 pending plans on the CPU. GPU completion is a separate boundary.
 [Metal submission](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/platform/metal/MetalDevice.cpp) ·
 [Drawable preflight](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/renderer/frontend/DrawListEncoder.cpp) ·

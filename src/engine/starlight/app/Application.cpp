@@ -28,7 +28,7 @@ Result<RenderWindow> Application::openWindow() {
     }
 
     auto window = std::make_shared<SDLWindow>(createEventBus());
-    const auto target = renderer().createRenderTarget(window);
+    const auto target = renderer().attachSurface(window);
     if (not target) {
         return Error::unexpected(target.error());
     }
@@ -49,7 +49,7 @@ Result<void> Application::closeWindow() {
         return {};
     }
 
-    const auto r = renderer().destroyRenderTarget(m_window->target);
+    const auto r = renderer().detachSurface(m_window->target);
     if (not r) {
         return r;
     }

@@ -96,10 +96,10 @@ Result<std::vector<MaterialRef>> publishModelMaterials(
 AssetSystem::AssetSystem(const Config& cfg, RendererProxy proxy)
     : m_assetPath(cfg.paths.assets),
       m_proxy(std::move(proxy)),
-      m_shaders(m_proxy, &RendererProxy::destroyShader),
-      m_textures(m_proxy, &RendererProxy::destroyTexture),
-      m_samplers(m_proxy, &RendererProxy::destroySampler),
-      m_geometry(m_proxy, &RendererProxy::destroyPrimitive) {}
+      m_shaders(m_proxy, &RendererProxy::requestShaderRelease),
+      m_textures(m_proxy, &RendererProxy::requestTextureRelease),
+      m_samplers(m_proxy, &RendererProxy::requestSamplerRelease),
+      m_geometry(m_proxy, &RendererProxy::requestPrimitiveRelease) {}
 
 AssetSystem::~AssetSystem() { log::expect(shutdown()); }
 
@@ -358,7 +358,7 @@ Result<void> AssetSystem::waitForPending() {
         return {};
     }
     // The first barrier completes creation; the second completes cleanup.
-    auto r = m_proxy.flushRenderer();
+    auto r = m_proxy.flushPendingFrames();
     if (not r) {
         return r;
     }
@@ -366,7 +366,7 @@ Result<void> AssetSystem::waitForPending() {
     if (not r) {
         return r;
     }
-    return m_proxy.flushRenderer();
+    return m_proxy.flushPendingFrames();
 }
 
 Result<void> AssetSystem::shutdown() {

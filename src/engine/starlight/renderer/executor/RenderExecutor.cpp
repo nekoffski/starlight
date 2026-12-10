@@ -56,7 +56,7 @@ void RenderExecutor::DispatcherThread::run() {
         frameSlotBusy =
             m_renderer.processPendingFrame() == FrameProgress::slotBusy;
     }
-    m_renderer.flush();
+    m_renderer.flushPendingFrames();
 }
 
 }  // namespace sl

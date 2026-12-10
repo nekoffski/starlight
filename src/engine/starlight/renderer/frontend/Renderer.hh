@@ -31,15 +31,15 @@ class Renderer : public kc::NonCopyable, public kc::NonMovable {
 
     bool hasPendingFrames() const { return not m_pendingFrames.empty(); }
     FrameProgress processPendingFrame();
-    void flush();
+    void flushPendingFrames();
 
     Result<void> submit(RenderRequest request);
     Result<void> submit(RenderRequest request, const RenderPath& path);
 
-    Result<SurfaceHandle> createTarget(
+    Result<SurfaceHandle> attachSurface(
         std::shared_ptr<RenderSurfaceProvider> surfaceProvider
     );
-    void destroyTarget(SurfaceHandle target);
+    void detachSurface(SurfaceHandle surface);
 
     Result<TextureHandle> createTexture(const TextureUploadData& data) {
         return m_device.createTexture(data);

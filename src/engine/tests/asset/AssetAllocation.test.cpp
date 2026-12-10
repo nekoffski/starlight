@@ -169,7 +169,7 @@ class CommandRenderer {
                     ) {
                         ++m_destroyed;
                     } else if constexpr (
-                        std::is_same_v<Command, RendererFlush>
+                        std::is_same_v<Command, RendererFlushPendingFrames>
                     ) {
                         value.completion.set_value();
                     } else {

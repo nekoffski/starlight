@@ -13,19 +13,19 @@ void RendererCommandDispatcher::dispatch(RendererCommand command) {
     const auto handlers = kc::Overloader{
         [](RendererNoop) {},
 
-        [this](RendererFlush command) {
-            m_renderer.flush();
+        [this](RendererFlushPendingFrames command) {
+            m_renderer.flushPendingFrames();
             command.completion.set_value();
         },
 
-        [this](RendererCreateSurfaceTarget command) {
+        [this](RendererAttachSurface command) {
             command.completion.set_value(
-                m_renderer.createTarget(command.surfaceProvider)
+                m_renderer.attachSurface(command.surfaceProvider)
             );
         },
 
-        [this](RendererDestroySurfaceTarget command) {
-            m_renderer.destroyTarget(command.target);
+        [this](RendererDetachSurface command) {
+            m_renderer.detachSurface(command.surface);
             command.completion.set_value();
         },
 

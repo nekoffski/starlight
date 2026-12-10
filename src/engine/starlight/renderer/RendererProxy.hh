@@ -10,6 +10,8 @@
 
 namespace sl {
 
+/// Sends commands to the render worker. Resource release requests acknowledge
+/// queueing. Frame submission acknowledges acceptance of the prepared frame.
 class RendererProxy {
    public:
     explicit RendererProxy(RendererCommandSubmitter submitter);
@@ -18,34 +20,36 @@ class RendererProxy {
     Result<std::future<Result<PrimitiveHandle>>> createPrimitiveAsync(
         const GeometryData& description
     );
-    Result<void> destroyPrimitive(PrimitiveHandle primitive);
+    Result<void> requestPrimitiveRelease(PrimitiveHandle primitive);
 
     Result<TextureHandle> createTexture(const TextureUploadData& description);
     Result<std::future<Result<TextureHandle>>> createTextureAsync(
         const TextureUploadData& description
     );
-    Result<void> destroyTexture(TextureHandle handle);
+    Result<void> requestTextureRelease(TextureHandle handle);
 
     Result<SamplerHandle> createSampler(const SamplerDescription& description);
     Result<std::future<Result<SamplerHandle>>> createSamplerAsync(
         const SamplerDescription& description
     );
-    Result<void> destroySampler(SamplerHandle handle);
+    Result<void> requestSamplerRelease(SamplerHandle handle);
 
-    Result<void> flushRenderer();
+    /// Waits for earlier commands and drains the renderer's pending CPU frames.
+    Result<void> flushPendingFrames();
 
-    Result<SurfaceHandle> createRenderTarget(
-        std::shared_ptr<RenderSurfaceProvider> window
+    Result<SurfaceHandle> attachSurface(
+        std::shared_ptr<RenderSurfaceProvider> provider
     );
-    // Keep the provider alive on its owning thread until retirement completes.
-    Result<void> destroyRenderTarget(SurfaceHandle target);
+    /// Waits for detachment. Keep the provider alive on its owning thread
+    /// until this call succeeds.
+    Result<void> detachSurface(SurfaceHandle surface);
 
     Result<std::future<Result<ShaderHandle>>> createShaderAsync(
         const ShaderDescription& description
     );
     Result<ShaderHandle> createShader(const ShaderDescription& description);
 
-    Result<void> destroyShader(ShaderHandle handle);
+    Result<void> requestShaderRelease(ShaderHandle handle);
 
     Result<void> submit(const RenderRequest& request);
     Result<void> submit(

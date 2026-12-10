@@ -160,7 +160,7 @@ FrameProgress Renderer::processPendingFrame() {
     return FrameProgress::consumed;
 }
 
-void Renderer::flush() {
+void Renderer::flushPendingFrames() {
     while (hasPendingFrames()) {
         if (processPendingFrame() == FrameProgress::slotBusy) {
             std::this_thread::sleep_for(frameSlotRetryDelay);
@@ -404,7 +404,7 @@ Result<ShaderHandle> Renderer::createShader(
     return m_device.createShader(description);
 }
 
-Result<SurfaceHandle> Renderer::createTarget(
+Result<SurfaceHandle> Renderer::attachSurface(
     std::shared_ptr<RenderSurfaceProvider> surfaceProvider
 ) {
     auto surface = m_device.attachSurface(std::move(surfaceProvider));
@@ -412,30 +412,30 @@ Result<SurfaceHandle> Renderer::createTarget(
     if (not surface) {
         return Error::unexpected(
             ErrorCode::surfaceCreationFailed,
-            "Failed to create render surface: {}", surface.error()
+            "Failed to attach render surface: {}", surface.error()
         );
     }
     return *surface;
 }
 
-void Renderer::destroyTarget(SurfaceHandle target) {
-    if (not m_device.hasSurface(target)) {
+void Renderer::detachSurface(SurfaceHandle surface) {
+    if (not m_device.hasSurface(surface)) {
         return;
     }
-    flush();
+    flushPendingFrames();
     m_device.waitIdle();
-    m_device.destroySurface(target);
+    m_device.destroySurface(surface);
 }
 
 // shortcut: GPU-idle release stalls; defer retirement when resources churn.
 void Renderer::destroyTexture(TextureHandle handle) {
-    flush();
+    flushPendingFrames();
     m_device.waitIdle();
     m_device.destroyTexture(handle);
 }
 
 void Renderer::destroySampler(SamplerHandle handle) {
-    flush();
+    flushPendingFrames();
     m_device.waitIdle();
     m_device.destroySampler(handle);
 }
@@ -444,13 +444,13 @@ void Renderer::destroyPrimitive(PrimitiveHandle handle) {
     if (not m_resourcePool.getPrimitive(handle)) {
         return;
     }
-    flush();
+    flushPendingFrames();
     m_device.waitIdle();
     m_resourcePool.destroyPrimitive(handle);
 }
 
 void Renderer::destroyShader(ShaderHandle handle) {
-    flush();
+    flushPendingFrames();
     m_device.waitIdle();
     m_drawListEncoder.destroyPipelinesForShader(handle);
     m_device.destroyShader(handle);

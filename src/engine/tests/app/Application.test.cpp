@@ -49,7 +49,7 @@ TEST(Application, PublishesAssetsBeforePollingAndDispatchesThePolledEvents) {
     Application app{Config{}};
     const auto sampler = app.assets().createSampler({});
     ASSERT_TRUE(sampler);
-    ASSERT_TRUE(app.renderer().flushRenderer());
+    ASSERT_TRUE(app.renderer().flushPendingFrames());
     EXPECT_FALSE(sampler->handle());
 
     PollingWindow window{app.createEventBus(), *sampler};
@@ -70,7 +70,7 @@ TEST(Application, RejectsClosingDuringDispatch) {
     Application app{Config{}};
     const auto sampler = app.assets().createSampler({});
     ASSERT_TRUE(sampler);
-    ASSERT_TRUE(app.renderer().flushRenderer());
+    ASSERT_TRUE(app.renderer().flushPendingFrames());
     PollingWindow window{app.createEventBus(), *sampler};
 
     auto bus = app.createEventBus();

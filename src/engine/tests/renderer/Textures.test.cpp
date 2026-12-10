@@ -825,7 +825,7 @@ TEST(RendererResources, BindsOnlyEachItemsSampledResources) {
 
     request.resources.mergeWith(second);
     ASSERT_TRUE(renderer.submit(request));
-    renderer.flush();
+    renderer.flushPendingFrames();
     const auto& sampled = device.frame.sampledResources;
     ASSERT_EQ(sampled.size(), 3);
     EXPECT_EQ(sampled[0].textures, first.textures);
@@ -3439,7 +3439,7 @@ TEST(RenderExecutor, HandlesCommandsWhileWaitingForAFrameSlot) {
 TEST(RenderViews, ProxyAcknowledgesRetirementAndOtherTargetsStillRender) {
     BusyDevice device;
     sl::Renderer renderer{{}, device};
-    const auto target = renderer.createTarget({});
+    const auto target = renderer.attachSurface({});
     ASSERT_TRUE(target);
     const sl::RenderRequest request{.views = {{.target = *target}}};
     ASSERT_TRUE(renderer.submit(request));
@@ -3448,7 +3448,7 @@ TEST(RenderViews, ProxyAcknowledgesRetirementAndOtherTargetsStillRender) {
     sl::RenderExecutor executor{renderer};
     sl::RendererProxy proxy{executor.createSubmitter()};
     executor.start();
-    ASSERT_TRUE(proxy.destroyRenderTarget(*target));
+    ASSERT_TRUE(proxy.detachSurface(*target));
     EXPECT_EQ(
         device.events,
         (std::vector<std::string>{"busy", "submit", "idle", "destroy surface"})
@@ -3460,7 +3460,7 @@ TEST(RenderViews, ProxyAcknowledgesRetirementAndOtherTargetsStillRender) {
     const sl::RenderRequest otherRequest{.views = {{.target = {0}}}};
     ASSERT_TRUE(proxy.submit(otherRequest));
     ASSERT_TRUE(proxy.submit(otherRequest));
-    ASSERT_TRUE(proxy.flushRenderer());
+    ASSERT_TRUE(proxy.flushPendingFrames());
     ASSERT_EQ(device.events.size(), 6);
     EXPECT_EQ(device.events[4], "submit");
     EXPECT_EQ(device.events.back(), "submit");

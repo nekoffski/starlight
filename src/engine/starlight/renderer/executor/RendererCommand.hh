@@ -15,17 +15,17 @@ namespace sl {
 
 struct RendererNoop {};
 
-struct RendererFlush {
+struct RendererFlushPendingFrames {
     std::promise<void> completion;
 };
 
-struct RendererCreateSurfaceTarget {
+struct RendererAttachSurface {
     std::shared_ptr<RenderSurfaceProvider> surfaceProvider;
     std::promise<Result<SurfaceHandle>> completion;
 };
 
-struct RendererDestroySurfaceTarget {
-    SurfaceHandle target;
+struct RendererDetachSurface {
+    SurfaceHandle surface;
     std::promise<void> completion;
 };
 
@@ -72,8 +72,8 @@ struct RendererDestroySampler {
 };
 
 using RendererCommand = std::variant<
-    RendererNoop, RendererFlush, RendererCreateSurfaceTarget,
-    RendererDestroySurfaceTarget, RendererSubmit, RendererCreateShader,
+    RendererNoop, RendererFlushPendingFrames, RendererAttachSurface,
+    RendererDetachSurface, RendererSubmit, RendererCreateShader,
     RendererDestroyShader, RendererCreatePrimitive, RendererDestroyPrimitive,
     RendererCreateTexture, RendererDestroyTexture, RendererCreateSampler,
     RendererDestroySampler>;

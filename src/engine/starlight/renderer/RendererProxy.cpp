@@ -52,10 +52,10 @@ RendererProxy::createPrimitiveAsync(const GeometryData& description) {
     );
 }
 
-Result<void> RendererProxy::destroyPrimitive(PrimitiveHandle primitive) {
+Result<void> RendererProxy::requestPrimitiveRelease(PrimitiveHandle primitive) {
     return enqueue(
         RendererDestroyPrimitive{primitive},
-        "Could not submit renderer destroy primitive command"
+        "Renderer primitive release command rejected"
     );
 }
 
@@ -74,32 +74,33 @@ Result<std::future<Result<ShaderHandle>>> RendererProxy::createShaderAsync(
     );
 }
 
-Result<void> RendererProxy::destroyShader(ShaderHandle handle) {
+Result<void> RendererProxy::requestShaderRelease(ShaderHandle handle) {
     return enqueue(
         RendererDestroyShader{handle},
-        "Could not submit renderer destroy shader command"
+        "Renderer shader release command rejected"
     );
 }
 
-Result<void> RendererProxy::flushRenderer() {
+Result<void> RendererProxy::flushPendingFrames() {
     return waitForReply(enqueueWithReply(
-        RendererFlush{}, "Could not submit renderer flush command"
+        RendererFlushPendingFrames{},
+        "Renderer flush pending frames command rejected"
     ));
 }
 
-Result<SurfaceHandle> RendererProxy::createRenderTarget(
-    std::shared_ptr<RenderSurfaceProvider> window
+Result<SurfaceHandle> RendererProxy::attachSurface(
+    std::shared_ptr<RenderSurfaceProvider> provider
 ) {
     return waitForReply(enqueueWithReply(
-        RendererCreateSurfaceTarget{std::move(window)},
-        "Could not submit renderer create surface command"
+        RendererAttachSurface{std::move(provider)},
+        "Renderer attach surface command rejected"
     ));
 }
 
-Result<void> RendererProxy::destroyRenderTarget(SurfaceHandle target) {
+Result<void> RendererProxy::detachSurface(SurfaceHandle surface) {
     return waitForReply(enqueueWithReply(
-        RendererDestroySurfaceTarget{.target = target},
-        "Could not submit renderer destroy surface command"
+        RendererDetachSurface{.surface = surface},
+        "Renderer detach surface command rejected"
     ));
 }
 
@@ -132,10 +133,10 @@ Result<std::future<Result<TextureHandle>>> RendererProxy::createTextureAsync(
     );
 }
 
-Result<void> RendererProxy::destroyTexture(TextureHandle handle) {
+Result<void> RendererProxy::requestTextureRelease(TextureHandle handle) {
     return enqueue(
         RendererDestroyTexture{handle},
-        "Renderer destroy texture command rejected"
+        "Renderer texture release command rejected"
     );
 }
 
@@ -154,10 +155,10 @@ Result<std::future<Result<SamplerHandle>>> RendererProxy::createSamplerAsync(
     );
 }
 
-Result<void> RendererProxy::destroySampler(SamplerHandle handle) {
+Result<void> RendererProxy::requestSamplerRelease(SamplerHandle handle) {
     return enqueue(
         RendererDestroySampler{handle},
-        "Renderer destroy sampler command rejected"
+        "Renderer sampler release command rejected"
     );
 }
 

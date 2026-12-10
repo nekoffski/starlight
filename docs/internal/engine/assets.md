@@ -36,10 +36,10 @@ references and finishes pending work while the renderer is still running.
 [AssetStore](../../../src/engine/starlight/asset/AssetStore.hh) ·
 [AssetSystem](../../../src/engine/starlight/asset/AssetSystem.cpp)
 
-At startup `waitForPending()` flushes the renderer, runs one asset update to
-publish results, and flushes cleanup. Creation failures remain on their
-individual references, so completion of the wait and a usable handle are
-separate checks.
+At startup `waitForPending()` uses `flushPendingFrames()` to wait for queued
+creation commands, runs one asset update to publish results, then uses the
+same barrier to wait for cleanup commands. Creation failures remain on their
+individual references.
 [Lifecycle tests](../../../src/engine/tests/asset/AssetSystem.test.cpp) ·
 [Allocation and rollback tests](../../../src/engine/tests/asset/AssetAllocation.test.cpp)
 

@@ -41,10 +41,11 @@ the command buffer. The completion handler releases the slot latch for reuse.
 
 ## Retirement
 
-`flushRenderer()` drains CPU-pending frames, pausing for one millisecond between
-attempts when a frame slot is busy. Retirement of surfaces, shaders, primitives,
-textures, and samplers also waits for GPU idle before reclaiming
-resources. Surface retirement replies after detaching the target, so the host
+`flushPendingFrames()` drains CPU-pending frames, pausing for one millisecond
+between attempts when a frame slot is busy. Resource release requests, such as
+`requestTextureRelease()`, acknowledge queueing. The render worker drains
+pending frames and calls `waitIdle()` before releasing the resource.
+`detachSurface()` waits for the worker to detach the surface, then the host
 can release the window provider on its owning thread.
 [Retirement code](../../../src/engine/starlight/renderer/frontend/Renderer.cpp) ·
 [Retry and lifetime tests](../../../src/engine/tests/renderer/Textures.test.cpp)

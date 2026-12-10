@@ -341,9 +341,9 @@ class Assets : public testing::Test {
         ) << R"({"entryPoints":[{"stage":"vertex","name":"vertexMain","parameters":[]}]})";
     }
     void publish() {
-        ASSERT_TRUE(proxy.flushRenderer());
+        ASSERT_TRUE(proxy.flushPendingFrames());
         ASSERT_TRUE(assets->update());
-        ASSERT_TRUE(proxy.flushRenderer());
+        ASSERT_TRUE(proxy.flushPendingFrames());
     }
     Config cfg;
     TestDevice device;
@@ -385,20 +385,20 @@ TEST(RendererProxy, ClosedAndExpiredQueuesRejectEveryOperation) {
     const auto checkOperations = [&] {
         rejects(proxy.createPrimitive({}));
         rejects(proxy.createPrimitiveAsync({}));
-        rejects(proxy.destroyPrimitive({}));
+        rejects(proxy.requestPrimitiveRelease({}));
         rejects(proxy.createShader({}));
         rejects(proxy.createShaderAsync({}));
-        rejects(proxy.destroyShader({}));
+        rejects(proxy.requestShaderRelease({}));
         rejects(proxy.createTexture({}));
         rejects(proxy.createTextureAsync({}));
-        rejects(proxy.destroyTexture({}));
+        rejects(proxy.requestTextureRelease({}));
         rejects(proxy.createSampler({}));
         rejects(proxy.createSamplerAsync({}));
-        rejects(proxy.destroySampler({}));
-        rejects(proxy.createRenderTarget({}));
-        rejects(proxy.destroyRenderTarget({}));
+        rejects(proxy.requestSamplerRelease({}));
+        rejects(proxy.attachSurface({}));
+        rejects(proxy.detachSurface({}));
         rejects(proxy.submit({}));
-        rejects(proxy.flushRenderer());
+        rejects(proxy.flushPendingFrames());
     };
     checkOperations();
     queue.reset();
@@ -448,10 +448,10 @@ TEST(RendererProxy, SynchronousCallsReturnRenderThreadResults) {
     EXPECT_EQ(failedTexture.error().code(), kc::ErrorCode::invalidArgument);
     EXPECT_EQ(failedTexture.error().message(), "Invalid texture");
 
-    EXPECT_TRUE(proxy.createRenderTarget({}));
+    EXPECT_TRUE(proxy.attachSurface({}));
     EXPECT_TRUE(proxy.submit({}));
-    EXPECT_TRUE(proxy.destroyShader(*shader));
-    ASSERT_TRUE(proxy.flushRenderer());
+    EXPECT_TRUE(proxy.requestShaderRelease(*shader));
+    ASSERT_TRUE(proxy.flushPendingFrames());
     EXPECT_TRUE(device.shaders.empty());
 }
 
@@ -468,9 +468,9 @@ TEST_F(Assets, InvalidMaterialParametersReachTheSubmissionReply) {
     ASSERT_FALSE(r);
     EXPECT_EQ(r.error().code(), kc::ErrorCode::invalidArgument);
     EXPECT_EQ(r.error().message(), "Missing shader parameter block: surface");
-    ASSERT_TRUE(proxy.flushRenderer());
+    ASSERT_TRUE(proxy.flushPendingFrames());
     EXPECT_TRUE(device.recorder.encoder.parameterBindings.empty());
-    EXPECT_TRUE(proxy.destroyShader(*shader));
+    EXPECT_TRUE(proxy.requestShaderRelease(*shader));
 }
 
 TEST(ShaderLayout, RejectsInvalidUniformNamesBeforeDeviceCreation) {
@@ -2033,7 +2033,7 @@ TEST(RendererProxy, AbandonedSynchronousRepliesBecomeErrors) {
     };
     checkReply([](RendererProxy& proxy) { return proxy.createShader({}); });
     checkReply([](RendererProxy& proxy) { return proxy.submit({}); });
-    checkReply([](RendererProxy& proxy) { return proxy.flushRenderer(); });
+    checkReply([](RendererProxy& proxy) { return proxy.flushPendingFrames(); });
 }
 
 TEST(RenderExecutor, StopBeforeStartAbandonsQueuedReplies) {
@@ -2093,9 +2093,9 @@ TEST(RenderExecutor, StopDrainsCommandsAndPreservesFrameRetirementOrder) {
     };
     auto frameReply = frame.completion.get_future();
     const bool frameAccepted = submitter.submit(std::move(frame));
-    const auto releaseTexture = proxy.destroyTexture(*texture);
-    const auto releaseSampler = proxy.destroySampler(*sampler);
-    RendererFlush flush;
+    const auto releaseTexture = proxy.requestTextureRelease(*texture);
+    const auto releaseSampler = proxy.requestSamplerRelease(*sampler);
+    RendererFlushPendingFrames flush;
     auto flushReply = flush.completion.get_future();
     const bool flushAccepted = submitter.submit(std::move(flush));
     device.busy = true;
@@ -2393,7 +2393,7 @@ TEST(RenderViews, MixedShadersSelectSharedBlocksPerView) {
         },
     };
     ASSERT_TRUE(renderer.submit(request));
-    renderer.flush();
+    renderer.flushPendingFrames();
     const auto& encoder = device.recorder.encoder;
     EXPECT_EQ(encoder.indexedDraws.size(), 4);
     const auto& bindings = encoder.parameterBindings;
@@ -2428,7 +2428,7 @@ TEST(RendererPipeline, UsesResolvedFormatsAndReusesPipelinesAcrossViews) {
         {.target = SurfaceHandle{0}}, {.target = SurfaceHandle{1}}
     };
     ASSERT_TRUE(renderer.submit(request));
-    renderer.flush();
+    renderer.flushPendingFrames();
     ASSERT_EQ(device.recorder.depthAttachments.size(), 2);
     for (const auto& attachment : device.recorder.depthAttachments) {
         ASSERT_TRUE(attachment);
@@ -2444,12 +2444,12 @@ TEST(RendererPipeline, UsesResolvedFormatsAndReusesPipelinesAcrossViews) {
     EXPECT_TRUE(depth.writeEnabled);
     request.clearColor = Vec4f{0.25f, 0.5f, 0.75f, 1.0f};
     ASSERT_TRUE(renderer.submit(request));
-    renderer.flush();
+    renderer.flushPendingFrames();
     EXPECT_EQ(device.pipelineCount, 1);
 
     device.recorder.resolvedColorFormat = TextureFormat::bgra8unormSrgb;
     ASSERT_TRUE(renderer.submit(request));
-    renderer.flush();
+    renderer.flushPendingFrames();
     ASSERT_EQ(device.pipelineDescriptions.size(), 2);
     EXPECT_EQ(
         device.pipelineDescriptions.back().attachmentFormats.color,
@@ -2458,12 +2458,12 @@ TEST(RendererPipeline, UsesResolvedFormatsAndReusesPipelinesAcrossViews) {
 
     device.recorder.resolvedColorFormat = TextureFormat::bgra8unorm;
     ASSERT_TRUE(renderer.submit(request));
-    renderer.flush();
+    renderer.flushPendingFrames();
     EXPECT_EQ(device.pipelineDescriptions.size(), 2);
 
     device.recorder.resolvedColorFormat.reset();
     ASSERT_TRUE(renderer.submit(request));
-    renderer.flush();
+    renderer.flushPendingFrames();
     ASSERT_EQ(device.pipelineDescriptions.size(), 3);
     const auto& depthOnly = device.pipelineDescriptions.back();
     EXPECT_FALSE(depthOnly.attachmentFormats.color);
@@ -2500,7 +2500,7 @@ TEST(GeometryLayout, ReusesExtraAttributesAndCachesEachPhysicalLayout) {
         .views = {{.target = SurfaceHandle{0}}},
     };
     ASSERT_TRUE(renderer.submit(request));
-    renderer.flush();
+    renderer.flushPendingFrames();
     ASSERT_EQ(device.pipelineDescriptions.size(), 2);
     EXPECT_EQ(device.pipelineDescriptions[0].vertexLayout, Vertex3::layout());
     EXPECT_EQ(device.pipelineDescriptions[1].vertexLayout, data.vertexLayout);
@@ -2508,7 +2508,7 @@ TEST(GeometryLayout, ReusesExtraAttributesAndCachesEachPhysicalLayout) {
     EXPECT_EQ(device.pipelineDescriptions[1].shader, *shader);
     EXPECT_EQ(device.recorder.encoder.parameterBindings.size(), 1);
     ASSERT_TRUE(renderer.submit(request));
-    renderer.flush();
+    renderer.flushPendingFrames();
     EXPECT_EQ(device.pipelineCount, 2);
     EXPECT_EQ(device.recorder.encoder.parameterBindings.size(), 2);
 
@@ -3056,7 +3056,7 @@ TEST_F(Assets, ShaderReloadKeepsPublishedResourceWhenCreationIsRejected) {
     auto queue = std::make_shared<Queue>();
     RendererProxy localProxy{RendererCommandSubmitter{queue}};
     AssetStore<ShaderAsset, ShaderRef> store{
-        localProxy, &RendererProxy::destroyShader
+        localProxy, &RendererProxy::requestShaderRelease
     };
     auto shader = store.create(kc::Path::join(cfg.paths.assets, "shader.bin"));
     ASSERT_TRUE(shader);
@@ -3308,7 +3308,7 @@ TEST(GeometryUpload, RejectedCreationDoesNotLeaveAnAssetRegistered) {
     auto queue = std::make_shared<Queue>();
     RendererProxy proxy{RendererCommandSubmitter{queue}};
     AssetStore<GeometryAsset, GeometryRef> store{
-        proxy, &RendererProxy::destroyPrimitive
+        proxy, &RendererProxy::requestPrimitiveRelease
     };
     queue->close();
     const auto geometry = store.create(triangleGeometry());
@@ -3340,7 +3340,7 @@ TEST(AssetRetirement, RejectedReleaseKeepsItsHandleAndOtherRecordsProgress) {
     auto queue = std::make_shared<Queue>();
     RendererProxy proxy{RendererCommandSubmitter{queue}};
     AssetStore<TextureAsset, TextureRef> store{
-        proxy, &RendererProxy::destroyTexture
+        proxy, &RendererProxy::requestTextureRelease
     };
     const auto image = makeCheckerboard(4, 2);
     ASSERT_TRUE(image);
