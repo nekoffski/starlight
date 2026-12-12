@@ -1,11 +1,9 @@
 #pragma once
 
 #include <cstring>
-#include <kcore/containers/FlatMap.hh>
 #include <span>
 #include <type_traits>
 #include <utility>
-#include <variant>
 #include <vector>
 
 #include "starlight/core/Error.hh"
@@ -22,16 +20,6 @@ enum class ValueType {
     f32_3x1,
     f32_4x1,
     f32_4x4,
-};
-
-struct StructType;
-
-using DataType = std::variant<ValueType, StructType>;
-
-struct StructType {
-    kc::FlatMap<Str, DataType> members;
-
-    u64 size() const;
 };
 
 // Conservative limits shared by the Metal and target Vulkan vertex paths.
@@ -71,8 +59,6 @@ Result<void> validateVertexCompatibility(
 class LayoutHelper {
    public:
     static u64 valueTypeSize(ValueType format);
-    static u64 structTypeSize(const StructType& structType);
-    static u64 dataTypeSize(const DataType& dataType);
 };
 
 Str valueTypeToString(ValueType format);

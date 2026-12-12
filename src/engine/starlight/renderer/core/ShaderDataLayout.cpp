@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <array>
-#include <kcore/Functional.hh>
 
 namespace sl {
 
@@ -52,22 +51,6 @@ u64 LayoutHelper::valueTypeSize(ValueType format) {
             return 64;
     }
     std::unreachable();
-}
-
-u64 LayoutHelper::structTypeSize(const StructType& type) { return type.size(); }
-
-u64 LayoutHelper::dataTypeSize(const DataType& type) {
-    return std::visit(
-        kc::Overloader{
-            [](const ValueType& value) {
-                return LayoutHelper::valueTypeSize(value);
-            },
-            [](const StructType& value) {
-                return LayoutHelper::structTypeSize(value);
-            }
-        },
-        type
-    );
 }
 
 namespace {
@@ -163,20 +146,6 @@ Result<void> validateVertexCompatibility(
         }
     }
     return {};
-}
-
-u64 StructType::size() const {
-    u64 totalSize = 0;
-
-    members.forEach([&](const DataType& dataType) {
-        if (const auto* t = std::get_if<ValueType>(&dataType)) {
-            totalSize += LayoutHelper::valueTypeSize(*t);
-        } else if (const auto* t = std::get_if<StructType>(&dataType)) {
-            totalSize += t->size();
-        }
-    });
-
-    return totalSize;
 }
 
 }  // namespace sl
