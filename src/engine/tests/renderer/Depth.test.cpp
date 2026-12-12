@@ -308,11 +308,12 @@ TEST(FramePassRecorder, RejectsReadingFrameDepthFromASkippedProducer) {
 TEST(FramePassRecorder, RecordsPassesWithAndWithoutDepth) {
     sl::test::PassSequence graph;
     graph.addRenderPass(
-        {.depthAttachment = PassDepth{
-             .target = WindowDepth{},
-             .clearDepth = 0.25f,
-             .storeOp = StoreOp::discard,
-         }},
+        {.depthAttachment =
+             PassDepth{
+                 .target = WindowDepth{},
+                 .clearDepth = 0.25f,
+                 .storeOp = StoreOp::discard,
+             }},
         recordEmptyPass
     );
     graph.addRenderPass({}, recordEmptyPass);
@@ -324,7 +325,9 @@ TEST(FramePassRecorder, RecordsPassesWithAndWithoutDepth) {
     EXPECT_FALSE(recorder.attachments[1]);
 }
 
-TEST(FramePassRecorder, PreservesStoredDepthAcrossAnUnavailableIndependentSurface) {
+TEST(
+    FramePassRecorder, PreservesStoredDepthAcrossAnUnavailableIndependentSurface
+) {
     sl::test::PassSequence graph;
     graph.addRenderPass(
         {.label = "producer", .depthAttachment = depthOutput}, recordEmptyPass

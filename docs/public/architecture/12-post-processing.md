@@ -24,7 +24,9 @@ The extraction pass pulls out bright color from each valid pixel in a 2×2
 footprint, then writes the average to a half-size texture. Odd dimensions
 round up. The bright filter uses the peak RGB channel, a threshold of 1, and
 a soft knee of 0.25. Horizontal and vertical passes blur the result with
-nine taps per axis and clamp samples at the edges.
+nine taps per axis and clamp samples at the edges. `Bloom::append()` adds
+each pass with its own fullscreen draw list and returns the final color
+ID. Tone mapping reads that output through a declared frame color dependency.
 [Bloom passes](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/renderer/postprocess/Bloom.cpp)
 
 <figure>

@@ -8,7 +8,7 @@
   path, verify that an unavailable view acquires no dependent shadow texture and
   that an independent drawable view still renders.
   [Forward path](../../src/engine/starlight/renderer/frame/ForwardRenderPath.cpp) ·
-  [Forward path tests](../../src/engine/tests/renderer/Textures.test.cpp) ·
+  [Forward path tests](../../src/engine/tests/renderer/ForwardRenderPath.test.cpp) ·
   [Drawable acquisition](../../src/engine/starlight/platform/metal/MetalRenderPassRecorder.cpp)
 
 - [ ] **Reclaim idle depth cache entries under texture-table pressure.** Do
@@ -21,6 +21,15 @@
   [Texture table](../../src/engine/starlight/platform/metal/MetalResourcePool.cpp)
 
 ## Forward lighting
+
+- [ ] **Resolve shadow registrations used by the current scene.**
+  Once shadows are needed, `resolveShadowReceivers()` validates every entry in
+  the path's registration map. An unused registration whose shader was retired
+  can therefore reject an otherwise valid scene. Resolve roles for shaders
+  present in the scene, and verify that unused stale registrations allow the
+  frame while invalid registrations selected by its draws still fail.
+  [Receiver resolution](../../src/engine/starlight/renderer/lighting/ForwardLighting.cpp) ·
+  [Forward path tests](../../src/engine/tests/renderer/ForwardRenderPath.test.cpp)
 
 - [ ] **Support multiple directional and point lights in the forward path.**
   Accumulate contributions from bounded lists of both light types and reject

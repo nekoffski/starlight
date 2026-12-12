@@ -30,10 +30,12 @@ block holds `worldToView` and `viewToClip`. The `transform` block holds
 of the model's linear part. Each block contains two column-major matrices
 and occupies 128 bytes.
 
-The encoder selects pass blocks whose names are reflected by the draw's
-shader. Acceptance checks the combined draw and pass inputs before queueing.
-Missing, duplicate, or wrong-sized required inputs are errors. Native binding
-checks run when the pass records.
+`DrawParameters` selects pass blocks whose names are reflected by the
+draw's shader. Acceptance checks each shared list's geometry and resources
+once, then checks the combined inputs for every pass that uses it.
+Missing, duplicate, or wrong-sized required inputs are errors. Recording
+uses the same selection policy and packs resolved texture indices into
+the selected blocks.
 [Transform layout](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/renderer/core/TransformParameters.hh) ·
 [Frame validation](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/renderer/frame/FramePlanValidator.cpp)
 

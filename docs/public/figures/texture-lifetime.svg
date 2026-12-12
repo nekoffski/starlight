@@ -75,7 +75,7 @@
     <text x="296" y="263">TextureHandle</text>
     <text x="145" y="370">update()</text>
     <text x="372" y="396" paint-order="stroke fill" stroke="#fff" stroke-width="4">RendererDestroyTexture</text>
-    <text x="570" y="431">flush()</text>
+    <text x="600" y="431" font-size="12">flushPendingFrames()</text>
     <text x="600" y="478">waitIdle()</text>
     <text x="600" y="523">destroyTexture()</text>
   </g>

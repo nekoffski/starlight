@@ -9,10 +9,11 @@ A drawable is the image the graphics backend renders into for presentation.
 `Application::draw()` uses the window's drawable size in pixels to calculate
 the camera aspect ratio. A zero width or height ends the draw before submission.
 
-`RenderRequestBuilder` converts scene instances into draw items. An item
-names a shader and its uploaded primitives. It carries the parameter bytes,
-textures, and samplers that the draw may use. The view names the render
-surface and owns a snapshot of its camera matrices.
+`RenderRequestBuilder` converts scene instances into draw groups. A
+`DrawGroup` holds primitives that use the same shader, parameter bytes,
+textures, and samplers. Each `PrimitiveDraw` selects an uploaded primitive
+and an optional index range. The view names the render surface and owns
+a snapshot of its camera matrices.
 
 For a model node, the builder computes `parentToWorld * localToParent`.
 Root nodes use the instance transform in place of a parent's world matrix.
@@ -30,14 +31,18 @@ shows where that data is captured.
 
 `RendererProxy::submit()` queues a command and waits for its reply. The render
 thread checks capacity, asks the render path to prepare a `FramePlan`, then
-validates and queues the plan. Each pass names its attachments and shared inputs, references its draw
-lists in execution order, and selects a depth state for each list. The executor checks commands between render ticks.
+validates and queues the plan. Each pass names its attachments and shared
+inputs. Its ordered `PassDrawList` entries pair a shared `DrawGroupList`
+with the depth state for that pass. The list owns immutable draw groups,
+so several passes can reuse it while an accepted frame waits for recording.
 Application drawing reports a full queue as `DrawOutcome::queueFull`, so the
 host can decide when to try another frame.
 
 An accepted reply means the renderer queued the plan. A failure during
 preparation or validation reaches the submit caller. A later recording error
-is logged on the render thread.
+is logged on the render thread. The executor blocks for commands when no
+frames are pending. A busy frame slot uses a bounded wait that also wakes
+for new commands.
 [Proxy](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/renderer/RendererProxy.cpp) ·
 [Renderer](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/renderer/Renderer.cpp) ·
 [Render executor](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/renderer/RenderExecutor.cpp)

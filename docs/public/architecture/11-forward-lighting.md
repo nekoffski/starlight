@@ -23,7 +23,8 @@ visible skybox and accumulates with direct light and surface emission.
 ## 11.2 Fill the background
 
 With a skybox and camera, the path adds a fullscreen sky draw after the opaque
-draws. The sky draw tests for equality with far depth and leaves depth unchanged. The shader samples
+draws. `Skybox::makeDraw()` supplies a draw group in a separate list whose
+depth state tests for equality with far depth. The shader samples
 the color cubemap along a world-space ray derived from the camera projection
 and orientation. It outputs linear radiance into the same color attachment as
 the opaque scene.
@@ -43,7 +44,10 @@ A point light is a separate input that can illuminate other geometry.
 
 Shadow settings register ordinary shaders that can cast as rigid geometry
 or use a receiver variant. A caster also opts in through its material.
-The planner can omit depth work when no eligible receiver or caster uses it.
+The planner schedules depth work when an eligible light, a compatible
+receiver, and a contributing caster are present. All shadow passes share
+one immutable caster list. Views using the same receiver programs also
+share their scene list.
 
 | Light | Depth producer |
 | --- | --- |
