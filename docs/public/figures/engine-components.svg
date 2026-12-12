@@ -54,7 +54,7 @@
 <rect x="465" y="211" width="6" height="3" rx="0" fill="#ffffff" stroke="#678393" stroke-width="1.2"/>
 <rect x="465" y="217" width="6" height="3" rx="0" fill="#ffffff" stroke="#678393" stroke-width="1.2"/>
 <text x="380.0" y="223.0" text-anchor="middle" font-size="16" font-weight="650">Renderer</text>
-<text x="380.0" y="243.0" text-anchor="middle" font-size="15">front end and executor</text>
+<text x="380.0" y="243.0" text-anchor="middle" font-size="15">frame plans and recording</text>
 <rect x="274" y="280" width="213" height="48" rx="0" fill="#edf4f6" stroke="#678393" stroke-width="1.2"/>
 <rect x="463" y="289" width="14" height="14" rx="0" fill="#ffffff" stroke="#678393" stroke-width="1.2"/>
 <rect x="460" y="291" width="6" height="3" rx="0" fill="#ffffff" stroke="#678393" stroke-width="1.2"/>

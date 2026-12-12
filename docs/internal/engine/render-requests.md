@@ -25,5 +25,5 @@ sampled dependencies into the request. Each view holds a surface, an optional
 camera matrix snapshot, and named parameter blocks. The request owns its
 payload but carries non-owning GPU handles. The builder or another caller owner
 keeps the backing assets alive through acceptance.
-[Request types](../../../src/engine/starlight/renderer/frontend/RenderRequest.hh) ·
+[Request types](../../../src/engine/starlight/renderer/frame/RenderRequest.hh) ·
 [Draw assembly tests](../../../src/engine/tests/asset/AssetSystem.test.cpp)

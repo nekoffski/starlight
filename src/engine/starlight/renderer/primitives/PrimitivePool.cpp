@@ -1,4 +1,4 @@
-#include "RendererResourcePool.hh"
+#include "PrimitivePool.hh"
 
 #include <cstring>
 #include <kcore/Functional.hh>
@@ -82,12 +82,9 @@ Result<IndexRange> Primitive::resolveIndexRange(
     return indices;
 }
 
-RendererResourcePool::RendererResourcePool(
-    const Config& config, RenderDevice& device
-)
-    : m_config(config), m_device(device) {}
+PrimitivePool::PrimitivePool(RenderDevice& device) : m_device(device) {}
 
-Result<PrimitiveHandle> RendererResourcePool::createPrimitive(
+Result<PrimitiveHandle> PrimitivePool::createPrimitive(
     const GeometryData& description
 ) {
     const auto r = validatePrimitiveUpload(description);
@@ -135,7 +132,7 @@ Result<PrimitiveHandle> RendererResourcePool::createPrimitive(
     return handle;
 }
 
-void RendererResourcePool::destroyPrimitive(PrimitiveHandle handle) {
+void PrimitivePool::destroyPrimitive(PrimitiveHandle handle) {
     if (const auto found = m_primitives.find(handle);
         found != m_primitives.end()) {
         m_device.destroyBuffer(found->second.vertexBuffer);
@@ -144,7 +141,7 @@ void RendererResourcePool::destroyPrimitive(PrimitiveHandle handle) {
     }
 }
 
-Primitive* RendererResourcePool::getPrimitive(PrimitiveHandle handle) {
+const Primitive* PrimitivePool::getPrimitive(PrimitiveHandle handle) const {
     if (auto it = m_primitives.find(handle); it != m_primitives.end()) {
         return &it->second;
     }

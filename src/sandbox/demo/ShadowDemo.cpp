@@ -7,7 +7,7 @@
 #include "starlight/asset/MaterialBuilder.hh"
 #include "starlight/asset/Texture.hh"
 #include "starlight/geometry/ProceduralGeometry.hh"
-#include "starlight/renderer/frontend/ForwardRenderPath.hh"
+#include "starlight/renderer/frame/ForwardRenderPath.hh"
 #include "starlight/window/WindowEvents.hh"
 
 namespace sl::sandbox {

@@ -1,6 +1,6 @@
 #include "RendererProxy.hh"
 
-#include "frontend/ForwardRenderPath.hh"
+#include "frame/ForwardRenderPath.hh"
 
 namespace sl {
 namespace {

@@ -9,7 +9,7 @@
 #include <utility>
 
 #include "starlight/renderer/core/TransformParameters.hh"
-#include "starlight/renderer/frontend/FrameTextureParameters.hh"
+#include "starlight/renderer/frame/FrameTextureParameters.hh"
 #include "starlight/renderer/lighting/ForwardLightingParameters.hh"
 #include "starlight/renderer/lighting/PointShadowParameters.hh"
 #include "starlight/renderer/lighting/PointShadowProjection.hh"

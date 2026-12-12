@@ -116,17 +116,17 @@ reader a fact they need to use or change the code correctly.
 - **At a type definition**, explain its role, the source of a value, or an
   invariant shared by its uses. For example, `FrameDepthRead` links a texture
   declared by an earlier pass to the shader parameter that samples it.
-  [Frame pass declarations](../../src/engine/starlight/renderer/frontend/graph/FramePass.hh)
+  [Frame pass declarations](../../src/engine/starlight/renderer/frame/graph/FramePass.hh)
 - **At a method declaration**, give the caller the contract they need.
   Document meaningful absence, lifetime, ordering, side effects, and errors
   when the signature leaves them unclear. The recorder's skip behavior
   belongs on `FramePassRecorder::record()`, where a caller needs to know
   whether success publishes an output.
-  [Frame pass recorder](../../src/engine/starlight/renderer/frontend/graph/FramePassRecorder.hh)
+  [Frame pass recorder](../../src/engine/starlight/renderer/frame/graph/FramePassRecorder.hh)
 - **Beside an implementation**, explain why a step, order, or invariant
   matters. For example, the texture tracker sizes its write table once so
   references to entries stay valid through pass recording.
-  [Texture tracking](../../src/engine/starlight/renderer/frontend/graph/FrameTextures.cpp)
+  [Texture tracking](../../src/engine/starlight/renderer/frame/graph/FrameTextures.cpp)
 
 Use the shortest explanation that preserves the necessary context. Leave
 self-explanatory declarations, including enums with clear alternatives,

@@ -1,8 +1,8 @@
 #pragma once
 
+#include "RendererCommandSubmitter.hh"
 #include "core/Shader.hh"
-#include "executor/RendererCommandSubmitter.hh"
-#include "frontend/RenderRequest.hh"
+#include "frame/RenderRequest.hh"
 #include "rhi/RenderSurfaceProvider.hh"
 #include "starlight/core/Core.hh"
 #include "starlight/core/Error.hh"

@@ -17,7 +17,7 @@ actual color and depth formats before the encoder binds a pipeline. The
 pipeline cache distinguishes those formats, shader, vertex layout, and
 depth state. Metal draws support one color attachment at slot zero.
 [Pass types](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/renderer/rhi/RenderPass.hh) ·
-[Draw encoding](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/renderer/frontend/DrawListEncoder.cpp)
+[Draw encoding](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/renderer/frame/DrawListEncoder.cpp)
 
 ## 9.2 Read an earlier output
 
@@ -35,7 +35,7 @@ A frame-local ID is a plan index. It does not name a permanent GPU resource
 or imply that texture memory from an earlier frame is readable. Metal may
 reuse an allocation in a completed frame slot. The graph tracks the successful
 stores for this recording independently of that allocation.
-[Graph validation](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/renderer/frontend/RenderGraph.cpp) ·
+[Graph validation](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/renderer/frame/graph/FramePassValidation.cpp) ·
 [Metal frame textures](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/platform/metal/MetalFrameTextures.cpp)
 
 <section class="page-start">

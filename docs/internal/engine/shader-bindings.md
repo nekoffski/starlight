@@ -30,9 +30,9 @@ blocks for the items in each pass's draw ranges. A plan with no passes checks
 each item against its own shader layout.
 Recording packs the resolved texture indices into blocks for each draw and
 adds those handles to the draw's sampled resources.
-[Draw parameter selection](../../../src/engine/starlight/renderer/frontend/DrawParameters.cpp) ·
-[Acceptance](../../../src/engine/starlight/renderer/frontend/Renderer.cpp) ·
-[Draw encoding](../../../src/engine/starlight/renderer/frontend/DrawListEncoder.cpp)
+[Draw parameter selection](../../../src/engine/starlight/renderer/frame/DrawParameters.cpp) ·
+[Acceptance](../../../src/engine/starlight/renderer/frame/FramePlanValidator.cpp) ·
+[Draw encoding](../../../src/engine/starlight/renderer/frame/DrawListEncoder.cpp)
 
 ## Sampled resources
 
@@ -46,6 +46,6 @@ Acceptance checks every declared sampler index against the shader's reflected
 sampler arrays. For draws with explicit texture-kind requirements, a declared
 sampler also requires a sampler array.
 [Material](../../../src/engine/starlight/asset/Material.cpp) ·
-[Sampled resource validation](../../../src/engine/starlight/renderer/frontend/Renderer.cpp) ·
+[Sampled resource validation](../../../src/engine/starlight/renderer/frame/FramePlanValidator.cpp) ·
 [Metal binding](../../../src/engine/starlight/platform/metal/MetalRenderPass.cpp) ·
 [Metal handle lookup](../../../src/engine/starlight/platform/metal/MetalResourcePool.cpp)

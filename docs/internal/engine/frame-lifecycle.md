@@ -15,11 +15,13 @@ reports too many pending frames.
 `RendererProxy::submit()` copies the caller's request into a command with its
 render path and waits for the reply. The dispatcher moves the request into the
 renderer. After checking queue capacity, the renderer moves the request into
-the path for preparation. The renderer validates and queues the resulting
-`FramePlan` before replying with success.
+the path for preparation. `FramePlanValidator` checks the resulting plan's
+attachments, draw ranges, dependencies, and shader inputs. The renderer
+queues the accepted `FramePlan` before replying with success.
 [RendererProxy](../../../src/engine/starlight/renderer/RendererProxy.cpp) ·
-[Command dispatcher](../../../src/engine/starlight/renderer/executor/RendererCommandDispatcher.cpp) ·
-[Renderer](../../../src/engine/starlight/renderer/frontend/Renderer.cpp)
+[Command dispatcher](../../../src/engine/starlight/renderer/RendererCommandDispatcher.cpp) ·
+[Frame validation](../../../src/engine/starlight/renderer/frame/FramePlanValidator.cpp) ·
+[Renderer](../../../src/engine/starlight/renderer/Renderer.cpp)
 
 ## Recording and completion
 
@@ -29,14 +31,14 @@ After a busy slot, the worker waits on the command queue for up to one
 millisecond before retrying. A new command or closing the queue also wakes the
 worker. On close the worker drains queued commands and pending frames before
 exit.
-[Render worker](../../../src/engine/starlight/renderer/executor/RenderExecutor.cpp)
+[Render worker](../../../src/engine/starlight/renderer/RenderExecutor.cpp)
 
 The encoder records the front plan through the
 [render graph](render-graph.md). If the next Metal frame slot is busy, the
 plan stays at the front for retry. Other recording errors are logged and drop
 that plan. On successful recording Metal schedules presentations and commits
 the command buffer. The completion handler releases the slot latch for reuse.
-[Renderer retry](../../../src/engine/starlight/renderer/frontend/Renderer.cpp) ·
+[Renderer retry](../../../src/engine/starlight/renderer/Renderer.cpp) ·
 [Metal submission](../../../src/engine/starlight/platform/metal/MetalDevice.cpp)
 
 ## Retirement
@@ -47,5 +49,5 @@ between attempts when a frame slot is busy. Resource release requests, such as
 pending frames and calls `waitIdle()` before releasing the resource.
 `detachSurface()` waits for the worker to detach the surface, then the host
 can release the window provider on its owning thread.
-[Retirement code](../../../src/engine/starlight/renderer/frontend/Renderer.cpp) ·
+[Retirement code](../../../src/engine/starlight/renderer/Renderer.cpp) ·
 [Retry and lifetime tests](../../../src/engine/tests/renderer/Textures.test.cpp)

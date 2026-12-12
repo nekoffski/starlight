@@ -15,7 +15,7 @@
 #include "starlight/asset/AssetSystem.hh"
 #include "starlight/geometry/GeometryDataBuilder.hh"
 #include "starlight/geometry/Vertex.hh"
-#include "starlight/renderer/frontend/Renderer.hh"
+#include "starlight/renderer/Renderer.hh"
 #include "starlight/scene/Scene.hh"
 
 namespace {

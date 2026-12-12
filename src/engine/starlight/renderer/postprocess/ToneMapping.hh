@@ -2,7 +2,7 @@
 
 #include <kcore/Concepts.hh>
 
-#include "starlight/renderer/frontend/RenderPath.hh"
+#include "starlight/renderer/frame/RenderPath.hh"
 
 namespace sl {
 

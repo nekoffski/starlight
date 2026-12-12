@@ -19,7 +19,7 @@ those requests on a render thread, and hands native commands to the GPU.
 | Native objects and in-flight frames | Metal owns the device resources and command buffers. Frame slots remain occupied until completion. |
 
 [Application](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/app/Application.cpp) ·
-[Render request](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/renderer/frontend/RenderRequest.hh) ·
+[Render request](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/renderer/frame/RenderRequest.hh) ·
 [Render device interface](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/renderer/rhi/RenderDevice.hh)
 
 <section class="page-start">

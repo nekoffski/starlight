@@ -7,8 +7,8 @@ for one view. The HDR path renders the scene, including the skybox when enabled,
 into a linear RGBA16F color texture with matching depth. The plan records the
 expected drawable extent. Recording drops the HDR work before allocating its
 frame-local attachments if the drawable is unavailable or has changed size.
-[Forward path](../../../src/engine/starlight/renderer/frontend/ForwardRenderPath.cpp) ·
-[Drawable preflight](../../../src/engine/starlight/renderer/frontend/DrawListEncoder.cpp)
+[Forward path](../../../src/engine/starlight/renderer/frame/ForwardRenderPath.cpp) ·
+[Drawable preflight](../../../src/engine/starlight/renderer/frame/DrawListEncoder.cpp)
 
 ## Bloom
 
@@ -26,7 +26,7 @@ As it appends each pass, `Bloom::append()` assigns the draw range and the
 pass reads. It returns the final output ID for tone mapping. When bloom is
 disabled, both tone-mapping inputs refer to scene color and zero bloom strength
 skips the second sample.
-[Forward composition](../../../src/engine/starlight/renderer/frontend/ForwardRenderPath.cpp)
+[Forward composition](../../../src/engine/starlight/renderer/frame/ForwardRenderPath.cpp)
 
 ## Tone mapping
 

@@ -10,8 +10,8 @@
 #include "starlight/geometry/Vertex.hh"
 #include "starlight/platform/metal/MetalRenderPass.hh"
 #include "starlight/renderer/core/TransformParameters.hh"
-#include "starlight/renderer/frontend/DrawParameters.hh"
-#include "starlight/renderer/frontend/ForwardRenderPath.hh"
+#include "starlight/renderer/frame/DrawParameters.hh"
+#include "starlight/renderer/frame/ForwardRenderPath.hh"
 #include "starlight/renderer/lighting/ForwardLightingParameters.hh"
 #include "starlight/renderer/lighting/MetallicRoughnessParameters.hh"
 

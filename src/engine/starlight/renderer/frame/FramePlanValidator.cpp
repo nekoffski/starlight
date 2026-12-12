@@ -1,22 +1,20 @@
-#include "Renderer.hh"
+#include "FramePlanValidator.hh"
 
 #include <algorithm>
-#include <kcore/Functional.hh>
 #include <span>
 #include <string_view>
-#include <thread>
 #include <unordered_set>
 #include <vector>
 
 #include "DrawParameters.hh"
-#include "ForwardRenderPath.hh"
 #include "graph/FramePassValidation.hh"
-#include "starlight/renderer/core/RenderResource.hh"
+#include "starlight/renderer/primitives/PrimitivePool.hh"
+#include "starlight/renderer/rhi/RenderDevice.hh"
 
 namespace sl {
 namespace {
 
-Result<void> validateViewParameterNames(const PassPlan& pass) {
+Result<void> validatePassParameterNames(const PassPlan& pass) {
     std::unordered_set<std::string_view> names;
     const auto& description = pass.description;
     names.reserve(
@@ -132,68 +130,14 @@ Result<void> validateDrawBatches(
 
 }  // namespace
 
-Renderer::Renderer(const Config& config, RenderDevice& device)
-    : m_config(config),
-      m_device(device),
-      m_resourcePool(config, device),
-      m_drawListEncoder(device, m_resourcePool) {}
+FramePlanValidator::FramePlanValidator(
+    RenderDevice& device, PrimitivePool& primitives, u32 maxTextures
+)
+    : m_device(device),
+      m_primitivePool(primitives),
+      m_maxTextures(maxTextures) {}
 
-FrameProgress Renderer::processPendingFrame() {
-    if (not hasPendingFrames()) {
-        return FrameProgress::noPendingFrame;
-    }
-
-    const auto& frame = m_pendingFrames.front();
-    KCORE_NAMED_DEFER(frameDropper) { m_pendingFrames.pop(); };
-
-    const auto r = m_device.trySubmitFrame([this, &frame](auto& recorder) {
-        return m_drawListEncoder.encode(recorder, frame);
-    });
-
-    if (not r) [[unlikely]] {
-        if (r.error().code() == ErrorCode::tooManyFramesInFlight) {
-            frameDropper.dismiss();
-            return FrameProgress::slotBusy;
-        }
-        log::error("Failed to record frame: {}", r.error());
-    }
-    return FrameProgress::consumed;
-}
-
-void Renderer::flushPendingFrames() {
-    while (hasPendingFrames()) {
-        if (processPendingFrame() == FrameProgress::slotBusy) {
-            std::this_thread::sleep_for(frameSlotRetryDelay);
-        }
-    }
-}
-
-Result<void> Renderer::submit(RenderRequest request) {
-    return submit(std::move(request), ForwardRenderPath{});
-}
-
-Result<void> Renderer::submit(RenderRequest request, const RenderPath& path) {
-    if (m_pendingFrames.size() >= m_config.renderer.maxFramesInFlight) {
-        return Error::unexpected(
-            ErrorCode::tooManyFrameRequests, "Too many frame requests"
-        );
-    }
-
-    auto frame = path.prepare(std::move(request), [this](ShaderHandle shader) {
-        return m_device.getShaderDescription(shader);
-    });
-    if (not frame) {
-        return Error::unexpected(frame.error());
-    }
-    if (const auto r = validateFrame(*frame); not r) {
-        return r;
-    }
-
-    m_pendingFrames.push(std::move(*frame));
-    return {};
-}
-
-Result<void> Renderer::validateFrame(const FramePlan& frame) {
+Result<void> FramePlanValidator::validate(const FramePlan& frame) const {
     if (const auto& drawable = frame.requiredDrawable) {
         if (drawable->size.x == 0 || drawable->size.y == 0 ||
             not m_device.hasSurface(drawable->surface)) {
@@ -259,7 +203,7 @@ Result<void> Renderer::validateFrame(const FramePlan& frame) {
     return {};
 }
 
-Result<void> Renderer::validatePass(
+Result<void> FramePlanValidator::validatePass(
     const PassPlan& pass, u64 itemCount, Opt<DepthFormat> depthFormat
 ) const {
     const auto& description = pass.description;
@@ -282,12 +226,12 @@ Result<void> Renderer::validatePass(
         }
     }
 
-    return validateViewParameterNames(pass);
+    return validatePassParameterNames(pass);
 }
 
-Result<const ShaderDescription*> Renderer::validateItem(
+Result<const ShaderDescription*> FramePlanValidator::validateItem(
     const RenderItem& item, const ShaderResourceDependencies& frameResources
-) {
+) const {
     if (not frameResources.containsAll(item.sampledResources)) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument,
@@ -314,7 +258,7 @@ Result<const ShaderDescription*> Renderer::validateItem(
     return shader;
 }
 
-Result<void> Renderer::validateSampledResourceBindings(
+Result<void> FramePlanValidator::validateSampledResourceBindings(
     const RenderItem& item, const ShaderDescription& shader
 ) const {
     for (const auto& requirement : item.textureRequirements) {
@@ -354,13 +298,12 @@ Result<void> Renderer::validateSampledResourceBindings(
     return {};
 }
 
-Result<void> Renderer::validateDrawParameters(
+Result<void> FramePlanValidator::validateDrawParameters(
     const ShaderDescription& shader, const RenderItem& item,
     const PassPlan& pass
 ) const {
     if (not pass.description.frameColorReads.empty()) {
-        const auto count =
-            std::min<u32>(m_config.renderer.maxTextures, resourceTableCapacity);
+        const auto count = std::min<u32>(m_maxTextures, resourceTableCapacity);
         if (const auto r = validateFrameColorTable(shader, count); not r) {
             return r;
         }
@@ -368,10 +311,10 @@ Result<void> Renderer::validateDrawParameters(
     return DrawParameters::validate(shader, item, pass);
 }
 
-Result<void> Renderer::validatePrimitive(
+Result<void> FramePlanValidator::validatePrimitive(
     const ShaderDescription& shader, const PrimitiveDraw& draw
-) {
-    const auto* geometry = m_resourcePool.getPrimitive(draw.primitive);
+) const {
+    const auto* geometry = m_primitivePool.getPrimitive(draw.primitive);
     if (not geometry) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument, "Invalid primitive dependency"
@@ -392,68 +335,6 @@ Result<void> Renderer::validatePrimitive(
     return validateVertexCompatibility(
         geometry->vertexLayout, *shader.vertexInputs
     );
-}
-
-Result<ShaderHandle> Renderer::createShader(
-    const ShaderDescription& description
-) {
-    const auto r = description.validateParameterNames();
-    if (not r) {
-        return Error::unexpected(r.error());
-    }
-    return m_device.createShader(description);
-}
-
-Result<SurfaceHandle> Renderer::attachSurface(
-    std::shared_ptr<RenderSurfaceProvider> surfaceProvider
-) {
-    auto surface = m_device.attachSurface(std::move(surfaceProvider));
-
-    if (not surface) {
-        return Error::unexpected(
-            ErrorCode::surfaceCreationFailed,
-            "Failed to attach render surface: {}", surface.error()
-        );
-    }
-    return *surface;
-}
-
-void Renderer::detachSurface(SurfaceHandle surface) {
-    if (not m_device.hasSurface(surface)) {
-        return;
-    }
-    flushPendingFrames();
-    m_device.waitIdle();
-    m_device.destroySurface(surface);
-}
-
-// shortcut: GPU-idle release stalls; defer retirement when resources churn.
-void Renderer::destroyTexture(TextureHandle handle) {
-    flushPendingFrames();
-    m_device.waitIdle();
-    m_device.destroyTexture(handle);
-}
-
-void Renderer::destroySampler(SamplerHandle handle) {
-    flushPendingFrames();
-    m_device.waitIdle();
-    m_device.destroySampler(handle);
-}
-
-void Renderer::destroyPrimitive(PrimitiveHandle handle) {
-    if (not m_resourcePool.getPrimitive(handle)) {
-        return;
-    }
-    flushPendingFrames();
-    m_device.waitIdle();
-    m_resourcePool.destroyPrimitive(handle);
-}
-
-void Renderer::destroyShader(ShaderHandle handle) {
-    flushPendingFrames();
-    m_device.waitIdle();
-    m_drawListEncoder.destroyPipelinesForShader(handle);
-    m_device.destroyShader(handle);
 }
 
 }  // namespace sl

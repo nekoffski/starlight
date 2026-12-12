@@ -2,7 +2,7 @@
 
 #include <kcore/Functional.hh>
 
-#include "starlight/renderer/frontend/Renderer.hh"
+#include "starlight/renderer/Renderer.hh"
 
 namespace sl {
 

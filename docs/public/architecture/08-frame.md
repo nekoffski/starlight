@@ -40,8 +40,8 @@ An accepted reply means the renderer queued the plan. A failure during
 preparation or validation reaches the submit caller. A later recording error
 is logged on the render thread.
 [Proxy](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/renderer/RendererProxy.cpp) ·
-[Renderer](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/renderer/frontend/Renderer.cpp) ·
-[Render executor](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/renderer/executor/RenderExecutor.cpp)
+[Renderer](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/renderer/Renderer.cpp) ·
+[Render executor](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/renderer/RenderExecutor.cpp)
 
 <section class="page-start">
 
@@ -70,7 +70,7 @@ Work can hold a texture handle while it waits on the CPU or runs on the GPU.
 The retirement sequence is shown in Figure 5.1. `flushPendingFrames()` drains
 pending plans on the CPU. GPU completion is a separate boundary.
 [Metal submission](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/platform/metal/MetalDevice.cpp) ·
-[Drawable preflight](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/renderer/frontend/DrawListEncoder.cpp) ·
+[Drawable preflight](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/renderer/frame/DrawListEncoder.cpp) ·
 [Frame lifecycle notes](https://github.com/nekoffski/starlight/blob/main/docs/internal/engine/frame-lifecycle.md)
 
 </section>

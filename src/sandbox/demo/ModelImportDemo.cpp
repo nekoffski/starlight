@@ -10,7 +10,7 @@
 #include "SkyboxAssets.hh"
 #include "starlight/asset/MaterialBuilder.hh"
 #include "starlight/geometry/ProceduralGeometry.hh"
-#include "starlight/renderer/frontend/ForwardRenderPath.hh"
+#include "starlight/renderer/frame/ForwardRenderPath.hh"
 #include "starlight/renderer/lighting/MetallicRoughnessParameters.hh"
 #include "starlight/window/WindowEvents.hh"
 

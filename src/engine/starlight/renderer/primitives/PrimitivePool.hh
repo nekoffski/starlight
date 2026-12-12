@@ -1,8 +1,8 @@
 #pragma once
 
 #include <kcore/IdAllocator.hh>
+#include <unordered_map>
 
-#include "starlight/core/Config.hh"
 #include "starlight/core/Core.hh"
 #include "starlight/geometry/GeometryData.hh"
 #include "starlight/renderer/core/Primitive.hh"
@@ -22,21 +22,21 @@ struct Primitive {
     Result<IndexRange> resolveIndexRange(const Opt<IndexRange>& range) const;
 };
 
-class RendererResourcePool : public kc::NonCopyable, public kc::NonMovable {
+class PrimitivePool : public kc::NonCopyable, public kc::NonMovable {
    public:
-    explicit RendererResourcePool(const Config& config, RenderDevice& device);
+    explicit PrimitivePool(RenderDevice& device);
 
     Result<PrimitiveHandle> createPrimitive(const GeometryData& description);
     void destroyPrimitive(PrimitiveHandle handle);
-    Primitive* getPrimitive(PrimitiveHandle handle);
+    /// Borrows the record until the primitive is destroyed. A stale handle
+    /// returns null.
+    const Primitive* getPrimitive(PrimitiveHandle handle) const;
 
    private:
-    Config m_config;
     RenderDevice& m_device;
     kc::TypeIdAllocator m_idAllocator;
 
     std::unordered_map<PrimitiveHandle, Primitive> m_primitives;
-    std::unordered_map<ShaderHandle, ShaderDescription> m_shaderDescriptions;
 };
 
 }  // namespace sl

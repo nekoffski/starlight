@@ -12,7 +12,8 @@
 #include "starlight/platform/metal/MetalGraphicsPipeline.hh"
 #include "starlight/platform/metal/MetalRenderPassRecorder.hh"
 #include "starlight/platform/metal/MetalResourcePool.hh"
-#include "starlight/renderer/frontend/DrawListEncoder.hh"
+#include "starlight/renderer/primitives/PrimitivePool.hh"
+#include "starlight/renderer/frame/DrawListEncoder.hh"
 
 namespace {
 
@@ -39,8 +40,8 @@ TEST(MetalDepth, RecordsTwoBatchesWithDifferentDepthStatesInOnePass) {
 
     const Config config;
     std::unique_ptr<RenderDevice> device = MetalDevice::create(config);
-    RendererResourcePool resources{config, *device};
-    DrawListEncoder encoder{*device, resources};
+    PrimitivePool primitives{*device};
+    DrawListEncoder encoder{*device, primitives};
     const auto description =
         ShaderLoader::loadShaderDescription(STARLIGHT_TRIANGLE_SHADER);
     ASSERT_TRUE(description) << description.error().message();
@@ -53,7 +54,7 @@ TEST(MetalDepth, RecordsTwoBatchesWithDifferentDepthStatesInOnePass) {
                               .addVertex(Vec3f{0, 1, 0}, normal)
                               .addIndices({0, 1, 2})
                               .build();
-    const auto triangle = resources.createPrimitive(geometry);
+    const auto triangle = primitives.createPrimitive(geometry);
     ASSERT_TRUE(triangle) << triangle.error().message();
 
     const RenderItem item{
@@ -85,7 +86,7 @@ TEST(MetalDepth, RecordsTwoBatchesWithDifferentDepthStatesInOnePass) {
     ASSERT_TRUE(submitted) << submitted.error().message();
     device->waitIdle();
     encoder.destroyPipelinesForShader(*shader);
-    resources.destroyPrimitive(*triangle);
+    primitives.destroyPrimitive(*triangle);
     device->destroyShader(*shader);
 }
 

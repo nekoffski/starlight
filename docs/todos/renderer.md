@@ -7,7 +7,7 @@
   contributing caster, and HDR preflights its required drawable. For the direct
   path, verify that an unavailable view acquires no dependent shadow texture and
   that an independent drawable view still renders.
-  [Forward path](../../src/engine/starlight/renderer/frontend/ForwardRenderPath.cpp) ·
+  [Forward path](../../src/engine/starlight/renderer/frame/ForwardRenderPath.cpp) ·
   [Forward path tests](../../src/engine/tests/renderer/Textures.test.cpp) ·
   [Drawable acquisition](../../src/engine/starlight/platform/metal/MetalRenderPassRecorder.cpp)
 
@@ -29,7 +29,7 @@
   its caster's contribution. Verify the existing single-light cases and show
   in the sandbox that fill lights still illuminate shadowed surfaces.
   [Light packing](../../src/engine/starlight/renderer/lighting/ForwardLightingParameters.cpp) ·
-  [Forward path](../../src/engine/starlight/renderer/frontend/ForwardRenderPath.cpp)
+  [Forward path](../../src/engine/starlight/renderer/frame/ForwardRenderPath.cpp)
 
 ## Emissive materials and bloom
 
@@ -37,21 +37,6 @@
   to compare the halo and check that the point light still illuminates
   nearby geometry.
   [Lantern demo](../../src/sandbox/demo/ModelImportDemo.cpp)
-
-## Renderer refactoring
-
-- [ ] **Extract frame plan validation from `Renderer.cpp`.** Give the
-  frontend validator one entry point for checking attachment declarations,
-  draw ranges, live resource dependencies, reflected shader parameters, and
-  primitive compatibility before queueing. Pass in the device and resource
-  lookups it needs. Share shader-block selection with the draw encoder.
-  Keep preparation, queueing, retry, and error reporting in `Renderer`.
-  Preserve recording-time checks for skipped producers and resolved native
-  attachments. Use the existing rejection tests to verify that invalid
-  frames fail before queueing with the same errors.
-  [Frame plan validation](../../src/engine/starlight/renderer/frontend/Renderer.cpp) ·
-  [Draw encoding](../../src/engine/starlight/renderer/frontend/DrawListEncoder.cpp) ·
-  [Acceptance tests](../../src/engine/tests/renderer/Textures.test.cpp)
 
 ## Multiple render targets
 
@@ -62,5 +47,5 @@
   sampling rules for each target.
   Verify that one draw writes distinct values to two targets and a later
   pass can sample both.
-  [Graph pass description](../../src/engine/starlight/renderer/frontend/graph/FramePass.hh) ·
+  [Graph pass description](../../src/engine/starlight/renderer/frame/graph/FramePass.hh) ·
   [Metal pipeline](../../src/engine/starlight/platform/metal/MetalGraphicsPipeline.cpp)

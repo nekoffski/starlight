@@ -5,7 +5,7 @@
 #include <vector>
 
 #include "Scene.hh"
-#include "starlight/renderer/frontend/RenderRequest.hh"
+#include "starlight/renderer/frame/RenderRequest.hh"
 
 namespace sl {
 

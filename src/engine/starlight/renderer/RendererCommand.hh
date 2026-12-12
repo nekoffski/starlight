@@ -8,7 +8,7 @@
 #include "starlight/geometry/GeometryData.hh"
 #include "starlight/renderer/core/Primitive.hh"
 #include "starlight/renderer/core/Shader.hh"
-#include "starlight/renderer/frontend/RenderPath.hh"
+#include "starlight/renderer/frame/RenderPath.hh"
 #include "starlight/renderer/rhi/RenderSurfaceProvider.hh"
 
 namespace sl {

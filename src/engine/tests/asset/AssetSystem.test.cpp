@@ -23,10 +23,11 @@
 #include "starlight/asset/loaders/ImageLoader.hh"
 #include "starlight/geometry/GeometryDataBuilder.hh"
 #include "starlight/geometry/Vertex.hh"
+#include "starlight/renderer/primitives/PrimitivePool.hh"
+#include "starlight/renderer/Renderer.hh"
 #include "starlight/renderer/core/TransformParameters.hh"
-#include "starlight/renderer/executor/RenderExecutor.hh"
-#include "starlight/renderer/frontend/ForwardRenderPath.hh"
-#include "starlight/renderer/frontend/Renderer.hh"
+#include "starlight/renderer/RenderExecutor.hh"
+#include "starlight/renderer/frame/ForwardRenderPath.hh"
 #include "starlight/renderer/lighting/MetallicRoughnessParameters.hh"
 #include "starlight/scene/RenderRequestBuilder.hh"
 
@@ -2219,7 +2220,7 @@ TEST_F(
 
 TEST(GeometryUpload, RejectsMalformedUploadsBeforeAllocatingBuffers) {
     TestDevice device;
-    RendererResourcePool pool{{}, device};
+    PrimitivePool pool{device};
     std::vector<GeometryData> invalid;
     invalid.emplace_back();
     auto data = triangleGeometry();
@@ -2258,7 +2259,7 @@ TEST(GeometryUpload, RejectsMalformedUploadsBeforeAllocatingBuffers) {
 
 TEST(GeometryUpload, CleansUpPartialCreationAndRemovesDestroyedRecords) {
     TestDevice device;
-    RendererResourcePool pool{{}, device};
+    PrimitivePool pool{device};
     device.failVertexBuffer = true;
     EXPECT_FALSE(pool.createPrimitive(triangleGeometry()));
     EXPECT_TRUE(device.buffers.empty());
@@ -2290,7 +2291,7 @@ TEST(GeometryUpload, CleansUpPartialCreationAndRemovesDestroyedRecords) {
 
 TEST(GeometryUpload, AcceptsMixedPackedFloatVectors) {
     TestDevice device;
-    RendererResourcePool pool{{}, device};
+    PrimitivePool pool{device};
     auto data = triangleGeometry();
     constexpr u32 packedStride = (2 + 3 + 4) * sizeof(f32);
     data.vertexLayout = {
@@ -2311,7 +2312,7 @@ TEST(GeometryUpload, AcceptsMixedPackedFloatVectors) {
 
 TEST(GeometryUpload, RejectsUnsupportedFormatsBeforeAllocatingBuffers) {
     TestDevice device;
-    RendererResourcePool pool{{}, device};
+    PrimitivePool pool{device};
     for (auto format :
          {ValueType::u8, ValueType::u16, ValueType::u32, ValueType::u64,
           ValueType::f32, ValueType::f32_4x4}) {
@@ -2331,7 +2332,7 @@ TEST(GeometryUpload, RejectsUnsupportedFormatsBeforeAllocatingBuffers) {
 
 TEST(GeometryUpload, RejectsInvalidExplicitLayoutsBeforeAllocatingBuffers) {
     TestDevice device;
-    RendererResourcePool pool{{}, device};
+    PrimitivePool pool{device};
     const auto valid = Vertex3::layout();
     std::vector<VertexLayout> invalid;
     for (auto stride : {0u, 2u, maxVertexStride + 4}) {

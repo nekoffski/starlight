@@ -54,7 +54,7 @@ alive through frame acceptance. The renderer drains accepted plans before it
 waits for GPU work to finish. Surface destruction replies after detaching
 the target so the window provider can be released on its owning thread.
 [Asset publication](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/asset/Asset.hh) ·
-[Retirement](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/renderer/frontend/Renderer.cpp)
+[Retirement](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/renderer/Renderer.cpp)
 
 ## 5.4 Shutdown
 

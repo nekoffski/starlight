@@ -6,7 +6,7 @@
 
 #include "starlight/camera/EulerCamera.hh"
 #include "starlight/platform/metal/Metal.hh"
-#include "starlight/renderer/frontend/ForwardRenderPath.hh"
+#include "starlight/renderer/frame/ForwardRenderPath.hh"
 #include "starlight/scene/Scene.hh"
 #include "starlight/window/Window.hh"
 

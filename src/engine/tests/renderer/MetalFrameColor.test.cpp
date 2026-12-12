@@ -7,7 +7,7 @@
 #include "PassSequence.hh"
 #include "starlight/platform/metal/MetalDevice.hh"
 #include "starlight/platform/metal/MetalRenderPass.hh"
-#include "starlight/renderer/frontend/FrameTextureParameters.hh"
+#include "starlight/renderer/frame/FrameTextureParameters.hh"
 
 namespace {
 using namespace sl;

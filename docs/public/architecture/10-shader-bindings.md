@@ -35,7 +35,7 @@ shader. Acceptance checks the combined draw and pass inputs before queueing.
 Missing, duplicate, or wrong-sized required inputs are errors. Native binding
 checks run when the pass records.
 [Transform layout](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/renderer/core/TransformParameters.hh) ·
-[Frame validation](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/renderer/frontend/Renderer.cpp)
+[Frame validation](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/renderer/frame/FramePlanValidator.cpp)
 
 <section class="page-start">
 

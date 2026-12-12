@@ -5,9 +5,10 @@
 #include <memory>
 #include <queue>
 
-#include "DrawListEncoder.hh"
-#include "RenderPath.hh"
-#include "RendererResourcePool.hh"
+#include "frame/DrawListEncoder.hh"
+#include "frame/FramePlanValidator.hh"
+#include "frame/RenderPath.hh"
+#include "primitives/PrimitivePool.hh"
 #include "starlight/core/Config.hh"
 #include "starlight/core/Core.hh"
 #include "starlight/renderer/core/Primitive.hh"
@@ -55,38 +56,20 @@ class Renderer : public kc::NonCopyable, public kc::NonMovable {
     void destroyShader(ShaderHandle handle);
 
     Result<PrimitiveHandle> createPrimitive(const GeometryData& description) {
-        return m_resourcePool.createPrimitive(description);
+        return m_primitivePool.createPrimitive(description);
     }
 
     void destroyPrimitive(PrimitiveHandle handle);
 
    private:
-    Result<void> validateFrame(const FramePlan& frame);
-    Result<void> validatePass(
-        const PassPlan& pass, u64 itemCount, Opt<DepthFormat> depthFormat
-    ) const;
-    /// Validates the draw's resources and geometry, then returns its shader
-    /// for the parameter checks in each pass that uses the draw.
-    Result<const ShaderDescription*> validateItem(
-        const RenderItem& item, const ShaderResourceDependencies& frameResources
-    );
-    Result<void> validateSampledResourceBindings(
-        const RenderItem& item, const ShaderDescription& shader
-    ) const;
-    Result<void> validateDrawParameters(
-        const ShaderDescription& shader, const RenderItem& item,
-        const PassPlan& pass
-    ) const;
-    Result<void> validatePrimitive(
-        const ShaderDescription& shader, const PrimitiveDraw& draw
-    );
+    void waitForFrames();
 
-    Config m_config;
     RenderDevice& m_device;
-
-    RendererResourcePool m_resourcePool;
+    PrimitivePool m_primitivePool;
+    FramePlanValidator m_frameValidator;
     DrawListEncoder m_drawListEncoder;
 
+    const u16 m_maxPendingFrames;
     std::queue<FramePlan> m_pendingFrames;
 };
 

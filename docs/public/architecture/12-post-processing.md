@@ -10,7 +10,7 @@ The stock HDR path requires one view with a valid drawable extent. It records
 the opaque scene and any enabled skybox into a full-size RGBA16F color texture
 with matching depth. The render graph stores color so later passes can sample it. Metal
 checks the actual drawable before recording the graph.
-[Forward render path](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/renderer/frontend/ForwardRenderPath.cpp)
+[Forward render path](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/renderer/frame/ForwardRenderPath.cpp)
 
 Direct rendering writes linear fragment output to an sRGB surface. Values
 above the surface range cannot carry additional highlight detail. HDR delays

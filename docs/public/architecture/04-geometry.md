@@ -25,7 +25,7 @@ The asset layer publishes the resulting primitive handle through `GeometryRef`.
 [CPU data](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/geometry/GeometryData.hh) ·
 [Procedural builders](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/geometry/ProceduralGeometry.cpp) ·
 [Layout validation](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/renderer/core/ShaderDataLayout.cpp) ·
-[Upload](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/renderer/frontend/RendererResourcePool.cpp)
+[Upload](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/renderer/primitives/PrimitivePool.cpp)
 
 ## 4.2 Draw a range without copying buffers
 
@@ -38,5 +38,5 @@ reflected vertex attributes before accepting the frame. Metal converts
 the first index to a byte offset when it records the draw.
 
 [Mesh part](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/asset/Mesh.hh) ·
-[Renderer validation](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/renderer/frontend/Renderer.cpp) ·
+[Renderer validation](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/renderer/frame/FramePlanValidator.cpp) ·
 [Metal geometry tests](https://github.com/nekoffski/starlight/blob/main/src/engine/tests/renderer/MetalGeometry.test.cpp)

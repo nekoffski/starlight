@@ -2,9 +2,9 @@
 
 #include <kcore/Concepts.hh>
 
+#include "Renderer.hh"
 #include "RendererProxy.hh"
-#include "executor/RenderExecutor.hh"
-#include "frontend/Renderer.hh"
+#include "RenderExecutor.hh"
 #include "rhi/RenderDevice.hh"
 #include "starlight/core/Config.hh"
 #include "starlight/core/Core.hh"

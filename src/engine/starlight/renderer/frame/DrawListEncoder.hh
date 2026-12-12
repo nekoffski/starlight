@@ -5,15 +5,13 @@
 
 #include "DrawParameters.hh"
 #include "RenderPath.hh"
-#include "RendererResourcePool.hh"
+#include "starlight/renderer/primitives/PrimitivePool.hh"
 
 namespace sl {
 
 class DrawListEncoder : public kc::NonCopyable, public kc::NonMovable {
    public:
-    explicit DrawListEncoder(
-        RenderDevice& device, RendererResourcePool& resources
-    );
+    explicit DrawListEncoder(RenderDevice& device, PrimitivePool& primitives);
 
     /// Records a prepared frame in pass order. Draw ranges must be validated
     /// on acceptance because each batch borrows a slice of the frame's items.
@@ -47,7 +45,7 @@ class DrawListEncoder : public kc::NonCopyable, public kc::NonMovable {
     );
 
     RenderDevice& m_device;
-    RendererResourcePool& m_resourcePool;
+    const PrimitivePool& m_primitivePool;
     kc::FlatMap<GraphicsPipelineDescription, GraphicsPipelineHandle>
         m_graphicsPipelines;
 };

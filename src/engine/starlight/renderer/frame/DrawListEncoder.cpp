@@ -7,9 +7,9 @@
 namespace sl {
 
 DrawListEncoder::DrawListEncoder(
-    RenderDevice& device, RendererResourcePool& resources
+    RenderDevice& device, PrimitivePool& primitives
 )
-    : m_device(device), m_resourcePool(resources) {}
+    : m_device(device), m_primitivePool(primitives) {}
 
 Result<void> DrawListEncoder::encode(
     RenderPassRecorder& recorder, const FramePlan& frame
@@ -130,7 +130,7 @@ Result<void> DrawListEncoder::encodeItem(
     bool parametersBound = false;
 
     for (const auto& draw : item.primitives) {
-        const auto* primitive = m_resourcePool.getPrimitive(draw.primitive);
+        const auto* primitive = m_primitivePool.getPrimitive(draw.primitive);
         if (not primitive) {
             return Error::unexpected(
                 kc::ErrorCode::invalidArgument, "Invalid primitive handle"

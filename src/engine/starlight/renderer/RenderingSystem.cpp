@@ -15,18 +15,6 @@ void validateConfig(const Config& config) {
         config.renderer.maxTextures > 0,
         "Invalid configuration: maxTextures must be positive"
     );
-    log::expect(
-        config.renderer.maxMeshes > 0,
-        "Invalid configuration: maxMeshes must be positive"
-    );
-    log::expect(
-        config.renderer.maxRenderPasses > 0,
-        "Invalid configuration: maxRenderPasses must be positive"
-    );
-    log::expect(
-        config.renderer.maxShaders > 0,
-        "Invalid configuration: maxShaders must be positive"
-    );
 }
 
 }  // namespace

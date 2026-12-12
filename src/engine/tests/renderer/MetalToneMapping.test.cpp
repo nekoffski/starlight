@@ -8,7 +8,7 @@
 #include "MetalTestPipeline.hh"
 #include "PassSequence.hh"
 #include "starlight/asset/loaders/ShaderLoader.hh"
-#include "starlight/renderer/frontend/FrameTextureParameters.hh"
+#include "starlight/renderer/frame/FrameTextureParameters.hh"
 #include "starlight/renderer/postprocess/ToneMapping.hh"
 
 namespace {

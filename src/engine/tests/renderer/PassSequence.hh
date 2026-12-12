@@ -1,7 +1,7 @@
 #pragma once
 
-#include "starlight/renderer/frontend/graph/FramePassRecorder.hh"
-#include "starlight/renderer/frontend/graph/FramePassValidation.hh"
+#include "starlight/renderer/frame/graph/FramePassRecorder.hh"
+#include "starlight/renderer/frame/graph/FramePassValidation.hh"
 
 namespace sl::test {
 

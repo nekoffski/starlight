@@ -13,10 +13,10 @@
 #include "starlight/geometry/ProceduralGeometry.hh"
 #include "starlight/math/Math.hh"
 #include "starlight/platform/metal/MetalRenderPass.hh"
+#include "starlight/renderer/frame/RenderRequest.hh"
 #include "starlight/renderer/core/TransformParameters.hh"
-#include "starlight/renderer/frontend/DrawParameters.hh"
-#include "starlight/renderer/frontend/ForwardRenderPath.hh"
-#include "starlight/renderer/frontend/RenderRequest.hh"
+#include "starlight/renderer/frame/DrawParameters.hh"
+#include "starlight/renderer/frame/ForwardRenderPath.hh"
 
 namespace {
 
