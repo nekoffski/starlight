@@ -4,7 +4,7 @@
 #include <span>
 #include <utility>
 
-#include "starlight/renderer/sky/SkyboxDrawFactory.hh"
+#include "starlight/renderer/sky/Skybox.hh"
 
 namespace sl {
 namespace {
@@ -53,9 +53,8 @@ Result<PassPlan> makeOpaquePass(
     return PassPlan{
         .description = std::move(description),
         .parameters = std::move(view.parameters),
-        .batches = {{
-            .firstItem = viewLighting.draws.first,
-            .itemCount = viewLighting.draws.count,
+        .drawLists = {{
+            .draws = std::move(viewLighting.draws),
             .depth = {.compare = DepthCompare::less, .writeEnabled = true},
         }},
     };
@@ -94,18 +93,18 @@ Result<FramePlan> appendScenePass(
                 kc::ErrorCode::invalidArgument, "Skybox requires a live shader"
             );
         }
-        auto item = SkyboxDrawFactory::forView(*skybox, *camera, *shader);
-        if (not item) {
-            return Error::unexpected(item.error());
+        auto skyDraw = Skybox::makeDraw(*skybox, *camera, *shader);
+        if (not skyDraw) {
+            return Error::unexpected(skyDraw.error());
         }
+        frame.resources.mergeWith(skyDraw->sampledResources);
+        std::vector<DrawGroup> skyDraws;
+        skyDraws.push_back(std::move(*skyDraw));
         pass->description.label = "Scene Pass";
-        pass->batches.push_back({
-            .firstItem = frame.items.size(),
-            .itemCount = 1,
+        pass->drawLists.push_back({
+            .draws = std::make_shared<const DrawGroupList>(std::move(skyDraws)),
             .depth = {.compare = DepthCompare::equal},
         });
-        frame.resources.mergeWith(item->sampledResources);
-        frame.items.push_back(std::move(*item));
     }
     frame.passes.push_back(std::move(*pass));
     return std::move(frame);
@@ -228,7 +227,6 @@ Result<FramePlan> ForwardRenderPath::prepare(
     }
 
     FramePlan frame{
-        .items = std::move(lighting->items),
         .passes = std::move(lighting->sharedShadowPasses),
         .depthTextures = std::move(lighting->depthTextures),
         .resources = std::move(request.resources),

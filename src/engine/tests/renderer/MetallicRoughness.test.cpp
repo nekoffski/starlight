@@ -279,7 +279,7 @@ TEST(MetallicRoughness, RendersDirectLightForOpaqueMaterials) {
         }
         const auto frame = ForwardRenderPath{}.prepare(std::move(request), {});
         ASSERT_TRUE(frame) << frame.error().message();
-        const RenderItem item{
+        const DrawGroup item{
             .parameters = {
                 ShaderParameterBlock::fromValue(
                     "transform", TransformParameters{}

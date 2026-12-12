@@ -33,12 +33,10 @@ Result<FrameColorId> Bloom::append(FramePlan& frame, const Inputs& inputs) {
     };
 
     const auto colorCount = frame.colorTextures.size();
-    const auto itemCount = frame.items.size();
     const auto passCount = frame.passes.size();
     // Discard the whole filter chain if an allocation fails during assembly.
     KCORE_NAMED_DEFER(rollback) {
         frame.passes.resize(passCount);
-        frame.items.resize(itemCount);
         frame.colorTextures.resize(colorCount);
     };
 
@@ -48,9 +46,9 @@ Result<FrameColorId> Bloom::append(FramePlan& frame, const Inputs& inputs) {
                                 std::vector<ShaderParameterBlock> parameters
                             ) {
         const FrameColorId output{frame.colorTextures.size()};
-        const auto firstItem = frame.items.size();
         frame.colorTextures.push_back(reduced);
-        frame.items.push_back({
+        std::vector<DrawGroup> draws;
+        draws.push_back({
             .primitives = {{.primitive = inputs.fullscreenTriangle}},
             .shader = shader,
             .parameters = std::move(parameters),
@@ -63,7 +61,10 @@ Result<FrameColorId> Bloom::append(FramePlan& frame, const Inputs& inputs) {
                         {{.target = output, .loadOp = LoadOp::clear}},
                     .frameColorReads = {{input, "bloomSource"}},
                 },
-            .batches = {{.firstItem = firstItem, .itemCount = 1}},
+            .drawLists = {
+                {.draws =
+                     std::make_shared<const DrawGroupList>(std::move(draws))}
+            },
         });
         return output;
     };

@@ -1,14 +1,14 @@
 # 9. Render graph
 
 The graph records passes in frame-plan order. Each pass names its attachments
-and any earlier outputs it reads. Draw batches share the pass's attachments
+and any earlier outputs it reads. Draw lists share the pass's attachments
 but can select different depth states.
 
 ## 9.1 Attachments and depth state
 
 A pass can target a surface or a texture. Its attachment description controls
 format, load, clear, and store operations. Depth comparison and writes belong
-to the draw batch. The stock opaque batch uses `less` comparison and writes
+to each draw list in the pass. The stock opaque list uses `less` comparison and writes
 depth. The surface depth buffer is cleared to 1 before drawing.
 
 `SurfaceDepth` pairs depth with one surface color attachment. A depth-only

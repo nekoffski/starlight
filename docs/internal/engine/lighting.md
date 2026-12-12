@@ -28,7 +28,7 @@ the directional pass for each view determine which views use shadow receiver
 draws. A combined receiver in a view without a camera can sample the shared
 point cube with a disabled directional depth input. A receiver with only a
 directional map receives disabled point inputs if its shader declares them.
-[Forward shadow tests](../../../src/engine/tests/renderer/Textures.test.cpp)
+[Forward shadow tests](../../../src/engine/tests/renderer/ForwardRenderPath.test.cpp)
 
 ## Diffuse environment light
 

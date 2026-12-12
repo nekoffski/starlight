@@ -14,10 +14,10 @@ bool declaresParameter(const ShaderDescription& shader, std::string_view name) {
 }
 
 void forEachBlock(
-    const ShaderDescription& shader, const RenderItem& item,
+    const ShaderDescription& shader, const DrawGroup& group,
     std::span<const ShaderParameterBlock> passParameters, const auto& visit
 ) {
-    for (const auto& block : item.parameters) {
+    for (const auto& block : group.parameters) {
         visit(block);
     }
     for (const auto& block : passParameters) {
@@ -39,29 +39,29 @@ bool selectsFrameTexture(
 }  // namespace
 
 std::vector<ShaderParameterBlock> DrawParameters::select(
-    const ShaderDescription& shader, const RenderItem& item,
+    const ShaderDescription& shader, const DrawGroup& group,
     std::span<const ShaderParameterBlock> passParameters
 ) {
     std::vector<ShaderParameterBlock> blocks;
-    blocks.reserve(item.parameters.size() + passParameters.size());
-    forEachBlock(shader, item, passParameters, [&](const auto& block) {
+    blocks.reserve(group.parameters.size() + passParameters.size());
+    forEachBlock(shader, group, passParameters, [&](const auto& block) {
         blocks.push_back(block);
     });
     return blocks;
 }
 
 Result<void> DrawParameters::validate(
-    const ShaderDescription& shader, const RenderItem& item,
+    const ShaderDescription& shader, const DrawGroup& group,
     const PassPlan& pass
 ) {
     const auto& depthReads = pass.description.frameDepthReads;
     const auto& colorReads = pass.description.frameColorReads;
     std::vector<ShaderParameterValidator::BlockLayout> blocks;
     blocks.reserve(
-        item.parameters.size() + pass.parameters.size() + depthReads.size() +
+        group.parameters.size() + pass.parameters.size() + depthReads.size() +
         colorReads.size()
     );
-    forEachBlock(shader, item, pass.parameters, [&](const auto& block) {
+    forEachBlock(shader, group, pass.parameters, [&](const auto& block) {
         blocks.push_back({.name = block.name, .size = block.bytes.size()});
     });
     const auto appendRead = [&](FrameTextureKind kind, std::string_view name,
@@ -86,9 +86,9 @@ Result<void> DrawParameters::validate(
 
 Result<void> DrawParameters::bind(
     RenderPassEncoder& encoder, const ShaderDescription& shader,
-    const RenderItem& item, const PassInputs& pass
+    const DrawGroup& group, const PassInputs& pass
 ) {
-    auto blocks = select(shader, item, pass.parameters);
+    auto blocks = select(shader, group, pass.parameters);
     Opt<ShaderResourceDependencies> sampledFrameResources;
     for (const auto& binding : pass.textures) {
         const bool selected =
@@ -98,7 +98,7 @@ Result<void> DrawParameters::bind(
         }
         blocks.push_back(textureParameter(binding));
         if (not sampledFrameResources) {
-            sampledFrameResources = item.sampledResources;
+            sampledFrameResources = group.sampledResources;
         }
         const bool alreadySampled = std::ranges::contains(
             sampledFrameResources->textures, binding.texture
@@ -108,7 +108,7 @@ Result<void> DrawParameters::bind(
         }
     }
     const auto& dependencies =
-        sampledFrameResources ? *sampledFrameResources : item.sampledResources;
+        sampledFrameResources ? *sampledFrameResources : group.sampledResources;
     return encoder.setShaderParameters(blocks, dependencies);
 }
 

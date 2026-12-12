@@ -13,8 +13,7 @@ class DrawListEncoder : public kc::NonCopyable, public kc::NonMovable {
    public:
     explicit DrawListEncoder(RenderDevice& device, PrimitivePool& primitives);
 
-    /// Records a prepared frame in pass order. Draw ranges must be validated
-    /// on acceptance because each batch borrows a slice of the frame's items.
+    /// Records an accepted frame in pass order.
     Result<void> encode(RenderPassRecorder& recorder, const FramePlan& frame);
 
     void destroyPipelinesForShader(ShaderHandle handle);
@@ -25,17 +24,17 @@ class DrawListEncoder : public kc::NonCopyable, public kc::NonMovable {
         DepthState depth;
     };
 
-    Result<GraphicsPipelineHandle> resolveGraphicsPipeline(
+    Result<GraphicsPipelineHandle> getOrCreatePipeline(
         const GraphicsPipelineDescription& description
     );
 
-    Result<void> encodeItems(
-        RenderPassEncoder& encoder, std::span<const RenderItem> items,
+    Result<void> encodeGroups(
+        RenderPassEncoder& encoder, std::span<const DrawGroup> groups,
         const DrawInputs& inputs
     );
 
-    Result<void> encodeItem(
-        RenderPassEncoder& encoder, const RenderItem& item,
+    Result<void> encodeGroup(
+        RenderPassEncoder& encoder, const DrawGroup& group,
         const DrawInputs& inputs
     );
 

@@ -44,6 +44,16 @@ a larger coherent phase. Explain what belongs together and why.
    remaining decision is enforced.
    Stop for review and wait for the operator before starting the next phase.
 
+## Reassess failing tests after a refactor
+
+Tests verify intended behavior. An existing assertion alone does not establish
+a production contract. When a test fails, identify the guarantee it protects
+and check it against the requirements, documented guarantees, or actual callers.
+Fix production code when it breaks that guarantee. If the guarantee still
+matters but the test relied on an old implementation detail, rewrite the test
+to exercise the supported call path. Remove a test whose only expectation is
+obsolete. Never add production behavior solely to make a test pass.
+
 ## Skills
 
 - [`starlight-implement`](../../.agents/skills/starlight-implement/SKILL.md) plans

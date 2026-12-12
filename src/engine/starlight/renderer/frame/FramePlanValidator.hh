@@ -18,17 +18,17 @@ class FramePlanValidator {
 
    private:
     Result<void> validatePass(
-        const PassPlan& pass, u64 itemCount, Opt<DepthFormat> depthFormat
+        const PassPlan& pass, Opt<DepthFormat> depthFormat
     ) const;
-    /// Returns the validated item's shader for parameter checks in its passes.
-    Result<const ShaderDescription*> validateItem(
-        const RenderItem& item, const ShaderResourceDependencies& frameResources
+    /// Returns the validated group's shader for parameter checks in its passes.
+    Result<const ShaderDescription*> validateGroup(
+        const DrawGroup& group, const ShaderResourceDependencies& frameResources
     ) const;
     Result<void> validateSampledResourceBindings(
-        const RenderItem& item, const ShaderDescription& shader
+        const DrawGroup& group, const ShaderDescription& shader
     ) const;
     Result<void> validateDrawParameters(
-        const ShaderDescription& shader, const RenderItem& item,
+        const ShaderDescription& shader, const DrawGroup& group,
         const PassPlan& pass
     ) const;
     Result<void> validatePrimitive(

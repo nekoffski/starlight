@@ -23,12 +23,12 @@
 #include "starlight/asset/loaders/ImageLoader.hh"
 #include "starlight/geometry/GeometryDataBuilder.hh"
 #include "starlight/geometry/Vertex.hh"
-#include "starlight/renderer/primitives/PrimitivePool.hh"
+#include "starlight/renderer/RenderExecutor.hh"
 #include "starlight/renderer/Renderer.hh"
 #include "starlight/renderer/core/TransformParameters.hh"
-#include "starlight/renderer/RenderExecutor.hh"
 #include "starlight/renderer/frame/ForwardRenderPath.hh"
 #include "starlight/renderer/lighting/MetallicRoughnessParameters.hh"
+#include "starlight/renderer/primitives/PrimitivePool.hh"
 #include "starlight/scene/RenderRequestBuilder.hh"
 
 namespace {
@@ -463,7 +463,7 @@ TEST_F(Assets, InvalidMaterialParametersReachTheSubmissionReply) {
     });
     ASSERT_TRUE(shader);
     const auto r = proxy.submit({
-        .scene = {.items = {{.shader = *shader}}},
+        .scene = {.drawGroups = {{.shader = *shader}}},
         .views = {{.target = SurfaceHandle{0}}},
     });
     ASSERT_FALSE(r);
@@ -539,10 +539,10 @@ TEST_F(Assets, SharedMaterialsRetainAssetsThroughRequestPreparation) {
         EXPECT_EQ(assets->shutdown().error().code(), ErrorCode::assetInUse);
         const auto request = builder.build();
         ASSERT_TRUE(request);
-        ASSERT_EQ(request->scene.items.size(), 2);
+        ASSERT_EQ(request->scene.drawGroups.size(), 2);
         EXPECT_EQ(request->resources.textures.size(), 1);
         EXPECT_EQ(request->resources.samplers.size(), 1);
-        for (const auto& item : request->scene.items) {
+        for (const auto& item : request->scene.drawGroups) {
             EXPECT_EQ(
                 item.sampledResources.textures, request->resources.textures
             );
@@ -588,16 +588,16 @@ TEST_F(Assets, RequestBuilderKeepsDrawCandidatesSeparateFromTheFrameUnion) {
             .addDraw({.material = *material, .parameters = secondDraw})
             .build();
     ASSERT_TRUE(request);
-    ASSERT_EQ(request->scene.items.size(), 2);
+    ASSERT_EQ(request->scene.drawGroups.size(), 2);
     EXPECT_EQ(
         request->resources.textures, (std::vector{*firstHandle, *secondHandle})
     );
     EXPECT_EQ(
-        request->scene.items[0].sampledResources.textures,
+        request->scene.drawGroups[0].sampledResources.textures,
         std::vector{*firstHandle}
     );
     EXPECT_EQ(
-        request->scene.items[1].sampledResources.textures,
+        request->scene.drawGroups[1].sampledResources.textures,
         std::vector{*secondHandle}
     );
     EXPECT_TRUE(proxy.submit(*request));
@@ -758,9 +758,9 @@ TEST_F(Assets, MaterialAndRequestSnapshotsOwnTheirParameterBytes) {
     view.parameters.clear();
     const auto snapshot = requests.build();
     ASSERT_TRUE(snapshot);
-    EXPECT_EQ(snapshot->scene.items.front().parameters.size(), 2);
+    EXPECT_EQ(snapshot->scene.drawGroups.front().parameters.size(), 2);
     EXPECT_EQ(
-        snapshot->scene.items.front().parameters.front().bytes,
+        snapshot->scene.drawGroups.front().parameters.front().bytes,
         ShaderParameterBlock::fromValue("surface", u32{3}).bytes
     );
     EXPECT_EQ(snapshot->views.front().parameters.size(), 1);
@@ -807,11 +807,11 @@ TEST_F(Assets, MeshDrawsRetainSharedGeometryAndMaterials) {
         EXPECT_EQ(assets->shutdown().error().code(), ErrorCode::assetInUse);
         const auto request = builder.build();
         ASSERT_TRUE(request);
-        ASSERT_EQ(request->scene.items.size(), 5);
-        EXPECT_TRUE(request->scene.items[2].primitives.empty());
-        EXPECT_TRUE(request->scene.items[2].castsShadows);
+        ASSERT_EQ(request->scene.drawGroups.size(), 5);
+        EXPECT_TRUE(request->scene.drawGroups[2].primitives.empty());
+        EXPECT_TRUE(request->scene.drawGroups[2].castsShadows);
         for (const auto i : {0, 1, 3, 4}) {
-            const auto& item = request->scene.items[i];
+            const auto& item = request->scene.drawGroups[i];
             const auto& draws = item.primitives;
             ASSERT_EQ(draws.size(), 1);
             EXPECT_EQ(draws.front().primitive, *primitive);
@@ -864,9 +864,9 @@ TEST_F(Assets, MeshPreparationCopiesPerInstanceParametersAndResolvesEachPart) {
     draw.parameters.blocks.clear();
     const auto request = builder.build();
     ASSERT_TRUE(request);
-    ASSERT_EQ(request->scene.items.size(), 4);
-    for (size_t i = 0; i < request->scene.items.size(); ++i) {
-        const auto& item = request->scene.items[i];
+    ASSERT_EQ(request->scene.drawGroups.size(), 4);
+    for (size_t i = 0; i < request->scene.drawGroups.size(); ++i) {
+        const auto& item = request->scene.drawGroups[i];
         ASSERT_EQ(item.primitives.size(), 1);
         EXPECT_EQ(
             item.primitives.front().primitive,
@@ -883,7 +883,7 @@ TEST_F(Assets, MeshPreparationCopiesPerInstanceParametersAndResolvesEachPart) {
     publish();
     EXPECT_FALSE(builder.build());
     EXPECT_EQ(
-        request->scene.items.front().parameters.front().bytes,
+        request->scene.drawGroups.front().parameters.front().bytes,
         ShaderParameterBlock::fromValue("instance", u32{3}).bytes
     );
 }
@@ -911,8 +911,10 @@ TEST_F(Assets, MeshCreationRejectsEmptyPartsMissingAssetsAndPendingGeometry) {
          .material = *material},
     });
     ASSERT_TRUE(mesh);
-    const auto request =
-        RenderRequestBuilder{}.addMesh({.mesh = *mesh}).build();
+    const auto request = RenderRequestBuilder{}
+                             .addView({.target = SurfaceHandle{0}})
+                             .addMesh({.mesh = *mesh})
+                             .build();
     ASSERT_TRUE(request);
     const auto r = proxy.submit(*request);
     ASSERT_FALSE(r);
@@ -1163,9 +1165,9 @@ TEST_F(GlbModels, LoadsHierarchyAndSharesPublishedMeshes) {
     const auto request =
         RenderRequestBuilder{}.addModel({.model = *model}).build();
     ASSERT_TRUE(request) << request.error().message();
-    ASSERT_EQ(request->scene.items.size(), 4);
-    ASSERT_EQ(request->scene.items.front().parameters.size(), 1);
-    const auto& block = request->scene.items.front().parameters.front();
+    ASSERT_EQ(request->scene.drawGroups.size(), 4);
+    ASSERT_EQ(request->scene.drawGroups.front().parameters.size(), 1);
+    const auto& block = request->scene.drawGroups.front().parameters.front();
     ASSERT_EQ(block.bytes.size(), sizeof(TransformParameters));
     TransformParameters transform;
     std::memcpy(&transform, block.bytes.data(), sizeof(transform));
@@ -1233,13 +1235,13 @@ TEST_F(GlbModels, ImportsAuthoredFactorsAndSharesMaterialsBySourceSlot) {
         const auto request =
             RenderRequestBuilder{}.addModel({.model = *model}).build();
         ASSERT_TRUE(request) << request.error().message();
-        ASSERT_EQ(request->scene.items.size(), 8);
+        ASSERT_EQ(request->scene.drawGroups.size(), 8);
         EXPECT_EQ(request->resources.textures, std::vector{textureHandle});
         EXPECT_EQ(request->resources.samplers, std::vector{samplerHandle});
 
-        for (u64 i = 0; i < request->scene.items.size(); ++i) {
+        for (u64 i = 0; i < request->scene.drawGroups.size(); ++i) {
             const auto& factors = expected[i % expected.size()];
-            const auto& item = request->scene.items[i];
+            const auto& item = request->scene.drawGroups[i];
             EXPECT_TRUE(item.castsShadows);
             EXPECT_EQ(
                 item.sampledResources.textures, request->resources.textures
@@ -1801,8 +1803,10 @@ TEST_F(Assets, ModelDrawsComposeHierarchyRetainAssetsAndKeepInstanceSnapshots) {
         const ModelDraw duplicateDraw{
             .model = *model, .parameters = identityParameters
         };
-        const auto duplicate =
-            RenderRequestBuilder{}.addModel(duplicateDraw).build();
+        const auto duplicate = RenderRequestBuilder{}
+                                   .addView({.target = SurfaceHandle{0}})
+                                   .addModel(duplicateDraw)
+                                   .build();
         ASSERT_TRUE(duplicate);
         EXPECT_FALSE(proxy.submit(*duplicate));
         const auto singular = glm::scale(Mat4f{1.0f}, Vec3f{0, 1, 1});
@@ -1834,14 +1838,14 @@ TEST_F(Assets, ModelDrawsComposeHierarchyRetainAssetsAndKeepInstanceSnapshots) {
         EXPECT_EQ(device.buffers.size(), 2);
         const auto request = builder.build();
         ASSERT_TRUE(request);
-        ASSERT_EQ(request->scene.items.size(), 5);
+        ASSERT_EQ(request->scene.drawGroups.size(), 5);
         const auto firstChild = first * translation * rotation * child;
         const auto secondChild = second * translation * rotation * child;
         const std::array expected{
             firstChild, first, Mat4f{1.0f}, secondChild, second
         };
         for (size_t i = 0; i < expected.size(); ++i) {
-            const auto& item = request->scene.items[i];
+            const auto& item = request->scene.drawGroups[i];
             EXPECT_TRUE(item.castsShadows);
             ASSERT_EQ(item.parameters.size(), 1);
             const auto& block = item.parameters.front();
@@ -1858,7 +1862,7 @@ TEST_F(Assets, ModelDrawsComposeHierarchyRetainAssetsAndKeepInstanceSnapshots) {
                 EXPECT_EQ(normal, (Vec4f{0.5f, 1, 0, 0}));
             }
         }
-        EXPECT_TRUE(request->scene.items[2].primitives.empty());
+        EXPECT_TRUE(request->scene.drawGroups[2].primitives.empty());
         ASSERT_TRUE(proxy.submit(*request));
     }
     EXPECT_TRUE(weak.expired());
@@ -1905,7 +1909,7 @@ TEST_F(Assets, SceneCollectionOwnsSnapshotsThroughEditsAndEntityRemoval) {
         builder.addView({.target = SurfaceHandle{0}});
         const auto captured = builder.build();
         ASSERT_TRUE(captured);
-        ASSERT_EQ(captured->scene.items.size(), 2);
+        ASSERT_EQ(captured->scene.drawGroups.size(), 2);
         ASSERT_EQ(captured->scene.pointLights.size(), 1);
         EXPECT_EQ(
             captured->scene.pointLights.front().position,
@@ -1918,7 +1922,7 @@ TEST_F(Assets, SceneCollectionOwnsSnapshotsThroughEditsAndEntityRemoval) {
         ASSERT_EQ(updated->scene.pointLights.size(), 1);
         EXPECT_EQ(updated->scene.pointLights.front().position, Vec3f{0.0f});
         EXPECT_EQ(
-            updated->scene.items.front().parameters.front().bytes,
+            updated->scene.drawGroups.front().parameters.front().bytes,
             ShaderParameterBlock::fromValue("transform", TransformParameters{})
                 .bytes
         );
@@ -1927,12 +1931,12 @@ TEST_F(Assets, SceneCollectionOwnsSnapshotsThroughEditsAndEntityRemoval) {
         const auto modelsOnly = RenderRequestBuilder{}.setScene(scene).build();
         ASSERT_TRUE(modelsOnly);
         EXPECT_TRUE(modelsOnly->scene.pointLights.empty());
-        EXPECT_EQ(modelsOnly->scene.items.size(), 2);
+        EXPECT_EQ(modelsOnly->scene.drawGroups.size(), 2);
         ASSERT_TRUE(first->destroy());
         ASSERT_TRUE(second->destroy());
         const auto empty = RenderRequestBuilder{}.setScene(scene).build();
         ASSERT_TRUE(empty);
-        EXPECT_TRUE(empty->scene.items.empty());
+        EXPECT_TRUE(empty->scene.drawGroups.empty());
         model->reset();
         mesh->reset();
         material->reset();
@@ -1942,27 +1946,27 @@ TEST_F(Assets, SceneCollectionOwnsSnapshotsThroughEditsAndEntityRemoval) {
         EXPECT_EQ(device.buffers.size(), 2);
         const auto request = builder.build();
         ASSERT_TRUE(request);
-        ASSERT_EQ(request->scene.items.size(), 2);
+        ASSERT_EQ(request->scene.drawGroups.size(), 2);
         ASSERT_EQ(request->scene.pointLights.size(), 1);
         EXPECT_EQ(
             request->scene.pointLights.front().position,
             Vec3f{firstTransform[3]}
         );
-        for (size_t i = 0; i < request->scene.items.size(); ++i) {
+        for (size_t i = 0; i < request->scene.drawGroups.size(); ++i) {
             EXPECT_EQ(
-                request->scene.items[i].parameters.front().bytes,
-                captured->scene.items[i].parameters.front().bytes
+                request->scene.drawGroups[i].parameters.front().bytes,
+                captured->scene.drawGroups[i].parameters.front().bytes
             );
         }
         EXPECT_EQ(
-            request->scene.items[0].parameters.front().bytes,
+            request->scene.drawGroups[0].parameters.front().bytes,
             ShaderParameterBlock::fromValue(
                 "transform", TransformParameters{.modelToWorld = firstTransform}
             )
                 .bytes
         );
         EXPECT_EQ(
-            request->scene.items[1].parameters.front().bytes,
+            request->scene.drawGroups[1].parameters.front().bytes,
             ShaderParameterBlock::fromValue(
                 "transform",
                 TransformParameters{.modelToWorld = secondTransform}
@@ -2380,14 +2384,14 @@ TEST(RenderViews, MixedShadersSelectSharedBlocksPerView) {
         ShaderParameterBlock::fromValue("light", Vec4f{0.0f, 0.0f, 1.0f, 1.0f});
     const auto firstCamera = ShaderParameterBlock::fromValue("camera", u32{42});
     const auto secondCamera = ShaderParameterBlock::fromValue("camera", u32{7});
-    const RenderItem litItem{
+    const DrawGroup litItem{
         .primitives = {{.primitive = *primitive}}, .shader = *lit
     };
-    const RenderItem unlitItem{
+    const DrawGroup unlitItem{
         .primitives = {{.primitive = *primitive}}, .shader = *unlit
     };
     const RenderRequest request{
-        .scene = {.items = {litItem, unlitItem}},
+        .scene = {.drawGroups = {litItem, unlitItem}},
         .views = {
             {.target = SurfaceHandle{0}, .parameters = {firstCamera, light}},
             {.target = SurfaceHandle{1}, .parameters = {secondCamera, light}},
@@ -2422,7 +2426,7 @@ TEST(RendererPipeline, UsesResolvedFormatsAndReusesPipelinesAcrossViews) {
     ASSERT_TRUE(geometry);
     ASSERT_TRUE(shader);
     RenderRequest request;
-    request.scene.items.push_back(
+    request.scene.drawGroups.push_back(
         {.primitives = {{.primitive = *geometry}}, .shader = *shader}
     );
     request.views = {
@@ -2492,7 +2496,7 @@ TEST(GeometryLayout, ReusesExtraAttributesAndCachesEachPhysicalLayout) {
     ASSERT_TRUE(shader);
     RenderRequest request{
         .scene =
-            {.items =
+            {.drawGroups =
                  {{.primitives =
                        {{.primitive = *first},
                         {.primitive = *padded},
@@ -2541,13 +2545,13 @@ TEST(
     ASSERT_TRUE(shader);
     RenderRequest request{
         .scene =
-            {.items =
+            {.drawGroups =
                  {{.primitives = {{.primitive = *primitive}},
                    .shader = *shader}}},
         .views = {{.target = SurfaceHandle{0}}},
     };
     auto stale = request;
-    ++stale.scene.items.front().primitives.front().primitive.generation;
+    ++stale.scene.drawGroups.front().primitives.front().primitive.generation;
     EXPECT_FALSE(renderer.submit(stale));
     ASSERT_TRUE(renderer.submit(request));
     device.busy = true;
@@ -2580,7 +2584,7 @@ TEST(GeometryRanges, RejectsInvalidRangesBeforeAcceptingFrames) {
     ASSERT_TRUE(shader);
     RenderRequest request{
         .scene =
-            {.items =
+            {.drawGroups =
                  {{.primitives = {{.primitive = *primitive}},
                    .shader = *shader}}},
         .views = {{.target = SurfaceHandle{0}}},
@@ -2590,7 +2594,7 @@ TEST(GeometryRanges, RejectsInvalidRangesBeforeAcceptingFrames) {
           IndexRange{6, 3}, IndexRange{3, 6},
           IndexRange{std::numeric_limits<u32>::max(), 3},
           IndexRange{3, std::numeric_limits<u32>::max()}}) {
-        request.scene.items.front().primitives.front().indexRange = range;
+        request.scene.drawGroups.front().primitives.front().indexRange = range;
         const auto r = renderer.submit(request);
         ASSERT_FALSE(r);
         EXPECT_EQ(r.error().code(), kc::ErrorCode::invalidArgument);
@@ -2618,7 +2622,7 @@ TEST(GeometryRanges, SharesBuffersAcrossMaterialsAndRetainsAcceptedSections) {
     const auto right = ShaderParameterBlock::fromValue("surface", u32{9});
     RenderRequest request{
         .scene =
-            {.items =
+            {.drawGroups =
                  {
                      {.primitives =
                           {{.primitive = *primitive,
@@ -2638,7 +2642,7 @@ TEST(GeometryRanges, SharesBuffersAcrossMaterialsAndRetainsAcceptedSections) {
     device.busy = true;
     renderer.processPendingFrame();
     EXPECT_TRUE(device.recorder.encoder.indexedDraws.empty());
-    request.scene.items.clear();
+    request.scene.drawGroups.clear();
     renderer.destroyPrimitive(*primitive);
 
     const auto& encoder = device.recorder.encoder;
@@ -2867,17 +2871,17 @@ TEST_F(Assets, SettingAnotherScenePreservesExplicitDraws) {
         .setScene(first);
     const auto original = builder.build();
     ASSERT_TRUE(original);
-    ASSERT_EQ(original->scene.items.size(), 2);
+    ASSERT_EQ(original->scene.drawGroups.size(), 2);
 
     Scene second;
     const auto replacement = builder.setScene(second).build();
     ASSERT_TRUE(replacement);
-    ASSERT_EQ(replacement->scene.items.size(), 1);
-    ASSERT_EQ(replacement->scene.items.front().parameters.size(), 1);
-    ASSERT_EQ(original->scene.items.back().parameters.size(), 1);
+    ASSERT_EQ(replacement->scene.drawGroups.size(), 1);
+    ASSERT_EQ(replacement->scene.drawGroups.front().parameters.size(), 1);
+    ASSERT_EQ(original->scene.drawGroups.back().parameters.size(), 1);
     EXPECT_EQ(
-        replacement->scene.items.front().parameters.front().bytes,
-        original->scene.items.back().parameters.front().bytes
+        replacement->scene.drawGroups.front().parameters.front().bytes,
+        original->scene.drawGroups.back().parameters.front().bytes
     );
 }
 
@@ -3416,7 +3420,7 @@ TEST(
     ASSERT_TRUE(primitive);
     RenderRequest request{
         .scene =
-            {.items =
+            {.drawGroups =
                  {{.primitives = {{.primitive = *primitive}},
                    .shader = *shader},
                   {.primitives = {{.primitive = *primitive}},
@@ -3435,7 +3439,7 @@ TEST(
         })
     );
     EXPECT_FALSE(renderer.submit(request));
-    request.scene.items.erase(request.scene.items.begin());
+    request.scene.drawGroups.erase(request.scene.drawGroups.begin());
     ASSERT_TRUE(renderer.submit(request));
     renderer.processPendingFrame();
     EXPECT_EQ(device.pipelineCount, 2);

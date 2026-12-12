@@ -4,10 +4,10 @@
 
 The render path produces an ordered frame plan. The planning, graph, and draw
 recording code lives under `renderer/frame/`. Each pass describes its
-attachments and names the pass-level shader inputs. Its batches select item
-ranges and depth state. Acceptance checks the declarations before queueing.
+attachments and names the pass-level shader inputs. Each pass references its draw lists in execution order and sets a depth
+state for each list. Acceptance checks the declarations before queueing.
 The draw encoder walks the accepted pass list directly and executes each
-pass through the frame pass recorder. Batches share resolved attachments.
+pass through the frame pass recorder. All lists in a pass share its resolved attachments.
 The encoder uses their formats when selecting a graphics pipeline.
 [Frame plan](../../../src/engine/starlight/renderer/frame/RenderPath.hh) ·
 [Pass validation](../../../src/engine/starlight/renderer/frame/graph/FramePassValidation.cpp) ·
@@ -33,7 +33,7 @@ have an earlier storing writer. Recording checks that the writer actually ran
 and stored an output. A skipped producer leaves the required read unavailable.
 [Pass recording](../../../src/engine/starlight/renderer/frame/graph/FramePassRecorder.cpp) ·
 [Draw parameter binding](../../../src/engine/starlight/renderer/frame/DrawParameters.cpp) ·
-[Frame color tests](../../../src/engine/tests/renderer/Textures.test.cpp)
+[Frame color tests](../../../src/engine/tests/renderer/FrameGraph.test.cpp)
 
 Each `ColorAttachmentPlan` declares a surface or a frame color ID and its load,
 store, and clear policy. Recording resolves it to a backend `ColorAttachment`.

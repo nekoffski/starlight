@@ -30,24 +30,20 @@ Result<void> DrawListEncoder::encode(
     FramePassRecorder passes{
         recorder, frame.depthTextures, frame.colorTextures
     };
-    const auto items = std::span(frame.items);
     for (const auto& pass : frame.passes) {
-        const auto batches = std::span(pass.batches);
-        const auto parameters = std::span(pass.parameters);
-        auto recordPass =
-            [this, items, batches, parameters](
+        const auto recordPass =
+            [this, &pass](
                 RenderPassEncoder& encoder,
-                std::span<const FrameTextureBinding> textureBindings
+                std::span<const FrameTextureBinding> textures
             ) -> Result<void> {
-            for (const auto& batch : batches) {
-                const auto draws =
-                    items.subspan(batch.firstItem, batch.itemCount);
+            for (const auto& list : pass.drawLists) {
                 const DrawInputs inputs{
                     .pass =
-                        {.parameters = parameters, .textures = textureBindings},
-                    .depth = batch.depth,
+                        {.parameters = pass.parameters, .textures = textures},
+                    .depth = list.depth,
                 };
-                const auto r = encodeItems(encoder, draws, inputs);
+                const auto r =
+                    encodeGroups(encoder, list.draws->groups, inputs);
                 if (not r) {
                     return r;
                 }
@@ -76,7 +72,7 @@ void DrawListEncoder::destroyPipelinesForShader(ShaderHandle handle) {
     m_graphicsPipelines.remove(expired);
 }
 
-Result<GraphicsPipelineHandle> DrawListEncoder::resolveGraphicsPipeline(
+Result<GraphicsPipelineHandle> DrawListEncoder::getOrCreatePipeline(
     const GraphicsPipelineDescription& description
 ) {
     if (auto pipeline = m_graphicsPipelines.find(description); pipeline) {
@@ -95,12 +91,12 @@ Result<GraphicsPipelineHandle> DrawListEncoder::resolveGraphicsPipeline(
     }
 }
 
-Result<void> DrawListEncoder::encodeItems(
-    RenderPassEncoder& encoder, std::span<const RenderItem> items,
+Result<void> DrawListEncoder::encodeGroups(
+    RenderPassEncoder& encoder, std::span<const DrawGroup> groups,
     const DrawInputs& inputs
 ) {
-    for (const auto& item : items) {
-        const auto r = encodeItem(encoder, item, inputs);
+    for (const auto& group : groups) {
+        const auto r = encodeGroup(encoder, group, inputs);
         if (not r) {
             return r;
         }
@@ -108,14 +104,14 @@ Result<void> DrawListEncoder::encodeItems(
     return {};
 }
 
-Result<void> DrawListEncoder::encodeItem(
-    RenderPassEncoder& encoder, const RenderItem& item, const DrawInputs& inputs
+Result<void> DrawListEncoder::encodeGroup(
+    RenderPassEncoder& encoder, const DrawGroup& group, const DrawInputs& inputs
 ) {
-    if (item.primitives.empty()) {
+    if (group.primitives.empty()) {
         return {};
     }
 
-    const auto* shader = m_device.getShaderDescription(item.shader);
+    const auto* shader = m_device.getShaderDescription(group.shader);
     if (not shader) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument, "Invalid shader handle"
@@ -129,7 +125,7 @@ Result<void> DrawListEncoder::encodeItem(
 
     bool parametersBound = false;
 
-    for (const auto& draw : item.primitives) {
+    for (const auto& draw : group.primitives) {
         const auto* primitive = m_primitivePool.getPrimitive(draw.primitive);
         if (not primitive) {
             return Error::unexpected(
@@ -137,9 +133,9 @@ Result<void> DrawListEncoder::encodeItem(
             );
         }
 
-        const auto pipeline = resolveGraphicsPipeline({
+        const auto pipeline = getOrCreatePipeline({
             .attachmentFormats = *formats,
-            .shader = item.shader,
+            .shader = group.shader,
             .vertexLayout = primitive->vertexLayout,
             .depth = inputs.depth,
         });
@@ -152,7 +148,7 @@ Result<void> DrawListEncoder::encodeItem(
         }
 
         if (not parametersBound) {
-            r = DrawParameters::bind(encoder, *shader, item, inputs.pass);
+            r = DrawParameters::bind(encoder, *shader, group, inputs.pass);
             if (not r) {
                 return r;
             }

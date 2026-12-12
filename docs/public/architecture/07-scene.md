@@ -36,7 +36,7 @@ are separate values on the scene.
 `RenderRequestBuilder::setScene()` copies instance transforms and point-light
 positions and captures the models, background, and irradiance. At build
 time it resolves published skybox handles and converts model parts and
-explicit draws into render items. A later scene edit affects the next capture.
+explicit draws into draw groups. A later scene edit affects the next capture.
 
 [Scene edits](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/scene/Scene.cpp) ·
 [Scene capture](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/scene/RenderRequestBuilder.cpp)

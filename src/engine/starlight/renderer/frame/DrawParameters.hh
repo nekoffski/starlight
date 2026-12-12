@@ -22,13 +22,13 @@ class DrawParameters : public kc::StaticClass {
     /// Keeps the draw's own blocks and selects shared pass blocks by name
     /// from shader reflection.
     static std::vector<ShaderParameterBlock> select(
-        const ShaderDescription& shader, const RenderItem& item,
+        const ShaderDescription& shader, const DrawGroup& group,
         std::span<const ShaderParameterBlock> passParameters
     );
 
     /// Validates the complete block layout using the pass's declared reads.
     static Result<void> validate(
-        const ShaderDescription& shader, const RenderItem& item,
+        const ShaderDescription& shader, const DrawGroup& group,
         const PassPlan& pass
     );
 
@@ -36,7 +36,7 @@ class DrawParameters : public kc::StaticClass {
     /// Frame texture bindings are borrowed for this call.
     static Result<void> bind(
         RenderPassEncoder& encoder, const ShaderDescription& shader,
-        const RenderItem& item, const PassInputs& pass
+        const DrawGroup& group, const PassInputs& pass
     );
 };
 

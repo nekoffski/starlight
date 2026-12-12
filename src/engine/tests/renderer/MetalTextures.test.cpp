@@ -13,10 +13,10 @@
 #include "starlight/geometry/ProceduralGeometry.hh"
 #include "starlight/math/Math.hh"
 #include "starlight/platform/metal/MetalRenderPass.hh"
-#include "starlight/renderer/frame/RenderRequest.hh"
 #include "starlight/renderer/core/TransformParameters.hh"
 #include "starlight/renderer/frame/DrawParameters.hh"
 #include "starlight/renderer/frame/ForwardRenderPath.hh"
+#include "starlight/renderer/frame/RenderRequest.hh"
 
 namespace {
 
@@ -126,7 +126,7 @@ TEST(MetalTextures, SamplesNonzeroIndicesAndRejectsStaleHandles) {
     ASSERT_TRUE(triangle);
     const std::array<sl::u32, 4> indices{texture->id, sampler->id, 0, 0};
     sl::RenderRequest request;
-    auto& item = request.scene.items.emplace_back();
+    auto& item = request.scene.drawGroups.emplace_back();
     item.parameters = {
         sl::ShaderParameterBlock::fromValue("draw", indices),
         sl::ShaderParameterBlock::fromValue("transform", sl::Mat4f{1.0f}),
@@ -152,7 +152,7 @@ TEST(MetalTextures, SamplesNonzeroIndicesAndRejectsStaleHandles) {
             EXPECT_EQ(r.error().message(), "Invalid texture dependency");
         }
         const auto blocks = sl::combineShaderParameterBlocks(
-            request.scene.items.front().parameters,
+            request.scene.drawGroups.front().parameters,
             request.views.front().parameters
         );
         const auto rejectsLayout = [&](const sl::ShaderDescription& invalid) {
@@ -233,7 +233,7 @@ TEST(MetalTextures, SamplesNonzeroIndicesAndRejectsStaleHandles) {
     const auto modelToWorld =
         glm::scale(sl::Mat4f{1.0f}, sl::Vec3f{0.5f, 0.5f, 1.0f});
     auto transformedRequest = request;
-    transformedRequest.scene.items.front().parameters.back() =
+    transformedRequest.scene.drawGroups.front().parameters.back() =
         sl::ShaderParameterBlock::fromValue("transform", modelToWorld);
     transformedRequest.views.front().parameters.front() =
         sl::ShaderParameterBlock::fromValue(
@@ -249,11 +249,11 @@ TEST(MetalTextures, SamplesNonzeroIndicesAndRejectsStaleHandles) {
         ASSERT_TRUE(encoder.setPipeline(*pipeline));
         ASSERT_TRUE(encoder.setVertexBuffer({.handle = *triangle}));
         const auto blocks = sl::combineShaderParameterBlocks(
-            transformedRequest.scene.items.front().parameters,
+            transformedRequest.scene.drawGroups.front().parameters,
             transformedRequest.views.front().parameters
         );
         const auto r = encoder.setShaderParameters(
-            blocks, transformedRequest.scene.items.front().sampledResources
+            blocks, transformedRequest.scene.drawGroups.front().sampledResources
         );
         ASSERT_TRUE(r) << r.error().message();
         ASSERT_TRUE(encoder.draw(3));
@@ -652,14 +652,14 @@ TEST(MetalTextures, LightsScaledNormalsInWorldSpaceAndKeepsUnlitCubeUnlit) {
     };
     const auto makeItem =
         [&](f32 x, Vec4f baseColor,
-            const Mat4f& linearTransform) -> Result<RenderItem> {
+            const Mat4f& linearTransform) -> Result<DrawGroup> {
         const auto transform = TransformParameters::fromModelToWorld(
             glm::translate(identity, Vec3f{x, 0.0f, 0.5f}) * linearTransform
         );
         if (not transform) {
             return Error::unexpected(transform.error());
         }
-        return RenderItem{
+        return DrawGroup{
             .parameters = {
                 ShaderParameterBlock::fromValue("draw", slots),
                 ShaderParameterBlock::fromValue("baseColor", baseColor),
@@ -677,7 +677,7 @@ TEST(MetalTextures, LightsScaledNormalsInWorldSpaceAndKeepsUnlitCubeUnlit) {
         const auto frame = ForwardRenderPath{}.prepare(
             {
                 .scene =
-                    {.items = {*litItem, *unlitItem},
+                    {.drawGroups = {*litItem, *unlitItem},
                      .directionalLights = test.lights},
                 .views =
                     {{.camera =
@@ -697,7 +697,7 @@ TEST(MetalTextures, LightsScaledNormalsInWorldSpaceAndKeepsUnlitCubeUnlit) {
             ASSERT_TRUE(encoder.setIndexBuffer({.handle = *indices}));
             const auto draw = [&](GraphicsPipelineHandle pipeline,
                                   const ShaderDescription& shader,
-                                  const RenderItem& item) {
+                                  const DrawGroup& item) {
                 ASSERT_TRUE(encoder.setPipeline(pipeline));
                 const auto parameters = DrawParameters::select(
                     shader, item, frame->passes.front().parameters
@@ -709,8 +709,10 @@ TEST(MetalTextures, LightsScaledNormalsInWorldSpaceAndKeepsUnlitCubeUnlit) {
                     encoder.drawIndexed({.indexCount = cube.indexCount})
                 );
             };
-            draw(*litPipeline, *lit, frame->items[0]);
-            draw(*unlitPipeline, *unlit, frame->items[1]);
+            const auto& draws =
+                frame->passes.front().drawLists.front().draws->groups;
+            draw(*litPipeline, *lit, draws[0]);
+            draw(*unlitPipeline, *unlit, draws[1]);
         }
         commands->commit();
         commands->waitUntilCompleted();

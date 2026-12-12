@@ -30,9 +30,8 @@ shows where that data is captured.
 
 `RendererProxy::submit()` queues a command and waits for its reply. The render
 thread checks capacity, asks the render path to prepare a `FramePlan`, then
-validates and queues the plan. The plan holds ordered passes and draw batches.
-A pass names its attachments and shared inputs. A batch selects draw items
-and their depth state. The executor checks commands between render ticks.
+validates and queues the plan. Each pass names its attachments and shared inputs, references its draw
+lists in execution order, and selects a depth state for each list. The executor checks commands between render ticks.
 Application drawing reports a full queue as `DrawOutcome::queueFull`, so the
 host can decide when to try another frame.
 

@@ -12,8 +12,8 @@
 #include "starlight/platform/metal/MetalGraphicsPipeline.hh"
 #include "starlight/platform/metal/MetalRenderPassRecorder.hh"
 #include "starlight/platform/metal/MetalResourcePool.hh"
-#include "starlight/renderer/primitives/PrimitivePool.hh"
 #include "starlight/renderer/frame/DrawListEncoder.hh"
+#include "starlight/renderer/primitives/PrimitivePool.hh"
 
 namespace {
 
@@ -57,9 +57,10 @@ TEST(MetalDepth, RecordsTwoBatchesWithDifferentDepthStatesInOnePass) {
     const auto triangle = primitives.createPrimitive(geometry);
     ASSERT_TRUE(triangle) << triangle.error().message();
 
-    const RenderItem item{
+    const DrawGroup item{
         .primitives = {{.primitive = *triangle}}, .shader = *shader
     };
+    const auto draws = std::make_shared<const DrawGroupList>(std::vector{item});
     const PassPlan pass{
         .description =
             {
@@ -67,14 +68,13 @@ TEST(MetalDepth, RecordsTwoBatchesWithDifferentDepthStatesInOnePass) {
                     {{.target = FrameColorId{0}, .loadOp = LoadOp::clear}},
                 .depthAttachment = PassDepth{.target = Depth2D{{0}}},
             },
-        .batches = {
-            {.itemCount = 1,
+        .drawLists = {
+            {.draws = draws,
              .depth = {.compare = DepthCompare::less, .writeEnabled = true}},
-            {.itemCount = 1, .depth = {.compare = DepthCompare::equal}},
+            {.draws = draws, .depth = {.compare = DepthCompare::equal}},
         },
     };
     const FramePlan frame{
-        .items = {item},
         .passes = {pass},
         .depthTextures = {{.width = 8, .height = 8}},
         .colorTextures = {{.width = 8, .height = 8}},

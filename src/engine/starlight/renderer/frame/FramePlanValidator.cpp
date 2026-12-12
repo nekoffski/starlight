@@ -1,8 +1,10 @@
 #include "FramePlanValidator.hh"
 
 #include <algorithm>
+#include <ranges>
 #include <span>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -109,25 +111,6 @@ Result<void> validateSampledResourceIndex(
     return {};
 }
 
-Result<void> validateDrawBatches(
-    std::span<const DrawBatch> batches, u64 itemCount,
-    Opt<DepthFormat> depthFormat
-) {
-    for (const auto& batch : batches) {
-        const bool validRange = batch.firstItem <= itemCount &&
-                                batch.itemCount <= itemCount - batch.firstItem;
-        if (not validRange) {
-            return Error::unexpected(
-                kc::ErrorCode::invalidArgument, "Invalid pass draw range"
-            );
-        }
-        if (const auto r = batch.depth.validate(depthFormat); not r) {
-            return r;
-        }
-    }
-    return {};
-}
-
 }  // namespace
 
 FramePlanValidator::FramePlanValidator(
@@ -156,7 +139,7 @@ Result<void> FramePlanValidator::validate(const FramePlan& frame) const {
         if (not depthFormat) {
             return Error::unexpected(depthFormat.error());
         }
-        const auto r = validatePass(pass, frame.items.size(), *depthFormat);
+        const auto r = validatePass(pass, *depthFormat);
         if (not r) {
             return r;
         }
@@ -166,35 +149,31 @@ Result<void> FramePlanValidator::validate(const FramePlan& frame) const {
         return r;
     }
 
-    std::vector<const ShaderDescription*> itemShaders;
-    itemShaders.reserve(frame.items.size());
-    for (const auto& item : frame.items) {
-        const auto shader = validateItem(item, frame.resources);
-        if (not shader) {
-            return Error::unexpected(shader.error());
-        }
-        itemShaders.push_back(*shader);
-    }
-
-    if (frame.passes.empty()) {
-        for (size_t i = 0; i < frame.items.size(); ++i) {
-            const auto r = ShaderParameterValidator::validateAll(
-                itemShaders[i]->uniforms, frame.items[i].parameters
-            );
-            if (not r) {
-                return r;
-            }
-        }
-    }
-
+    // Geometry and persistent dependencies are common to every use of a
+    // list. Parameter validation still needs the inputs of each pass.
+    std::unordered_map<
+        const DrawGroupList*, std::vector<const ShaderDescription*>>
+        listShaders;
     for (const auto& pass : frame.passes) {
-        for (const auto& batch : pass.batches) {
-            const auto end = batch.firstItem + batch.itemCount;
-            for (auto i = batch.firstItem; i < end; ++i) {
-                const auto r = validateDrawParameters(
-                    *itemShaders[i], frame.items[i], pass
-                );
-                if (not r) {
+        for (const auto& list : pass.drawLists) {
+            const auto [entry, inserted] =
+                listShaders.try_emplace(list.draws.get());
+            auto& shaders = entry->second;
+            if (inserted) {
+                shaders.reserve(list.draws->groups.size());
+                for (const auto& group : list.draws->groups) {
+                    const auto shader = validateGroup(group, frame.resources);
+                    if (not shader) {
+                        return Error::unexpected(shader.error());
+                    }
+                    shaders.push_back(*shader);
+                }
+            }
+
+            for (const auto& [group, shader] :
+                 std::views::zip(list.draws->groups, shaders)) {
+                if (const auto r = validateDrawParameters(*shader, group, pass);
+                    not r) {
                     return r;
                 }
             }
@@ -204,7 +183,7 @@ Result<void> FramePlanValidator::validate(const FramePlan& frame) const {
 }
 
 Result<void> FramePlanValidator::validatePass(
-    const PassPlan& pass, u64 itemCount, Opt<DepthFormat> depthFormat
+    const PassPlan& pass, Opt<DepthFormat> depthFormat
 ) const {
     const auto& description = pass.description;
     const bool hasColor = not description.colorAttachments.empty();
@@ -213,9 +192,16 @@ Result<void> FramePlanValidator::validatePass(
             kc::ErrorCode::invalidArgument, "Render pass requires an attachment"
         );
     }
-    const auto r = validateDrawBatches(pass.batches, itemCount, depthFormat);
-    if (not r) {
-        return r;
+    for (const auto& list : pass.drawLists) {
+        if (not list.draws) {
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument,
+                "Pass draw list is missing its groups"
+            );
+        }
+        if (const auto r = list.depth.validate(depthFormat); not r) {
+            return r;
+        }
     }
     for (const auto& attachment : description.colorAttachments) {
         const auto* surface = std::get_if<SurfaceHandle>(&attachment.target);
@@ -229,28 +215,28 @@ Result<void> FramePlanValidator::validatePass(
     return validatePassParameterNames(pass);
 }
 
-Result<const ShaderDescription*> FramePlanValidator::validateItem(
-    const RenderItem& item, const ShaderResourceDependencies& frameResources
+Result<const ShaderDescription*> FramePlanValidator::validateGroup(
+    const DrawGroup& group, const ShaderResourceDependencies& frameResources
 ) const {
-    if (not frameResources.containsAll(item.sampledResources)) {
+    if (not frameResources.containsAll(group.sampledResources)) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument,
             "Draw samples resources missing from the frame dependencies"
         );
     }
 
-    const auto* shader = m_device.getShaderDescription(item.shader);
+    const auto* shader = m_device.getShaderDescription(group.shader);
     if (not shader) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument, "Invalid shader dependency"
         );
     }
 
-    if (const auto r = validateSampledResourceBindings(item, *shader); not r) {
+    if (const auto r = validateSampledResourceBindings(group, *shader); not r) {
         return Error::unexpected(r.error());
     }
 
-    for (const auto& draw : item.primitives) {
+    for (const auto& draw : group.primitives) {
         if (const auto r = validatePrimitive(*shader, draw); not r) {
             return Error::unexpected(r.error());
         }
@@ -259,11 +245,11 @@ Result<const ShaderDescription*> FramePlanValidator::validateItem(
 }
 
 Result<void> FramePlanValidator::validateSampledResourceBindings(
-    const RenderItem& item, const ShaderDescription& shader
+    const DrawGroup& group, const ShaderDescription& shader
 ) const {
-    for (const auto& requirement : item.textureRequirements) {
+    for (const auto& requirement : group.textureRequirements) {
         if (not std::ranges::contains(
-                item.sampledResources.textures, requirement.texture
+                group.sampledResources.textures, requirement.texture
             )) {
             return Error::unexpected(
                 kc::ErrorCode::invalidArgument,
@@ -286,8 +272,8 @@ Result<void> FramePlanValidator::validateSampledResourceBindings(
             return r;
         }
     }
-    const bool requireSamplerArray = not item.textureRequirements.empty();
-    for (const auto sampler : item.sampledResources.samplers) {
+    const bool requireSamplerArray = not group.textureRequirements.empty();
+    for (const auto sampler : group.sampledResources.samplers) {
         const auto r = validateSampledResourceIndex(
             shader, ShaderResourceKind::sampler, sampler.id, requireSamplerArray
         );
@@ -299,7 +285,7 @@ Result<void> FramePlanValidator::validateSampledResourceBindings(
 }
 
 Result<void> FramePlanValidator::validateDrawParameters(
-    const ShaderDescription& shader, const RenderItem& item,
+    const ShaderDescription& shader, const DrawGroup& group,
     const PassPlan& pass
 ) const {
     if (not pass.description.frameColorReads.empty()) {
@@ -308,7 +294,7 @@ Result<void> FramePlanValidator::validateDrawParameters(
             return r;
         }
     }
-    return DrawParameters::validate(shader, item, pass);
+    return DrawParameters::validate(shader, group, pass);
 }
 
 Result<void> FramePlanValidator::validatePrimitive(

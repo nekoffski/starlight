@@ -1,4 +1,4 @@
-#include "SkyboxDrawFactory.hh"
+#include "Skybox.hh"
 
 #include <algorithm>
 #include <cmath>
@@ -87,7 +87,7 @@ Result<Mat4f> skyboxRays(const CameraMatrices& camera) {
 
 }  // namespace
 
-Result<RenderItem> SkyboxDrawFactory::forView(
+Result<DrawGroup> Skybox::makeDraw(
     const SkyboxBackground& skybox, const CameraMatrices& camera,
     const ShaderDescription& shader
 ) {
@@ -102,7 +102,7 @@ Result<RenderItem> SkyboxDrawFactory::forView(
         return Error::unexpected(rays.error());
     }
     const Vec4u indices{skybox.texture.id, skybox.sampler.id, 0, 0};
-    return RenderItem{
+    return DrawGroup{
         .primitives = {{.primitive = skybox.fullscreenTriangle}},
         .shader = skybox.shader,
         .parameters =

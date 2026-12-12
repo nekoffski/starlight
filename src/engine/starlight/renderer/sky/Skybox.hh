@@ -7,9 +7,9 @@
 
 namespace sl {
 
-class SkyboxDrawFactory : public kc::StaticClass {
+class Skybox : public kc::StaticClass {
    public:
-    static Result<RenderItem> forView(
+    static Result<DrawGroup> makeDraw(
         const SkyboxBackground& skybox, const CameraMatrices& camera,
         const ShaderDescription& shader
     );

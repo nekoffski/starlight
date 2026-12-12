@@ -132,7 +132,7 @@ void checkBloom(
         const auto& texture = frame.colorTextures.at(output.value);
         EXPECT_EQ(texture.width, sample.reducedSize.x);
         EXPECT_EQ(texture.height, sample.reducedSize.y);
-        const auto& item = frame.items.at(pass.batches.at(0).firstItem);
+        const auto& item = pass.drawLists.at(0).draws->groups.front();
         graph.addRenderPass(
             pass.description, [&draws, &item](
                                   RenderPassEncoder& encoder,

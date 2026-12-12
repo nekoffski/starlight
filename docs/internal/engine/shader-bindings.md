@@ -25,9 +25,10 @@ Acceptance and recording keep every block supplied by the draw. They select
 shared pass blocks and frame depth reads by the names in shader reflection.
 Every declared frame color read is required for each draw in the pass.
 Acceptance checks required names, uniqueness, and sizes using block layouts.
-It checks each item's resources and geometry once, then checks parameter
-blocks for the items in each pass's draw ranges. A plan with no passes checks
-each item against its own shader layout.
+It checks the resources and geometry of each shared draw list once. It checks
+shader parameter blocks separately for each pass that uses the list, since
+passes can supply different parameters and texture bindings. Only draws
+attached to a pass enter the plan.
 Recording packs the resolved texture indices into blocks for each draw and
 adds those handles to the draw's sampled resources.
 [Draw parameter selection](../../../src/engine/starlight/renderer/frame/DrawParameters.cpp) ·

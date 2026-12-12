@@ -16,8 +16,10 @@ reports too many pending frames.
 render path and waits for the reply. The dispatcher moves the request into the
 renderer. After checking queue capacity, the renderer moves the request into
 the path for preparation. `FramePlanValidator` checks the resulting plan's
-attachments, draw ranges, dependencies, and shader inputs. The renderer
-queues the accepted `FramePlan` before replying with success.
+attachments, dependencies, and shader inputs. Each pass owns its ordered
+draw list references and the depth state for each list. The references keep
+shared lists alive while the accepted frame waits for a slot. The renderer
+queues the `FramePlan` before replying with success.
 [RendererProxy](../../../src/engine/starlight/renderer/RendererProxy.cpp) ·
 [Command dispatcher](../../../src/engine/starlight/renderer/RendererCommandDispatcher.cpp) ·
 [Frame validation](../../../src/engine/starlight/renderer/frame/FramePlanValidator.cpp) ·
@@ -50,4 +52,4 @@ pending frames and calls `waitIdle()` before releasing the resource.
 `detachSurface()` waits for the worker to detach the surface, then the host
 can release the window provider on its owning thread.
 [Retirement code](../../../src/engine/starlight/renderer/Renderer.cpp) ·
-[Retry and lifetime tests](../../../src/engine/tests/renderer/Textures.test.cpp)
+[Retry and lifetime tests](../../../src/engine/tests/renderer/Renderer.test.cpp)

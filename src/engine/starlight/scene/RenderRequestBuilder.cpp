@@ -85,7 +85,7 @@ Result<std::vector<PrimitiveBatchDraw>> resolveDraws(const ModelDraw& draw) {
     return draws;
 }
 
-Result<RenderItem> prepareDraw(const PrimitiveBatchDraw& draw) {
+Result<DrawGroup> prepareDraw(const PrimitiveBatchDraw& draw) {
     if (not draw.material) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument,
@@ -103,7 +103,7 @@ Result<RenderItem> prepareDraw(const PrimitiveBatchDraw& draw) {
     }
     auto resources = material.parameters().resources;
     resources.mergeWith(draw.parameters.resources);
-    return RenderItem{
+    return DrawGroup{
         .primitives = draw.primitives,
         .shader = *shader,
         .parameters = combineShaderParameterBlocks(
@@ -170,7 +170,7 @@ Result<RenderRequest> RenderRequestBuilder::build() const {
                 return Error::unexpected(item.error());
             }
             request.resources.mergeWith(item->sampledResources);
-            request.scene.items.push_back(std::move(*item));
+            request.scene.drawGroups.push_back(std::move(*item));
         }
         return {};
     };

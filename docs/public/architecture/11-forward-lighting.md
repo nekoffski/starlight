@@ -22,19 +22,19 @@ visible skybox and accumulates with direct light and surface emission.
 
 ## 11.2 Fill the background
 
-With a skybox and camera, the path adds a fullscreen sky batch after the opaque
-batch. The sky batch tests for equality with far depth and leaves depth unchanged. The shader samples
+With a skybox and camera, the path adds a fullscreen sky draw after the opaque
+draws. The sky draw tests for equality with far depth and leaves depth unchanged. The shader samples
 the color cubemap along a world-space ray derived from the camera projection
 and orientation. It outputs linear radiance into the same color attachment as
 the opaque scene.
-[Skybox draw](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/renderer/sky/SkyboxDrawFactory.cpp)
+[Skybox draw](https://github.com/nekoffski/starlight/blob/main/src/engine/starlight/renderer/sky/Skybox.cpp)
 
 The skybox and the irradiance coefficients can come from the same HDR panorama,
 but the skybox supplies background pixels while irradiance contributes to opaque
 surface lighting. Surface emission contributes to the pixel's own radiance.
 A point light is a separate input that can illuminate other geometry.
 
-[Shadow eligibility and pass order tests](https://github.com/nekoffski/starlight/blob/main/src/engine/tests/renderer/Textures.test.cpp) ·
+[Shadow eligibility and pass order tests](https://github.com/nekoffski/starlight/blob/main/src/engine/tests/renderer/ForwardRenderPath.test.cpp) ·
 [Skybox readback tests](https://github.com/nekoffski/starlight/blob/main/src/engine/tests/renderer/MetalSkybox.test.cpp)
 
 <section class="page-start">

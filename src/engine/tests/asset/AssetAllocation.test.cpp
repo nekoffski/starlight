@@ -386,7 +386,7 @@ RenderRequest pipelineRequest(
 ) {
     return {
         .scene =
-            {.items =
+            {.drawGroups =
                  {{.primitives = {{.primitive = primitive}},
                    .shader = shader}}},
         .views = {{.target = SurfaceHandle{0}}},
@@ -443,10 +443,10 @@ TEST(PipelineAllocation, RetirementAllocatesBeforeDestroyingAnyPipeline) {
         ASSERT_TRUE(primitive);
         ASSERT_TRUE(otherLayout);
         auto request = pipelineRequest(*primitive);
-        request.scene.items.front().primitives.push_back(
+        request.scene.drawGroups.front().primitives.push_back(
             {.primitive = *otherLayout}
         );
-        request.scene.items.push_back(
+        request.scene.drawGroups.push_back(
             {.primitives = {{.primitive = *primitive}},
              .shader = ShaderHandle{2}}
         );

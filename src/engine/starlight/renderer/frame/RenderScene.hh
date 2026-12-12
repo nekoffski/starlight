@@ -18,7 +18,8 @@ struct SampledTextureRequirement {
     ShaderResourceKind kind;
 };
 
-struct RenderItem {
+// Draws primitives with the same shader, parameters, and sampled resources.
+struct DrawGroup {
     std::vector<PrimitiveDraw> primitives;
     ShaderHandle shader;
     std::vector<ShaderParameterBlock> parameters;
@@ -29,7 +30,7 @@ struct RenderItem {
 };
 
 struct RenderScene {
-    std::vector<RenderItem> items;
+    std::vector<DrawGroup> drawGroups;
     std::vector<DirectionalLightRef> directionalLights;
     std::vector<PointLight> pointLights;
     RenderBackground background;

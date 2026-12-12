@@ -115,59 +115,60 @@ Result<ShadowReceiver> reflectShadowReceiver(
 }
 
 bool hasConfiguredReceiver(
-    const RenderItem& item, const ForwardShadowSettings& shadows
+    const DrawGroup& group, const ForwardShadowSettings& shadows
 ) {
-    const auto program = shadows.shaders.find(item.shader);
-    return not item.primitives.empty() && program != shadows.shaders.end() &&
+    const auto program = shadows.shaders.find(group.shader);
+    return not group.primitives.empty() && program != shadows.shaders.end() &&
            program->second.receiver.has_value();
 }
 
 bool isRigidShadowCaster(
-    const RenderItem& item, const ForwardShadowSettings& shadows
+    const DrawGroup& group, const ForwardShadowSettings& shadows
 ) {
-    const auto program = shadows.shaders.find(item.shader);
-    return item.castsShadows && not item.primitives.empty() &&
+    const auto program = shadows.shaders.find(group.shader);
+    return group.castsShadows && not group.primitives.empty() &&
            program != shadows.shaders.end() &&
            program->second.supportsRigidDepth;
 }
 
 bool hasShadowDrawCandidates(
-    std::span<const RenderItem> items, const ForwardShadowSettings& shadows
+    std::span<const DrawGroup> groups, const ForwardShadowSettings& shadows
 ) {
-    const bool hasReceiver = std::ranges::any_of(items, [&](const auto& item) {
-        return hasConfiguredReceiver(item, shadows);
-    });
+    const bool hasReceiver =
+        std::ranges::any_of(groups, [&](const auto& group) {
+            return hasConfiguredReceiver(group, shadows);
+        });
     if (not hasReceiver) {
         return false;
     }
 
-    const bool hasCaster = std::ranges::any_of(items, [&](const auto& item) {
-        return isRigidShadowCaster(item, shadows);
+    const bool hasCaster = std::ranges::any_of(groups, [&](const auto& group) {
+        return isRigidShadowCaster(group, shadows);
     });
     return hasCaster;
 }
 
-Result<std::vector<RenderItem>> makeShadowCasters(
-    std::span<const RenderItem> items, const ForwardShadowSettings& shadows
+Result<std::vector<DrawGroup>> makeShadowCasters(
+    std::span<const DrawGroup> groups, const ForwardShadowSettings& shadows
 ) {
-    std::vector<RenderItem> casters;
-    for (const auto& item : items) {
-        if (not isRigidShadowCaster(item, shadows)) {
+    std::vector<DrawGroup> casters;
+    for (const auto& group : groups) {
+        if (not isRigidShadowCaster(group, shadows)) {
             continue;
         }
 
         const auto transform = std::ranges::find(
-            item.parameters, TransformParameters::blockName,
+            group.parameters, TransformParameters::blockName,
             &ShaderParameterBlock::name
         );
-        if (transform == item.parameters.end()) {
+        if (transform == group.parameters.end()) {
             return Error::unexpected(
                 kc::ErrorCode::invalidArgument,
                 "Shadow caster requires a transform block"
             );
         }
         casters.push_back({
-            .primitives = item.primitives,
+            .primitives = group.primitives,
             .shader = shadows.rigidDepth,
             .parameters = {*transform},
         });
@@ -177,17 +178,14 @@ Result<std::vector<RenderItem>> makeShadowCasters(
 }
 
 PassPlan makeShadowPass(
-    std::string_view label, PassDepth depth, ForwardDrawRange casters,
+    std::string_view label, PassDepth depth,
+    const std::shared_ptr<const DrawGroupList>& casters,
     const ShaderParameterBlock& projection
 ) {
     return PassPlan{
         .description = {.label = Str{label}, .depthAttachment = depth},
         .parameters = {projection},
-        .batches = {{
-            .firstItem = casters.first,
-            .itemCount = casters.count,
-            .depth = depthWrite,
-        }},
+        .drawLists = {{.draws = casters, .depth = depthWrite}},
     };
 }
 
@@ -200,7 +198,8 @@ struct PointShadowBinding {
 
 Result<PointShadowBinding> appendPointShadow(
     ForwardLightingPlan& plan, const PointLight& light,
-    const ForwardPointShadowSettings& settings, ForwardDrawRange casters
+    const ForwardPointShadowSettings& settings,
+    const std::shared_ptr<const DrawGroupList>& casters
 ) {
     const bool validBias =
         std::isfinite(settings.receiverBias) && settings.receiverBias >= 0.0f;
@@ -347,21 +346,21 @@ Result<LightingBlocks> prepareLightBlocks(const RenderScene& scene) {
 bool hasCamera(const RenderView& view) { return view.camera.has_value(); }
 
 const ShadowReceiver* findReceiver(
-    const ShadowReceivers& receivers, const RenderItem& item
+    const ShadowReceivers& receivers, const DrawGroup& group
 ) {
-    const auto receiver = receivers.find(item.shader);
-    if (item.primitives.empty() || receiver == receivers.end()) {
+    const auto receiver = receivers.find(group.shader);
+    if (group.primitives.empty() || receiver == receivers.end()) {
         return nullptr;
     }
     return &receiver->second;
 }
 
 ReceiverInputs availableReceiverInputs(
-    std::span<const RenderItem> items, const ShadowReceivers& receivers
+    std::span<const DrawGroup> groups, const ShadowReceivers& receivers
 ) {
     ReceiverInputs inputs;
-    for (const auto& item : items) {
-        if (const auto* receiver = findReceiver(receivers, item)) {
+    for (const auto& group : groups) {
+        if (const auto* receiver = findReceiver(receivers, group)) {
             inputs.directional |= receiver->inputs.directional;
             inputs.point |= receiver->inputs.point;
         }
@@ -369,40 +368,14 @@ ReceiverInputs availableReceiverInputs(
     return inputs;
 }
 
-/// A shared color draw range for views with shadows. Its input flags describe
-/// the selected shaders' requirements, including disabled inputs they need.
-struct ShadowReceiverDraws {
-    ForwardDrawRange range;
-    ReceiverInputs inputs;
-};
-
-ShadowReceiverDraws prepareShadowDraws(
-    ForwardLightingPlan& plan, ForwardDrawRange ordinary,
-    const ShadowReceivers& receivers, bool hasPointShadow
+ReceiverInputs selectShadowReceivers(
+    std::vector<DrawGroup>& groups, const ShadowReceivers& receivers,
+    const ShaderResourceDependencies& pointResources, bool hasDirectionalShadow,
+    bool hasPointShadow
 ) {
-    const auto writesDirectional = [](const ForwardViewLighting& view) {
-        return view.shadowPass.has_value();
-    };
-    const bool hasDirectionalShadow =
-        std::ranges::any_of(plan.views, writesDirectional);
-    const bool keepOrdinaryDraws =
-        not hasPointShadow &&
-        not std::ranges::all_of(plan.views, writesDirectional);
-    ShadowReceiverDraws draws{.range = ordinary};
-    if (keepOrdinaryDraws) {
-        const auto colorItems =
-            std::span(plan.items).subspan(ordinary.first, ordinary.count);
-        std::vector<RenderItem> shadowItems(
-            colorItems.begin(), colorItems.end()
-        );
-        draws.range.first = plan.items.size();
-        plan.items.append_range(std::views::as_rvalue(shadowItems));
-    }
-
-    auto colorItems =
-        std::span(plan.items).subspan(draws.range.first, draws.range.count);
-    for (auto& item : colorItems) {
-        const auto* receiver = findReceiver(receivers, item);
+    ReceiverInputs inputs;
+    for (auto& group : groups) {
+        const auto* receiver = findReceiver(receivers, group);
         if (not receiver) {
             continue;
         }
@@ -412,20 +385,20 @@ ShadowReceiverDraws prepareShadowDraws(
         if (not samplesDirectional && not samplesPoint) {
             continue;
         }
-        draws.inputs.directional |= receiver->inputs.directional;
-        draws.inputs.point |= receiver->inputs.point;
+        inputs.directional |= receiver->inputs.directional;
+        inputs.point |= receiver->inputs.point;
         if (samplesPoint) {
-            item.sampledResources.mergeWith(plan.resources);
+            group.sampledResources.mergeWith(pointResources);
         }
-        item.shader = receiver->shader;
+        group.shader = receiver->shader;
     }
-    return draws;
+    return inputs;
 }
 
 Result<void> appendDirectionalShadows(
     ForwardLightingPlan& plan, std::span<const RenderView> views,
     const Vec3f& directionTo, const ForwardShadowSettings& settings,
-    ForwardDrawRange casters
+    const std::shared_ptr<const DrawGroupList>& casters
 ) {
     const DepthTextureDescription texture{
         .width = settings.resolution,
@@ -458,16 +431,46 @@ Result<void> appendDirectionalShadows(
     return {};
 }
 
-void completeShadowInputs(
-    ForwardLightingPlan& plan, const ShadowReceiverDraws& draws,
-    const Opt<PointShadowBinding>& point
+void useDrawsForAllViews(
+    ForwardLightingPlan& plan, std::vector<DrawGroup>&& groups
 ) {
+    if (plan.views.empty()) {
+        return;
+    }
+    const auto draws = std::make_shared<const DrawGroupList>(std::move(groups));
+    for (auto& view : plan.views) {
+        view.draws = draws;
+    }
+}
+
+void completeShadowInputs(
+    ForwardLightingPlan& plan, std::vector<DrawGroup>&& groups,
+    const ShadowReceivers& receivers, const Opt<PointShadowBinding>& point,
+    bool hasDirectionalShadow
+) {
+    const auto hasDirectionalPass = [](const ForwardViewLighting& view) {
+        return view.shadowPass.has_value();
+    };
+    // Only camera-less views need the original shaders when the frame uses
+    // directional shadows alone.
+    std::shared_ptr<const DrawGroupList> ordinary;
+    if (not point && not std::ranges::all_of(plan.views, hasDirectionalPass)) {
+        ordinary = std::make_shared<const DrawGroupList>(groups);
+    }
+
+    const auto inputs = selectShadowReceivers(
+        groups, receivers, plan.resources, hasDirectionalShadow,
+        point.has_value()
+    );
+    const auto shadowed =
+        std::make_shared<const DrawGroupList>(std::move(groups));
     for (auto& lighting : plan.views) {
         if (not lighting.shadowPass && not point) {
+            lighting.draws = ordinary;
             continue;
         }
-        lighting.draws = draws.range;
-        if (not lighting.shadowPass && draws.inputs.directional) {
+        lighting.draws = shadowed;
+        if (not lighting.shadowPass && inputs.directional) {
             lighting.parameters.push_back(
                 ShaderParameterBlock::fromValue(
                     Str{shadowViewBlock}, Mat4f{1.0f}
@@ -478,7 +481,7 @@ void completeShadowInputs(
             );
         }
 
-        if (not draws.inputs.point) {
+        if (not inputs.point) {
             continue;
         }
         const auto pointParameters =
@@ -513,14 +516,13 @@ Result<ForwardLightingPlan> planForwardLighting(
     }
 
     ForwardLightingPlan plan{
-        .items = std::move(scene.items),
         .parameters = std::move(blocks->parameters),
     };
-    const ForwardDrawRange ordinary{.count = plan.items.size()};
-    plan.views.resize(views.size(), {.draws = ordinary});
+    plan.views.resize(views.size());
 
     const auto* settings = std::get_if<ForwardShadowSettings>(&mode);
     if (not settings) {
+        useDrawsForAllViews(plan, std::move(scene.drawGroups));
         return plan;
     }
 
@@ -531,7 +533,8 @@ Result<ForwardLightingPlan> planForwardLighting(
                                   scene.pointLights.front().castsShadows &&
                                   scene.pointLights.front().intensity > 0.0f;
     if ((not wantsDirectionalShadow && not wantsPointShadow) ||
-        not hasShadowDrawCandidates(plan.items, *settings)) {
+        not hasShadowDrawCandidates(scene.drawGroups, *settings)) {
+        useDrawsForAllViews(plan, std::move(scene.drawGroups));
         return plan;
     }
 
@@ -539,11 +542,13 @@ Result<ForwardLightingPlan> planForwardLighting(
     if (not receivers) {
         return Error::unexpected(receivers.error());
     }
-    const auto available = availableReceiverInputs(plan.items, *receivers);
+    const auto available =
+        availableReceiverInputs(scene.drawGroups, *receivers);
     const bool fitDirectionalShadows =
         wantsDirectionalShadow && available.directional;
     const bool renderPointShadow = wantsPointShadow && available.point;
     if (not fitDirectionalShadows && not renderPointShadow) {
+        useDrawsForAllViews(plan, std::move(scene.drawGroups));
         return plan;
     }
 
@@ -552,19 +557,17 @@ Result<ForwardLightingPlan> planForwardLighting(
     if (not r) {
         return Error::unexpected(r.error());
     }
-    auto casters = makeShadowCasters(plan.items, *settings);
+    auto casters = makeShadowCasters(scene.drawGroups, *settings);
     if (not casters) {
         return Error::unexpected(casters.error());
     }
-    const ForwardDrawRange casterRange{
-        .first = plan.items.size(), .count = casters->size()
-    };
-    plan.items.append_range(std::views::as_rvalue(*casters));
+    const auto casterDraws =
+        std::make_shared<const DrawGroupList>(std::move(*casters));
 
     Opt<PointShadowBinding> point;
     if (renderPointShadow) {
         const auto shadow = appendPointShadow(
-            plan, scene.pointLights.front(), *settings->point, casterRange
+            plan, scene.pointLights.front(), *settings->point, casterDraws
         );
         if (not shadow) {
             return Error::unexpected(shadow.error());
@@ -573,16 +576,17 @@ Result<ForwardLightingPlan> planForwardLighting(
     }
     if (fitDirectionalShadows) {
         const auto directional = appendDirectionalShadows(
-            plan, views, blocks->directional.directionTo, *settings, casterRange
+            plan, views, blocks->directional.directionTo, *settings, casterDraws
         );
         if (not directional) {
             return Error::unexpected(directional.error());
         }
     }
 
-    const auto draws =
-        prepareShadowDraws(plan, ordinary, *receivers, point.has_value());
-    completeShadowInputs(plan, draws, point);
+    completeShadowInputs(
+        plan, std::move(scene.drawGroups), *receivers, point,
+        fitDirectionalShadows
+    );
     return plan;
 }
 

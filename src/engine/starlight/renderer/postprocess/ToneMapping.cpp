@@ -1,7 +1,7 @@
 #include "ToneMapping.hh"
 
 #include <cmath>
-#include <kcore/Functional.hh>
+#include <utility>
 
 #include "Bloom.hh"
 
@@ -31,8 +31,8 @@ Result<void> ToneMapping::append(
         return Error::unexpected(r.error());
     }
 
-    const auto firstItem = frame.items.size();
-    frame.items.push_back({
+    std::vector<DrawGroup> draws;
+    draws.push_back({
         .primitives = {{.primitive = settings.fullscreenTriangle}},
         .shader = settings.shader,
         .parameters = {ShaderParameterBlock::fromValue(
@@ -40,8 +40,6 @@ Result<void> ToneMapping::append(
             Vec4f{settings.exposure, inputs.bloomStrength, 0.0f, 0.0f}
         )},
     });
-    // Keep the draw and pass paired if the pass allocation fails.
-    KCORE_NAMED_DEFER(rollbackDraw) { frame.items.pop_back(); };
     frame.passes.push_back({
         .description =
             {
@@ -54,9 +52,10 @@ Result<void> ToneMapping::append(
                     {{inputs.sceneColor, "sceneColorIndex"},
                      {inputs.bloomColor, "bloomColorIndex"}},
             },
-        .batches = {{.firstItem = firstItem, .itemCount = 1}},
+        .drawLists = {
+            {.draws = std::make_shared<const DrawGroupList>(std::move(draws))}
+        },
     });
-    rollbackDraw.dismiss();
     return {};
 }
 

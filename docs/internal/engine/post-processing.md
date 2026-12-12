@@ -21,7 +21,7 @@ blur that image using a nine-tap kernel and clamp at the image edges.
 [Extraction shader](../../../assets/shaders/postprocess/bloom_extract.slang) ·
 [Blur shader](../../../assets/shaders/postprocess/bloom_blur.slang)
 
-As it appends each pass, `Bloom::append()` assigns the draw range and the
+As it appends each pass, `Bloom::append()` attaches the fullscreen draw and declares the
 [frame-local output](render-graph.md#frame-local-attachments) that the next
 pass reads. It returns the final output ID for tone mapping. When bloom is
 disabled, both tone-mapping inputs refer to scene color and zero bloom strength

@@ -35,20 +35,14 @@ struct Unshadowed {};
 
 using ForwardLightingMode = std::variant<Unshadowed, ForwardShadowSettings>;
 
-struct ForwardDrawRange {
-    u64 first{0};
-    u64 count{0};
-};
-
 struct ForwardViewLighting {
-    ForwardDrawRange draws;
+    std::shared_ptr<const DrawGroupList> draws;
     std::vector<ShaderParameterBlock> parameters;
     std::vector<FrameDepthRead> shadowReads;
     Opt<PassPlan> shadowPass;
 };
 
 struct ForwardLightingPlan {
-    std::vector<RenderItem> items;
     std::array<ShaderParameterBlock, 3> parameters;
     std::vector<DepthTextureDescription> depthTextures;
     ShaderResourceDependencies resources;

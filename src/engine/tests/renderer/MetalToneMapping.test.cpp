@@ -226,14 +226,14 @@ TEST(MetalToneMapping, MapsHdrPatchesToLinearAndSrgbTargets) {
         EXPECT_EQ(array.kind, ShaderResourceKind::colorTexture);
         EXPECT_EQ(array.count, resourceTableCapacity);
 
-        ASSERT_EQ(composite.batches.size(), 1);
-        const auto& batch = composite.batches.front();
-        const auto& item = frame.items.at(batch.firstItem);
+        ASSERT_EQ(composite.drawLists.size(), 1);
+        const auto& list = composite.drawLists.front();
+        const auto& item = list.draws->groups.front();
         const auto pipeline = resources.createGraphicsPipeline({
             .attachmentFormats = {.color = testCase.format},
             .shader = item.shader,
             .vertexLayout = test::fullscreenTriangleLayout(),
-            .depth = batch.depth,
+            .depth = list.depth,
         });
         ASSERT_TRUE(pipeline) << pipeline.error().message();
         auto* outputDescription = MTL::TextureDescriptor::texture2DDescriptor(
@@ -389,7 +389,7 @@ TEST(MetalToneMapping, UpsamplesAndAddsBloomBeforeExposure) {
         const auto appended = ToneMapping::append(frame, inputs, settings);
         ASSERT_TRUE(appended) << appended.error().message();
         const auto& toneMapping = frame.passes.at(0);
-        const auto& item = frame.items.at(toneMapping.batches.at(0).firstItem);
+        const auto& item = toneMapping.drawLists.at(0).draws->groups.front();
         sl::test::PassSequence graph;
         graph.addRenderPass(
             {.colorAttachments =

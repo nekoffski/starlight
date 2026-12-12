@@ -1,26 +1,30 @@
 #pragma once
 
 #include <functional>
+#include <memory>
 
 #include "RenderRequest.hh"
 #include "graph/FramePass.hh"
 
 namespace sl {
 
-/// Selects a contiguous range in the frame's draw list. Several batches can
-/// share a pass's attachments while using distinct depth states.
-struct DrawBatch {
-    u64 firstItem{0};
-    u64 itemCount{0};
+/// Several passes can share these groups. A queued frame must see the same
+/// draws it validated, even if its producer keeps a pointer to the list.
+struct DrawGroupList {
+    const std::vector<DrawGroup> groups;
+};
+
+/// Applies pass-local depth state to a list that several passes can share.
+struct PassDrawList {
+    std::shared_ptr<const DrawGroupList> draws;
     DepthState depth;
 };
 
-/// Couples one pass's attachment and texture declarations to its draws.
-/// Batches run in order with the same attachments and pass parameters.
+/// The draw lists run in order with the same attachments and pass parameters.
 struct PassPlan {
     FramePassDescription description;
     std::vector<ShaderParameterBlock> parameters;
-    std::vector<DrawBatch> batches;
+    std::vector<PassDrawList> drawLists;
 };
 
 /// Captures the surface size used when planning offscreen attachments.
@@ -30,11 +34,10 @@ struct DrawableExtent {
     Vec2u size;
 };
 
-/// Owns the ordered draws, passes, and frame texture descriptions from
-/// preparation through recording. The queued plan survives a busy frame slot,
+/// Owns the passes and frame texture descriptions from preparation through
+/// recording. The queued plan survives a busy frame slot,
 /// and recording resolves its texture IDs when a slot is available.
 struct FramePlan {
-    std::vector<RenderItem> items;
     std::vector<PassPlan> passes;
     // FrameDepthId is an index into this list.
     std::vector<DepthTextureDescription> depthTextures;

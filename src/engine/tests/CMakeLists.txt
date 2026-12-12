@@ -32,6 +32,11 @@ add_starlight_test(starlight-core-tests
 
 add_starlight_test(starlight-renderer-tests
     "renderer/Textures.test.cpp"
+    "renderer/Renderer.test.cpp"
+    "renderer/FrameGraph.test.cpp"
+    "renderer/ForwardRenderPath.test.cpp"
+    "renderer/PostProcessing.test.cpp"
+    "renderer/ShaderBindings.test.cpp"
     "renderer/Depth.test.cpp"
     "renderer/DirectionalShadowProjection.test.cpp"
     "renderer/PointShadowProjection.test.cpp"

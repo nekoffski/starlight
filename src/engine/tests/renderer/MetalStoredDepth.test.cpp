@@ -1115,7 +1115,7 @@ TEST_P(ShadowReceivers, ForwardShadowsFollowMovingCasters) {
     const auto makeItem = [&](PrimitiveHandle primitive, ShaderHandle shader,
                               const Mat4f& transform,
                               Vec4f baseColor = Vec4f{1.0f}) {
-        RenderItem item{
+        DrawGroup item{
             .primitives = {{.primitive = primitive}},
             .shader = shader,
             .parameters =
@@ -1167,7 +1167,7 @@ TEST_P(ShadowReceivers, ForwardShadowsFollowMovingCasters) {
         auto casterItem =
             makeItem(casterPrimitive, casterShader, transform, casterColor);
         casterItem.castsShadows = true;
-        std::vector<RenderItem> items{
+        std::vector<DrawGroup> items{
             makeItem(receiverPrimitive, lit, identity), std::move(casterItem)
         };
         if (sample.hdr) {
@@ -1178,7 +1178,7 @@ TEST_P(ShadowReceivers, ForwardShadowsFollowMovingCasters) {
             {
                 .scene =
                     {
-                        .items = std::move(items),
+                        .drawGroups = std::move(items),
                         .directionalLights = {light},
                         .pointLights = std::move(pointLights),
                     },
@@ -1195,7 +1195,7 @@ TEST_P(ShadowReceivers, ForwardShadowsFollowMovingCasters) {
 
         sl::test::PassSequence graph;
         for (const auto& passPlan : frame->passes) {
-            ASSERT_EQ(passPlan.batches.size(), 1);
+            ASSERT_EQ(passPlan.drawLists.size(), 1);
             graph.addRenderPass(
                 passPlan.description,
                 [&, passPlan](
@@ -1206,11 +1206,8 @@ TEST_P(ShadowReceivers, ForwardShadowsFollowMovingCasters) {
                     if (not formats) {
                         return Error::unexpected(formats.error());
                     }
-                    const auto& batch = passPlan.batches.front();
-                    const auto items =
-                        std::span(frame->items)
-                            .subspan(batch.firstItem, batch.itemCount);
-                    for (const auto& item : items) {
+                    const auto& list = passPlan.drawLists.front();
+                    for (const auto& item : list.draws->groups) {
                         const auto primitive =
                             item.primitives.front().primitive;
                         const bool composite = primitive == compositePrimitive;
@@ -1220,7 +1217,7 @@ TEST_P(ShadowReceivers, ForwardShadowsFollowMovingCasters) {
                             .vertexLayout =
                                 composite ? test::fullscreenTriangleLayout()
                                           : Vertex3::layout(),
-                            .depth = batch.depth,
+                            .depth = list.depth,
                         });
                         if (not pipeline) {
                             return Error::unexpected(pipeline.error());
