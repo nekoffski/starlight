@@ -51,6 +51,11 @@ cmake --preset conan-debug -DKCORE_ENABLE_PROFILING=ON
 
 See the [Starlight documentation](docs/README.md) for the engine architecture.
 
+## Editor
+
+Run `make build-editor` after bootstrapping. Conan installs the editor's
+dependencies, including Qt Widgets.
+
 ## Sandbox shaders
 
 Before running the sandbox from the repository root, compile its shader assets:

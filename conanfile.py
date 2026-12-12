@@ -1,13 +1,15 @@
 from conan import ConanFile
 from conan.errors import ConanInvalidConfiguration
-from conan.tools.cmake import cmake_layout
+from conan.tools.cmake import CMakeToolchain, cmake_layout
 
 
 class StarlightConan(ConanFile):
     settings = "os", "compiler", "build_type", "arch"
-    generators = "CMakeDeps", "CMakeToolchain"
+    generators = "CMakeDeps"
+    options = {"editor": [True, False]}
 
     default_options = {
+        "editor": False,
         "*:fPIC": True,
         "*:shared": False,
     }
@@ -24,11 +26,18 @@ class StarlightConan(ConanFile):
         self.requires("yaml-cpp/0.8.0")
         self.requires("p-ranav-glob/0.0.1")
 
+        if self.options.editor:
+            self.requires("qt/6.12.1")
+            self.requires("qt-advanced-docking-system/5.1.1")
+
         if self.settings.os == "Macos":
             self.requires("metal-cpp/26")
         elif self.settings.os == "Linux":
             self.requires("vulkan-headers/1.4.350.0")
             self.requires("vulkan-loader/1.4.350.0")
+            if self.options.editor:
+                # Qt and SDL pin different versions of the XKB library.
+                self.requires("xkbcommon/1.6.0", override=True)
 
     def build_requirements(self):
         self.test_requires("gtest/1.15.0")
@@ -41,3 +50,12 @@ class StarlightConan(ConanFile):
 
     def layout(self):
         cmake_layout(self)
+
+    def generate(self):
+        toolchain = CMakeToolchain(self)
+        toolchain.cache_variables["SL_BUILD_EDITOR"] = bool(self.options.editor)
+        if self.options.editor:
+            toolchain.cache_variables["Qt6_DIR"] = self.generators_folder
+            qt_package = self.dependencies["qt"].package_folder
+            toolchain.cache_variables["SL_QT_PLUGIN_DIR"] = f"{qt_package}/plugins"
+        toolchain.generate()

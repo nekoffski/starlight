@@ -1,40 +1,39 @@
+#include <QApplication>
+#include <QColor>
+#include <QPalette>
 
-#include <SDL3/SDL.h>
+#include "MainWindow.hh"
 
-#include <kcore/Functional.hh>
+namespace {
 
-#include "starlight/core/Core.hh"
+void applyEditorPalette(QApplication& app) {
+    app.setStyle(QStringLiteral("Fusion"));
+    auto palette = app.palette();
+    const QColor text{0xe0e3e7};
+    palette.setColor(QPalette::Window, QColor{0x272a30});
+    palette.setColor(QPalette::Base, QColor{0x202329});
+    palette.setColor(QPalette::AlternateBase, QColor{0x292d34});
+    palette.setColor(QPalette::Button, QColor{0x30353d});
+    palette.setColor(QPalette::Mid, QColor{0x363c45});
+    palette.setColor(QPalette::Shadow, QColor{0x171a1f});
+    palette.setColor(QPalette::WindowText, text);
+    palette.setColor(QPalette::Text, text);
+    palette.setColor(QPalette::ButtonText, text);
+    palette.setColor(QPalette::Highlight, QColor{0x376b98});
+    palette.setColor(QPalette::HighlightedText, QColor{0xffffff});
+    app.setPalette(palette);
+}
 
-int main() {
-    using namespace sl;
+}  // namespace
 
-    log::init({
-        .formatPattern = "%^[%d-%m-%Y %T] [Th: %t] %-7l [starlight]: %v %$",
-    });
-    log::info("Hello world!");
+int main(int argc, char** argv) {
+    QApplication app(argc, argv);
+    app.setOrganizationName(QStringLiteral("Starlight"));
+    app.setApplicationName(QStringLiteral("starlight-editor"));
+    app.setApplicationDisplayName(QStringLiteral("Starlight Editor"));
+    applyEditorPalette(app);
 
-    log::expect(
-        SDL_Init(SDL_INIT_VIDEO) > 0, "Could not initialize SDL: {}",
-        SDL_GetError()
-    );
-    auto window = SDL_CreateWindow("Starlight", 800, 600, 0);
-    log::expect(window, "Could not create window");
-
-    KCORE_DEFER {
-        SDL_DestroyWindow(window);
-        SDL_Quit();
-    };
-
-    SDL_Event event;
-    bool running{true};
-
-    while (running) {
-        while (SDL_PollEvent(&event)) {
-            if (event.type == SDL_EVENT_QUIT) {
-                running = false;
-            }
-        }
-    }
-
-    return 0;
+    sl::editor::MainWindow window;
+    window.show();
+    return app.exec();
 }

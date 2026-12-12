@@ -1,3 +1,7 @@
 add_subdirectory(engine)
-add_subdirectory(editor)
+
+if(SL_BUILD_EDITOR)
+    add_subdirectory(editor)
+endif()
+
 add_subdirectory(sandbox)

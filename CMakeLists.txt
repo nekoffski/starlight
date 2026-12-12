@@ -26,5 +26,6 @@ endif()
 
 include(CTest)
 option(KCORE_BUILD_TESTS "Build kcore tests" ${BUILD_TESTING})
+option(SL_BUILD_EDITOR "Build the Qt Widgets editor" OFF)
 add_subdirectory(external/kcore)
 add_subdirectory(src)

@@ -1,4 +1,4 @@
-.PHONY: all bootstrap require-bootstrap build build-release build-debug test clean fmt fmt-check gen
+.PHONY: all bootstrap require-bootstrap build build-release build-debug build-editor test clean fmt fmt-check gen
 
 CLANG_FORMAT ?= clang-format
 BOOTSTRAP_PROFILE := .starlight/bootstrap.profile
@@ -28,6 +28,12 @@ build-debug: require-bootstrap
 	$(CONAN_INSTALL) . --build=missing -pr:a $(BOOTSTRAP_PROFILE) -s build_type=Debug
 	cmake --preset conan-debug
 	cmake --build --preset conan-debug
+
+build-editor: require-bootstrap
+	$(CONAN_INSTALL) . --build=missing -pr:a $(BOOTSTRAP_PROFILE) -pr:a conan/profiles/editor \
+		-s:a build_type=Debug -o '&:editor=True'
+	cmake --preset conan-debug
+	cmake --build --preset conan-debug --target starlight-editor
 
 fmt:
 	git ls-files '*.cpp' '*.hh' '*.h' | xargs -r $(CLANG_FORMAT) -i
