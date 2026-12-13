@@ -30,6 +30,7 @@ Thumbs.db
 *.out
 
 TODO.md
+!/docs/todo.md
 DESIGN.md
 
 __pycache__
@@ -48,9 +49,6 @@ bench-logs
 .pytest_cache
 
 agent-out
-
-# Public documentation build
-/docs/public/node_modules/
 
 # Shaders output
 

@@ -1,0 +1,55 @@
+# Starlight C++ style
+
+Use C++23 and follow the conventions of the subsystem you are editing. Match an existing API's naming, types, and ownership model when extending it.
+
+## Formatting and files
+
+- Use the repository's [`.clang-format`](../../.clang-format) and format the files you change. Keep braces on control-flow bodies. Match the surrounding spelling of logical operators. `make fmt-check` checks tracked C++ files. Check new, untracked files with `clang-format --dry-run --Werror <file>`.
+- Use `.hh` for Starlight headers, `.cpp` for implementations, and `.test.cpp` for GoogleTest sources. Name files centered on a type after that type, as in `Scene.hh` and `Scene.cpp`. Register new compiled sources in the owning CMake target.
+- Use `#pragma once`. Put the matching header first in its `.cpp`, then follow the file's include grouping. Give headers their own dependencies and forward-declare a type when a declaration only needs an incomplete type.
+- Keep engine code in `sl`, demo code in `sl::sandbox`, and editor code in `sl::editor`. Use an unnamed namespace for file-local constants and free helpers with no natural owning type.
+
+## Naming and comments
+
+| Kind | Convention | Examples |
+| --- | --- | --- |
+| Types | PascalCase | `Scene`, `RenderPassEncoder` |
+| Functions, public fields, locals, constants, and enum values | lowerCamelCase | `addPointLight`, `entityToWorld`, `frameSlotRetryDelay`, `noPendingFrame` |
+| Private data members | `m_` followed by lowerCamelCase | `m_registry`, `m_pendingFrames` |
+
+- Use the subsystem's vocabulary. Name predicates as questions, such as `hasPendingFrames`. Include units and coordinate spaces when they affect interpretation, as in `pitchRadians` and `entityToWorld`.
+- Put caller-facing contracts with the declaration. State how long a borrow lasts, which thread owns the object, or when the result of deferred work becomes available. Explain the reason for a non-obvious implementation choice where it is made.
+
+## Types and interfaces
+
+- Use the types the API already speaks. Engine interfaces use types such as `u32`, `f32`, `Opt<T>`, and `Vec3f` where their width or meaning matters. Preserve the types expected by standard-library and platform APIs at their boundaries.
+- Give plain data descriptions meaningful member defaults and use designated initializers where field names clarify a call. `ColorAttachment` and `PointLight` are examples. Use a checked factory when callers need a validated object. `Model::create` checks nodes before constructing a model.
+- Use `enum class` for named modes and `std::variant` for alternatives with different payloads. `GltfMaterialMode` names import modes, and `SceneBackground` represents distinct background types.
+- Make mutability visible with `const`. Use a value when a call takes ownership of an object it can move into place, a `const` reference for a read-only object borrow, and `std::span<const T>` for a read-only contiguous range. Use `auto` where the initializer makes the type clear or its spelling adds no useful information.
+- Constrain templates where callers need to satisfy a specific interface. `GeometryVertex` checks that the vertex type is trivially copyable and provides the layout required by `GeometryDataBuilder`.
+
+## Static helpers and factories
+
+- Prefer a private `static` member for an implementation helper that belongs to a class and needs no instance state. Group related public stateless operations under a focused type, as `ProceduralGeometry` does.
+- Give a dedicated helper type a name that describes its role. Use `kc::StaticClass` to make the helper non-instantiable. Call through the helper type and name the receiving variable for the object the call produces.
+- Use `Type::create()` or `Type::make()` for a factory that produces `Type`, including an owning reference or a `Result` wrapping it. When a helper produces a different object, name that output in the operation. For example, `Skybox::make()` reads as a factory for a skybox. `SkyboxHelper::createDraw()` tells the caller to expect a draw, which can be named `skyboxDraw` at the call site.
+
+## Ownership and lifetime
+
+- Use RAII and the API's existing ownership types. Use `std::unique_ptr` for exclusive heap ownership and shared references such as `ModelRef` where callers share immutable data. In the Qt editor, follow parent ownership for widgets and use a receiver or context object for callbacks that borrow them.
+- Treat references, borrowed pointers, `std::span`, and `std::string_view` as views. Before storing a view or capturing it in deferred work, identify its owner and verify that the owner outlives every use. Give deferred work owned values when the caller's lifetime is too short.
+- Respect thread affinity. Keep access to thread-affine objects on their owning thread, including destruction when the type requires it. Follow the existing synchronization and dispatch rules when crossing threads.
+
+## Errors and state changes
+
+- Keep Starlight error reporting exception-free. Return `sl::Result<T>` for recoverable failures. Create a failure with `Error::unexpected(code, message)`. Use an existing `kc::ErrorCode` for common errors such as `invalidArgument`, and an existing `sl::ErrorCode` for engine-specific errors. Say what input was invalid or what operation failed.
+- Check a result before accessing its value. Return it directly when the result types match. When they differ, forward the failure with `Error::unexpected(result.error())` to preserve the original error. Use `{}` for a successful `Result<void>`.
+- Use `log::expect` for internal invariants such as engine-thread affinity. Keep `kc::unwrap` at deliberate fail-fast call sites such as sandbox setup. Where a dependency throws, preserve the existing boundary that translates the specific exception into the project's error type.
+- Validate caller-supplied data before indexing, narrowing, or publishing state. Preserve the state the API promises to leave intact on failure. The entity registry, for example, stages component edits and publishes them on commit.
+
+## Tests and verification
+
+- Tests verify the intended production contract. When an approved change replaces or removes behavior, update or remove tests that describe the retired behavior. Investigate failures that still cover a supported guarantee as possible regressions.
+- Treat production code called only by tests as a design smell. Check for a real production use or public contract before keeping it. Put fixtures, test helpers, and test-only controls in test targets.
+- Put GoogleTest coverage next to the relevant subsystem tests and register new files in the matching CMake target. Name tests for observable behavior. Use `ASSERT_*` for prerequisites and `EXPECT_*` for outcomes. For failure cases, check the error code and any state the operation promises to preserve.
+- Use the [build and test guide](../build.md) to run the checks relevant to the change.
