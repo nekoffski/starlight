@@ -9,7 +9,7 @@ Use C++23 and follow the conventions of the subsystem you are editing. Match an 
 - Use `#pragma once`. Put the matching header first in its `.cpp`, then follow the file's include grouping. Give headers their own dependencies and forward-declare a type when a declaration only needs an incomplete type.
 - Keep engine code in `sl`, demo code in `sl::sandbox`, and editor code in `sl::editor`. Use an unnamed namespace for file-local constants and free helpers with no natural owning type.
 
-## Naming and comments
+## Naming
 
 | Kind | Convention | Examples |
 | --- | --- | --- |
@@ -18,7 +18,12 @@ Use C++23 and follow the conventions of the subsystem you are editing. Match an 
 | Private data members | `m_` followed by lowerCamelCase | `m_registry`, `m_pendingFrames` |
 
 - Use the subsystem's vocabulary. Name predicates as questions, such as `hasPendingFrames`. Include units and coordinate spaces when they affect interpretation, as in `pitchRadians` and `entityToWorld`.
-- Put caller-facing contracts with the declaration. State how long a borrow lasts, which thread owns the object, or when the result of deferred work becomes available. Explain the reason for a non-obvious implementation choice where it is made.
+
+## Comments
+
+- Comment complex algorithms and non-obvious blocks where they are implemented. Explain the approach, the assumption it relies on, or why a particular order or calculation matters. In the HDR panorama loader, the comment on subtracting the sampled basis mean explains how it preserves uniform light on a coarse grid.
+- Add a short comment at a class or method declaration when its purpose or behavior needs context. Explain the guarantee a caller needs, such as how long a borrow lasts, which thread owns the object, or when deferred work completes.
+- Keep comments focused on the reason, constraint, or guarantee that a reader needs. Update them when the relevant behavior changes.
 
 ## Types and interfaces
 
@@ -50,6 +55,9 @@ Use C++23 and follow the conventions of the subsystem you are editing. Match an 
 ## Tests and verification
 
 - Tests verify the intended production contract. When an approved change replaces or removes behavior, update or remove tests that describe the retired behavior. Investigate failures that still cover a supported guarantee as possible regressions.
+- Add a test when it protects a distinct production guarantee, regression, or meaningful failure path. Check existing coverage first and extend a focused case when it already exercises the relevant scenario. Assert observable behavior through a normal entry point.
+- Remove tests that only confirm their own setup, depend on incidental implementation details, or duplicate coverage without protecting another behavior. Preserve any distinct contract coverage the case provides. Flag unrelated test cleanup to the operator.
 - Treat production code called only by tests as a design smell. Check for a real production use or public contract before keeping it. Put fixtures, test helpers, and test-only controls in test targets.
-- Put GoogleTest coverage next to the relevant subsystem tests and register new files in the matching CMake target. Name tests for observable behavior. Use `ASSERT_*` for prerequisites and `EXPECT_*` for outcomes. For failure cases, check the error code and any state the operation promises to preserve.
+- Use PascalCase for GoogleTest suite and case names. Use the existing suite for the type or feature. Name each case for the observable behavior, with the condition where it matters, as in `WorkspaceLayout.ResetsWhenSavedDockStateIsInvalid`.
+- Put GoogleTest coverage next to the relevant subsystem tests and register new files in the matching CMake target. Use `ASSERT_*` for prerequisites and `EXPECT_*` for outcomes. For failure cases, check the error code and any state the operation promises to preserve.
 - Use the [build and test guide](../build.md) to run the checks relevant to the change.

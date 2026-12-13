@@ -7,6 +7,8 @@ Starlight is a C++23 game engine with a rendering sandbox and an optional Qt edi
 - Read the [C++ style guide](docs/agents/cpp.md) before writing or reviewing C++.
 - Read the [design and maintainability guide](docs/agents/design-guidelines.md) before adding or changing a type, interface, ownership relationship, or dependency.
 - Read the [engine invariants](docs/agents/engine-invariants.md) before changing engine behavior, dependencies, or module boundaries.
+- Use the [change workflow](docs/agents/change-workflow.md) when the operator requests a proposal or selects an active change workspace.
+- Use the [review guide](docs/agents/review.md) when reviewing implementation changes.
 - Update documentation only when the operator explicitly requests it. Follow the [documentation guide](docs/agents/writing-docs.md) for technical docs and diagrams.
 - Use the [build and test guide](docs/build.md) for setup, builds, tests, and sandbox runs.
 
@@ -20,11 +22,20 @@ Starlight is a C++23 game engine with a rendering sandbox and an optional Qt edi
 
 Keep disposable work in `agent-out/`, including scratch notes, research drafts, proposal workspaces, and temporary outputs.
 
+## Commits
+
+- Use `<type>: <imperative summary>` with a lowercase type and a short, specific subject. For example, `refactor: attach shared draw lists directly to passes`.
+- Use `feat` for a feature, `fix` for a behavior correction, `refactor` for an implementation change that preserves behavior, and `docs` for documentation and agent guidance. Add a short body when the reviewer needs the reason or context to understand the change.
+
 ## Skills
 
 Name repository skills with the `starlight-` prefix. Update this list when adding, renaming, or removing a skill.
 
 - [starlight-add-todo](.agents/skills/starlight-add-todo/SKILL.md) records or updates an agreed follow-up in `docs/todo.md`.
+- [starlight-close](.agents/skills/starlight-close/SKILL.md) closes an accepted change and removes its disposable workspace.
 - [starlight-explore-external](.agents/skills/starlight-explore-external/SKILL.md) researches technical topics through foundational sources, production implementations, and recent work.
 - [starlight-explore-internal](.agents/skills/starlight-explore-internal/SKILL.md) investigates a code scope and reports on behavior, docs, tests, maintainability, and improvements.
+- [starlight-implement](.agents/skills/starlight-implement/SKILL.md) implements and reviews tasks from an approved change plan.
+- [starlight-plan](.agents/skills/starlight-plan/SKILL.md) prepares a reviewable design and task checklist for a proposal.
+- [starlight-propose](.agents/skills/starlight-propose/SKILL.md) defines a change's scope and acceptance criteria with the operator.
 - [starlight-update-docs](.agents/skills/starlight-update-docs/SKILL.md) updates technical Markdown and diagrams when the operator asks.
