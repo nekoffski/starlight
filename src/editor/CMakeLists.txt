@@ -7,6 +7,7 @@ add_library(starlight-editor-widgets STATIC
     panels/OutlinerWidget.cpp
     scene/SceneSession.cpp
     scene/SceneSession.hh
+    scene/StarterScene.cpp
     viewport/ViewportCamera.cpp
 )
 target_include_directories(starlight-editor-widgets PUBLIC .)
@@ -24,7 +25,7 @@ if(NOT TARGET Qt6::moc)
     set_target_properties(starlight-editor-widgets PROPERTIES AUTOMOC_EXECUTABLE "${SL_QT_MOC}")
 endif()
 
-add_executable(starlight-editor main.cpp MainWindow.cpp)
+add_executable(starlight-editor main.cpp MainWindow.cpp EditorTheme.cpp)
 target_link_libraries(starlight-editor PRIVATE starlight-editor-widgets)
 target_compile_definitions(starlight-editor PRIVATE SL_EDITOR_ASSET_DIR="${PROJECT_SOURCE_DIR}/assets")
 

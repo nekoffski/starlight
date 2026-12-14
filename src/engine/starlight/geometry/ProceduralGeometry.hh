@@ -14,6 +14,9 @@ class ProceduralGeometry : public kc::StaticClass {
 
     // Unit-radius sphere centered at the origin, with smooth normals and UVs.
     static GeometryData sphere();
+
+    // Clip-space position-only triangle that covers the viewport.
+    static GeometryData fullscreenTriangle();
 };
 
 }  // namespace sl

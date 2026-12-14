@@ -1,6 +1,8 @@
 #include "OutlinerWidget.hh"
 
 #include <QLabel>
+#include <QPainter>
+#include <QPixmap>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QStandardItemModel>
@@ -11,6 +13,60 @@
 #include "scene/SceneSession.hh"
 
 namespace sl::editor {
+namespace {
+
+enum class EntityIcon { empty, model, light };
+
+QIcon makeEntityIcon(EntityIcon kind) {
+    QPixmap glyph(32, 32);
+    glyph.setDevicePixelRatio(2.0);
+    glyph.fill(Qt::transparent);
+    QPainter painter(&glyph);
+    painter.setRenderHint(QPainter::Antialiasing);
+    switch (kind) {
+        case EntityIcon::empty:
+            painter.setPen(QPen(QColor{0xc8c8c8}, 1.25));
+            painter.drawRoundedRect(QRectF{4, 4, 8, 8}, 1, 1);
+            break;
+        case EntityIcon::model:
+            painter.setPen(QPen(QColor{0xffad55}, 1.15));
+            painter.drawPolygon(
+                QPolygonF{
+                    {8, 2}, {13.5, 5}, {13.5, 11}, {8, 14}, {2.5, 11}, {2.5, 5}
+                }
+            );
+            painter.drawPolyline(QPolygonF{{2.5, 5}, {8, 8}, {13.5, 5}});
+            painter.drawLine(QPointF{8, 8}, QPointF{8, 14});
+            break;
+        case EntityIcon::light:
+            painter.setPen(
+                QPen(QColor{0xffe58c}, 1.2, Qt::SolidLine, Qt::RoundCap)
+            );
+            painter.drawEllipse(QRectF{5, 5, 6, 6});
+            for (const auto& tip :
+                 {QPointF{8, 1}, QPointF{15, 8}, QPointF{8, 15},
+                  QPointF{1, 8}}) {
+                const QPointF center{8, 8};
+                painter.drawLine(tip, center + (tip - center) * 0.74);
+            }
+            break;
+    }
+    painter.end();
+    return QIcon(glyph);
+}
+
+QIcon entityIcon(EntityView entity) {
+    if (entity.read<ModelComponent>()) {
+        return makeEntityIcon(EntityIcon::model);
+    }
+    if (entity.read<PointLightComponent>() ||
+        entity.read<DirectionalLightComponent>()) {
+        return makeEntityIcon(EntityIcon::light);
+    }
+    return makeEntityIcon(EntityIcon::empty);
+}
+
+}  // namespace
 
 OutlinerWidget::OutlinerWidget(SceneSession& session)
     : m_session(session),
@@ -18,13 +74,17 @@ OutlinerWidget::OutlinerWidget(SceneSession& session)
       m_model(new QStandardItemModel(this)),
       m_error(new QLabel(this)) {
     auto* layout = new QVBoxLayout(this);
-    auto* add = new QPushButton(QStringLiteral("Add Entity"), this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(1);
+    auto* add = new QPushButton(QStringLiteral("+  Add Entity"), this);
     add->setObjectName(QStringLiteral("addEntity"));
-    layout->addWidget(add);
+    layout->addWidget(add, 0, Qt::AlignLeft);
     m_view->setObjectName(QStringLiteral("sceneEntities"));
     m_view->setModel(m_model);
+    m_view->setAlternatingRowColors(true);
     m_view->setHeaderHidden(true);
     m_view->setRootIsDecorated(false);
+    m_view->setIconSize(QSize{16, 16});
     m_view->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_view->setSelectionMode(QAbstractItemView::SingleSelection);
     layout->addWidget(m_view);
@@ -65,22 +125,41 @@ OutlinerWidget::OutlinerWidget(SceneSession& session)
         &m_session, &SceneSession::selectionChanged, this,
         &OutlinerWidget::showSelection
     );
+    connect(
+        &m_session, &SceneSession::componentsChanged, this,
+        &OutlinerWidget::updateSelectedIcon
+    );
     rebuildRows();
 }
 
 void OutlinerWidget::rebuildRows() {
     const QSignalBlocker block{m_view->selectionModel()};
-    m_model->clear();
-    m_rows = m_session.entities();
-    for (const auto& entity : m_rows) {
+    const auto rows = m_session.entities();
+    if (rows.size() < m_rows.size() ||
+        not std::equal(m_rows.begin(), m_rows.end(), rows.begin())) {
+        m_model->removeRows(0, m_model->rowCount());
+        m_rows.clear();
+    }
+    const auto previousSize = m_rows.size();
+    m_rows = rows;
+    for (size_t i = previousSize; i < m_rows.size(); ++i) {
+        const auto& entity = m_rows[i];
         const auto name = entity.read<Name>();
         m_model->appendRow(new QStandardItem(
-            name && not name->get().empty()
-                ? QString::fromStdString(name->get())
-                : QStringLiteral("Untitled Entity")
+            entityIcon(entity), name && not name->get().empty()
+                                    ? QString::fromStdString(name->get())
+                                    : QStringLiteral("Untitled Entity")
         ));
     }
     showSelection();
+}
+
+void OutlinerWidget::updateSelectedIcon() {
+    const auto selected = m_view->selectionModel()->selectedRows();
+    const auto entity = m_session.selectedEntity();
+    if (not selected.empty() && entity) {
+        m_model->itemFromIndex(selected.first())->setIcon(entityIcon(*entity));
+    }
 }
 
 void OutlinerWidget::showSelection() {

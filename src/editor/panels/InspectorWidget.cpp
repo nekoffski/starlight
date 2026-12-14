@@ -1,5 +1,7 @@
 #include "InspectorWidget.hh"
 
+#include <QBrush>
+#include <QColor>
 #include <QLabel>
 #include <QMenu>
 #include <QToolButton>
@@ -36,7 +38,22 @@ QString vectorText(Vec3f value) {
 void addProperty(
     QTreeWidgetItem& section, const QString& label, const QString& value
 ) {
-    new QTreeWidgetItem(&section, {label, value});
+    auto* property = new QTreeWidgetItem(&section, {label, value});
+    property->setForeground(0, QBrush{QColor{0xcccccc}});
+    property->setTextAlignment(0, Qt::AlignRight | Qt::AlignVCenter);
+    property->setBackground(1, QBrush{QColor{0x454545}});
+    property->setToolTip(1, value);
+}
+
+QTreeWidgetItem* addSection(QTreeWidget& tree, const QString& label) {
+    auto* section = new QTreeWidgetItem(&tree, {label});
+    section->setFirstColumnSpanned(true);
+    section->setForeground(0, QBrush{QColor{0xeeeeee}});
+    section->setBackground(0, QBrush{QColor{0x424242}});
+    auto type = tree.font();
+    type.setWeight(QFont::DemiBold);
+    section->setFont(0, type);
+    return section;
 }
 
 }  // namespace
@@ -48,6 +65,8 @@ InspectorWidget::InspectorWidget(SceneSession& session)
       m_components(new QTreeWidget(this)),
       m_error(new QLabel(this)) {
     auto* layout = new QVBoxLayout(this);
+    layout->setContentsMargins(6, 6, 6, 6);
+    layout->setSpacing(5);
     m_heading->setTextFormat(Qt::PlainText);
     m_heading->setObjectName(QStringLiteral("selectedEntityName"));
     layout->addWidget(m_heading);
@@ -55,7 +74,8 @@ InspectorWidget::InspectorWidget(SceneSession& session)
     m_components->setHeaderHidden(true);
     m_components->setColumnCount(2);
     m_components->setSelectionMode(QAbstractItemView::NoSelection);
-    layout->addWidget(m_components);
+    m_components->setIndentation(14);
+    m_add->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     m_add->setObjectName(QStringLiteral("addComponent"));
     m_add->setText(QStringLiteral("Add Component"));
     m_add->setPopupMode(QToolButton::InstantPopup);
@@ -76,6 +96,7 @@ InspectorWidget::InspectorWidget(SceneSession& session)
         });
     }
     layout->addWidget(m_add);
+    layout->addWidget(m_components, 1);
     m_error->setTextFormat(Qt::PlainText);
     m_error->setWordWrap(true);
     m_error->hide();
@@ -123,12 +144,19 @@ void InspectorWidget::refresh() {
     }
 
     if (const auto transform = entity->read<Transform>()) {
-        auto* section =
-            new QTreeWidgetItem(m_components, {QStringLiteral("Transform")});
+        auto* section = addSection(*m_components, QStringLiteral("Transform"));
         const auto& matrix = transform->entityToWorld;
+        addProperty(
+            *section, QStringLiteral("Location X"), number(matrix[3].x)
+        );
+        addProperty(*section, QStringLiteral("Y"), number(matrix[3].y));
+        addProperty(*section, QStringLiteral("Z"), number(matrix[3].z));
+        auto* matrixGroup =
+            new QTreeWidgetItem(section, {QStringLiteral("World Matrix")});
+        matrixGroup->setFirstColumnSpanned(true);
         for (int row = 0; row < 4; ++row) {
             addProperty(
-                *section, QStringLiteral("Row %1").arg(row + 1),
+                *matrixGroup, QStringLiteral("Row %1").arg(row + 1),
                 QStringLiteral("%1, %2, %3, %4")
                     .arg(
                         number(matrix[0][row]), number(matrix[1][row]),
@@ -137,16 +165,16 @@ void InspectorWidget::refresh() {
             );
         }
     }
-    if (entity->read<ModelComponent>()) {
-        auto* section =
-            new QTreeWidgetItem(m_components, {QStringLiteral("Model")});
+    if (const auto model = entity->read<ModelComponent>()) {
+        auto* section = addSection(*m_components, QStringLiteral("Model"));
+        const auto& name = model->model->nodes().front().name;
         addProperty(
-            *section, QStringLiteral("Asset"), QStringLiteral("Trail Marker")
+            *section, QStringLiteral("Asset"), QString::fromStdString(name)
         );
     }
     if (const auto point = entity->read<PointLightComponent>()) {
         auto* section =
-            new QTreeWidgetItem(m_components, {QStringLiteral("Point Light")});
+            addSection(*m_components, QStringLiteral("Point Light"));
         addProperty(
             *section, QStringLiteral("Color"), vectorText(point->color)
         );
@@ -160,9 +188,8 @@ void InspectorWidget::refresh() {
         );
     }
     if (const auto directional = entity->read<DirectionalLightComponent>()) {
-        auto* section = new QTreeWidgetItem(
-            m_components, {QStringLiteral("Directional Light")}
-        );
+        auto* section =
+            addSection(*m_components, QStringLiteral("Directional Light"));
         const auto light = directional->light();
         addProperty(
             *section, QStringLiteral("Direction"),
@@ -172,7 +199,9 @@ void InspectorWidget::refresh() {
             *section, QStringLiteral("Intensity"), number(light->intensity)
         );
     }
-    m_components->expandAll();
+    for (int i = 0; i < m_components->topLevelItemCount(); ++i) {
+        m_components->topLevelItem(i)->setExpanded(true);
+    }
     m_components->resizeColumnToContents(0);
 }
 

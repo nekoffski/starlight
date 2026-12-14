@@ -6,7 +6,6 @@
 #include <string_view>
 #include <variant>
 
-#include "FullscreenTriangle.hh"
 #include "SkyboxAssets.hh"
 #include "starlight/asset/MaterialBuilder.hh"
 #include "starlight/geometry/ProceduralGeometry.hh"
@@ -177,8 +176,9 @@ void ModelImportDemo::configurePostprocess(AssetSystem& assets) {
     m_bloomBlurShader = kc::unwrap(
         assets.loadShader("shaders/postprocess/bloom_blur.metallib")
     );
-    m_fullscreenTriangle =
-        kc::unwrap(assets.createGeometry(fullscreenTriangle()));
+    m_fullscreenTriangle = kc::unwrap(
+        assets.createGeometry(ProceduralGeometry::fullscreenTriangle())
+    );
     kc::unwrap(assets.waitForPending());
 
     const ToneMappingSettings toneMapping{

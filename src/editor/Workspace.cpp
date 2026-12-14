@@ -1,11 +1,17 @@
 #include "Workspace.hh"
 
+#include <DockAreaWidget.h>
 #include <DockManager.h>
+#include <DockSplitter.h>
 #include <DockWidget.h>
 
+#include <QFrame>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QMenu>
+#include <QPainter>
 #include <QPlainTextEdit>
+#include <QSplitter>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <array>
@@ -29,16 +35,59 @@ QString viewportId(int number) {
     return viewportPrefix + QString::number(number);
 }
 
-const auto dockStyle = QStringLiteral(R"(
-    ads--CDockContainerWidget,
-    ads--CDockAreaTitleBar { background: palette(window); }
-    ads--CDockSplitter::handle { background: palette(shadow); }
-    ads--CDockWidget { background: palette(base); }
-    ads--CDockWidgetTab { padding: 2px 6px; }
-    ads--CDockWidgetTab[activeTab="true"] { background: palette(mid); }
-    ads--CTitleBarButton { border: none; padding: 2px; }
-    ads--CTitleBarButton:hover { background: palette(mid); }
-)");
+QIcon panelIcon(const QString& id) {
+    QPixmap icon(32, 32);
+    icon.setDevicePixelRatio(2);
+    icon.fill(Qt::transparent);
+    QPainter painter(&icon);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(
+        QPen(QColor{0xe0e0e0}, 1.25, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)
+    );
+    if (id == outlinerId) {
+        painter.drawLine(2, 3, 2, 13);
+        for (int y : {3, 8, 13}) {
+            painter.drawLine(2, y, 5, y);
+            painter.drawRoundedRect(QRectF(6, y - 1.5, 8, 3), 1, 1);
+        }
+    } else if (id == inspectorId) {
+        for (int y : {3, 8, 13}) {
+            const int x = y == 8 ? 10 : 6;
+            painter.drawLine(2, y, x - 2, y);
+            painter.drawLine(x + 2, y, 14, y);
+            painter.drawEllipse(QPoint(x, y), 2, 2);
+        }
+    } else if (id == consoleId) {
+        painter.drawPolyline(QPolygonF{{2, 4}, {6, 8}, {2, 12}});
+        painter.drawLine(8, 12, 14, 12);
+    } else {
+        painter.drawPolygon(QPolygonF{{1, 10}, {8, 6}, {15, 10}, {8, 14}});
+        painter.drawLine(8, 2, 8, 10);
+        painter.drawLine(4, 8, 12, 12);
+        painter.drawLine(12, 8, 4, 12);
+    }
+    painter.end();
+    return QIcon(icon);
+}
+
+QWidget* viewportControls(QWidget* parent) {
+    auto* controls = new QFrame(parent);
+    controls->setObjectName(QStringLiteral("viewportControls"));
+    auto* layout = new QHBoxLayout(controls);
+    layout->setContentsMargins(8, 3, 8, 3);
+    layout->setSpacing(13);
+    for (const auto& text : {
+             QStringLiteral("<b>Drag</b> Orbit"),
+             QStringLiteral("<b>Shift-drag</b> Pan"),
+             QStringLiteral("<b>Scroll</b> Zoom"),
+         }) {
+        auto* hint = new QLabel(text, controls);
+        hint->setProperty("viewportHint", true);
+        layout->addWidget(hint);
+    }
+    layout->addStretch();
+    return controls;
+}
 
 }  // namespace
 
@@ -75,7 +124,6 @@ void Workspace::resetLayout() {
 void Workspace::buildDefaultLayout() {
     delete m_docks;
     m_docks = new ads::CDockManager(this);
-    m_docks->setStyleSheet(dockStyle);
     layout()->addWidget(m_docks);
 
     auto* outliner = makePanel(
@@ -85,24 +133,30 @@ void Workspace::buildDefaultLayout() {
         inspectorId, QStringLiteral("Inspector"), new InspectorWidget(m_session)
     );
     auto* messages = new QPlainTextEdit;
+    messages->setObjectName(QStringLiteral("editorConsole"));
     messages->setReadOnly(true);
     messages->setFrameShape(QFrame::NoFrame);
     auto* console = makePanel(consoleId, QStringLiteral("Console"), messages);
 
     auto* center =
         m_docks->addDockWidget(ads::LeftDockWidgetArea, makeViewport(1));
-    m_docks->addDockWidget(ads::LeftDockWidgetArea, outliner);
-    m_docks->addDockWidget(ads::RightDockWidgetArea, inspector);
+    auto* right = m_docks->addDockWidget(ads::RightDockWidgetArea, outliner);
+    m_docks->addDockWidget(ads::BottomDockWidgetArea, inspector, right);
     m_docks->addDockWidget(ads::BottomDockWidgetArea, console, center);
 }
 
 void Workspace::sizeDefaultLayout() {
     // Apply proportions after Qt lays out the new dock splitters.
     QTimer::singleShot(0, m_docks, [docks = m_docks] {
-        auto* left = docks->findDockWidget(outlinerId)->dockAreaWidget();
+        auto* right = docks->findDockWidget(outlinerId)->dockAreaWidget();
         auto* bottom = docks->findDockWidget(consoleId)->dockAreaWidget();
-        docks->setSplitterSizes(left, {230, 690, 280});
-        docks->setSplitterSizes(bottom, {585, 175});
+        auto* columns =
+            qobject_cast<QSplitter*>(right->parentSplitter()->parentWidget());
+        if (columns && columns->orientation() == Qt::Horizontal) {
+            columns->setSizes({900, 300});
+        }
+        docks->setSplitterSizes(right, {215, 535});
+        docks->setSplitterSizes(bottom, {665, 85});
     });
 }
 
@@ -111,6 +165,7 @@ ads::CDockWidget* Workspace::makePanel(
 ) {
     auto* panel = new ads::CDockWidget(m_docks, title);
     panel->setObjectName(id);
+    panel->setIcon(panelIcon(id));
     panel->setWidget(content, ads::CDockWidget::ForceNoScrollArea);
     return panel;
 }
@@ -118,9 +173,14 @@ ads::CDockWidget* Workspace::makePanel(
 ads::CDockWidget* Workspace::makeViewport(int number) {
     if (number == 1) {
         if (m_createPrimaryViewport) {
+            auto* content = new QWidget;
+            auto* layout = new QVBoxLayout(content);
+            layout->setContentsMargins(0, 0, 0, 0);
+            layout->setSpacing(0);
+            layout->addWidget(m_createPrimaryViewport(content), 1);
+            layout->addWidget(viewportControls(content));
             return makePanel(
-                viewportId(number), QStringLiteral("Perspective"),
-                m_createPrimaryViewport(this)
+                viewportId(number), QStringLiteral("Perspective"), content
             );
         }
         auto* unavailable = new QLabel(
@@ -133,7 +193,7 @@ ads::CDockWidget* Workspace::makeViewport(int number) {
         );
     }
     auto* content = new QWidget;
-    content->setStyleSheet(QStringLiteral("background: #191c21;"));
+    content->setStyleSheet(QStringLiteral("background: #303030;"));
     auto* panel = makePanel(
         viewportId(number), QStringLiteral("Viewport %1").arg(number), content
     );

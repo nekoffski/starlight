@@ -2,11 +2,17 @@
 
 #include <QAction>
 #include <QCloseEvent>
+#include <QFrame>
 #include <QGuiApplication>
+#include <QHBoxLayout>
 #include <QKeySequence>
+#include <QLabel>
 #include <QMenu>
 #include <QMenuBar>
+#include <QPushButton>
 #include <QSettings>
+#include <QToolButton>
+#include <QVBoxLayout>
 #include <utility>
 
 namespace sl::editor {
@@ -17,7 +23,8 @@ const auto workspaceLayoutKey = QStringLiteral("workspace/layout");
 }  // namespace
 
 MainWindow::MainWindow(
-    SceneSession& session, Workspace::ViewportFactory createPrimaryViewport
+    SceneSession& session, const QString& sceneTitle,
+    Workspace::ViewportFactory createPrimaryViewport
 )
     : m_workspace(new Workspace(
           session, QSettings{}.value(workspaceLayoutKey).toMap(),
@@ -25,7 +32,36 @@ MainWindow::MainWindow(
       )) {
     setWindowTitle(QGuiApplication::applicationDisplayName());
     resize(1200, 760);
-    setCentralWidget(m_workspace);
+    auto* content = new QWidget(this);
+    auto* layout = new QVBoxLayout(content);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+    auto* commandBar = new QFrame(content);
+    commandBar->setObjectName(QStringLiteral("editorCommandBar"));
+    auto* commands = new QHBoxLayout(commandBar);
+    commands->setContentsMargins(5, 3, 6, 3);
+    commands->setSpacing(2);
+    auto* title = new QLabel(sceneTitle, commandBar);
+    title->setObjectName(QStringLiteral("sceneTitle"));
+    title->setTextFormat(Qt::PlainText);
+
+    auto* panelsButton = new QToolButton(commandBar);
+    panelsButton->setObjectName(QStringLiteral("panelMenu"));
+    panelsButton->setText(QStringLiteral("Panels"));
+    panelsButton->setPopupMode(QToolButton::InstantPopup);
+    commands->addWidget(panelsButton);
+    auto* resetButton =
+        new QPushButton(QStringLiteral("Reset Layout"), commandBar);
+    resetButton->setObjectName(QStringLiteral("resetWorkspace"));
+    connect(
+        resetButton, &QPushButton::clicked, m_workspace, &Workspace::resetLayout
+    );
+    commands->addWidget(resetButton);
+    commands->addStretch();
+    commands->addWidget(title);
+    layout->addWidget(commandBar);
+    layout->addWidget(m_workspace, 1);
+    setCentralWidget(content);
 
     auto* fileMenu = menuBar()->addMenu(QStringLiteral("&File"));
     auto* quitAction = fileMenu->addAction(QStringLiteral("&Quit"));
@@ -40,6 +76,7 @@ MainWindow::MainWindow(
         addViewport, &QAction::triggered, m_workspace, &Workspace::addViewport
     );
     auto* panels = workspaceMenu->addMenu(QStringLiteral("&Panels"));
+    panelsButton->setMenu(panels);
     connect(panels, &QMenu::aboutToShow, this, [this, panels] {
         panels->clear();
         m_workspace->addPanelActions(*panels);

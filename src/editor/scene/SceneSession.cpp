@@ -11,7 +11,7 @@ namespace {
 
 constexpr f32 markerSpacing = 1.5f;
 constexpr DirectionalLight starterLight{
-    .directionTo = {-0.42f, 0.82f, 1.0f}, .intensity = 1.7f
+    .directionTo = {-0.8f, 0.95f, 0.45f}, .intensity = 1.7f
 };
 constexpr PointLightComponent defaultPointLight{
     .intensity = 4.0f, .range = 5.0f, .castsShadows = false
@@ -117,6 +117,31 @@ Result<void> SceneSession::seedStarterScene(ModelRef model) {
     rollbackLight.dismiss();
     rollbackMarker.dismiss();
     m_sample = std::move(model);
+    m_selection = *marker;
+    emit entitiesChanged();
+    emit selectionChanged();
+    return {};
+}
+
+Result<void> SceneSession::addStarterEnvironment(
+    ModelRef platform, const Skybox& skybox, const DiffuseIrradiance& irradiance
+) {
+    if (const auto valid = irradiance.validate(); not valid) {
+        return valid;
+    }
+    const auto stage = m_scene.addModel(std::move(platform));
+    if (not stage) {
+        return Error::unexpected(stage.error());
+    }
+    KCORE_NAMED_DEFER(rollbackStage) { log::expect(stage->destroy()); };
+    if (const auto named = stage->add<Name>("Trail Platform"); not named) {
+        return named;
+    }
+    if (const auto background = m_scene.setSkybox(skybox); not background) {
+        return background;
+    }
+    log::expect(m_scene.setDiffuseIrradiance(irradiance));
+    rollbackStage.dismiss();
     emit entitiesChanged();
     return {};
 }

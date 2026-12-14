@@ -37,8 +37,12 @@ TEST(WorkspaceLayout, OpensPanelsAroundOneViewport) {
     ASSERT_NE(view, nullptr);
 
     EXPECT_LT(
-        outliner->mapTo(&workspace, QPoint{}).x(),
-        view->mapTo(&workspace, QPoint{}).x()
+        view->mapTo(&workspace, QPoint{}).x(),
+        outliner->mapTo(&workspace, QPoint{}).x()
+    );
+    EXPECT_LT(
+        outliner->mapTo(&workspace, QPoint{}).y(),
+        inspector->mapTo(&workspace, QPoint{}).y()
     );
     EXPECT_LT(
         view->mapTo(&workspace, QPoint{}).x(),

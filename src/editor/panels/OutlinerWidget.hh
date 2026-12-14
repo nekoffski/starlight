@@ -20,6 +20,7 @@ class OutlinerWidget final : public QWidget {
    private:
     void rebuildRows();
     void showSelection();
+    void updateSelectedIcon();
 
     SceneSession& m_session;
     QTreeView* m_view;

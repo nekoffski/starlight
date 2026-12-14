@@ -25,6 +25,10 @@ class SceneSession final : public QObject {
     Result<void> selectEntity(Opt<EntityView> selection);
     Result<void> addEntity();
     Result<void> seedStarterScene(ModelRef model);
+    Result<void> addStarterEnvironment(
+        ModelRef platform, const Skybox& skybox,
+        const DiffuseIrradiance& irradiance
+    );
     Result<void> canAddComponent(ComponentKind kind) const;
     Result<void> addComponent(ComponentKind kind);
 

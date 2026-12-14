@@ -9,7 +9,7 @@ namespace sl::editor {
 class MainWindow final : public QMainWindow {
    public:
     explicit MainWindow(
-        SceneSession& session,
+        SceneSession& session, const QString& sceneTitle,
         Workspace::ViewportFactory createPrimaryViewport = {}
     );
 

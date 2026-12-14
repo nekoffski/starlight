@@ -16,7 +16,7 @@ constexpr f32 maxElevation = glm::radians(89.0f);
 
 ViewportCamera::ViewportCamera() {
     log::expect(
-        m_camera.setProjection({.verticalFovRadians = glm::radians(38.0f)})
+        m_camera.setProjection({.verticalFovRadians = glm::radians(41.0f)})
     );
     log::expect(setOrbit(m_orbit));
 }

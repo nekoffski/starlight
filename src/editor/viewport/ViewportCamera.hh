@@ -15,10 +15,10 @@ class ViewportCamera final {
 
    private:
     struct Orbit {
-        Vec3f pivot{0.0f, 0.8f, 0.0f};
-        f32 distance{4.7f};
-        f32 yaw{0.0f};
-        f32 elevation{0.18f};
+        Vec3f pivot{0.0f, 0.76f, 0.0f};
+        f32 distance{8.1f};
+        f32 yaw{0.22f};
+        f32 elevation{0.14f};
     };
 
     Result<void> setOrbit(const Orbit& orbit);

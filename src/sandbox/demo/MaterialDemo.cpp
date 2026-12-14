@@ -5,7 +5,6 @@
 #include <kcore/Unwrap.hh>
 #include <memory>
 
-#include "FullscreenTriangle.hh"
 #include "SkyboxAssets.hh"
 #include "starlight/asset/MaterialBuilder.hh"
 #include "starlight/geometry/ProceduralGeometry.hh"
@@ -79,8 +78,9 @@ MaterialDemo::MaterialDemo(Application& app, WindowId windowId)
     m_toneMappingShader = kc::unwrap(
         assets.loadShader("shaders/postprocess/tone_mapping.metallib")
     );
-    m_fullscreenTriangle =
-        kc::unwrap(assets.createGeometry(fullscreenTriangle()));
+    m_fullscreenTriangle = kc::unwrap(
+        assets.createGeometry(ProceduralGeometry::fullscreenTriangle())
+    );
     const auto environment =
         kc::unwrap(assets.loadEnvironmentMap(sandboxPanoramaPath));
     const auto skybox =

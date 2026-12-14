@@ -16,15 +16,17 @@ constexpr f32 scrollPixelsPerStep = 48.0f;
 }  // namespace
 
 ViewportWidget::ViewportWidget(
-    Application& app, const Scene& scene, QWidget* parent
+    Application& app, const Scene& scene,
+    std::shared_ptr<const RenderPath> path, QWidget* parent
 )
-    : QWidget(parent), m_app(app), m_scene(scene), m_surface(app.renderer()) {
+    : QWidget(parent),
+      m_app(app),
+      m_scene(scene),
+      m_path(std::move(path)),
+      m_surface(app.renderer()) {
     setObjectName(QStringLiteral("perspectiveViewport"));
     setAttribute(Qt::WA_DontCreateNativeAncestors);
     setAttribute(Qt::WA_NativeWindow);
-    setToolTip(
-        QStringLiteral("Drag to orbit. Shift-drag to pan. Scroll to zoom.")
-    );
 }
 
 ViewportWidget::~ViewportWidget() {
@@ -56,7 +58,7 @@ void ViewportWidget::drawFrame() {
     }
     const auto result = m_app.draw(
         (*target)->handle, (*target)->drawableSize, m_scene, m_camera.camera(),
-        {.clearColor = viewportClearColor}
+        {.clearColor = viewportClearColor, .path = m_path}
     );
     if (not result) {
         reportError(result.error());
