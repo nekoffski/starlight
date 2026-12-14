@@ -1,6 +1,7 @@
 #include "../sampled_depth.slangh"
 #include "shadow_depth_index.slangh"
-#include "shadow_view.slangh"
+struct DirectionalShadowViews { float4x4 matrices[64]; };
+ConstantBuffer<DirectionalShadowViews> directionalShadowViews;
 
 struct ShadowResources {
     // Capacity matches renderer/core/Texture.hh.
@@ -8,13 +9,15 @@ struct ShadowResources {
 };
 ParameterBlock<ShadowResources> shadowResources;
 
-ConstantBuffer<ShadowDepthIndex> shadowDepth;
+struct DirectionalShadowDepths { ShadowDepthIndex maps[64]; };
+ConstantBuffer<DirectionalShadowDepths> directionalShadowDepths;
 
-float shadowVisibility(float3 worldPosition) {
+float shadowVisibility(float3 worldPosition, uint index) {
+    ShadowDepthIndex shadowDepth = directionalShadowDepths.maps[index];
     if (shadowDepth.available == 0) {
         return 1.0;
     }
-    float4 clip = mul(shadowView.worldToShadowClip, float4(worldPosition, 1.0));
+    float4 clip = mul(directionalShadowViews.matrices[index], float4(worldPosition, 1.0));
     float3 ndc = clip.xyz / clip.w;
     if (any(abs(ndc.xy) > 1.0) || ndc.z < 0.0 || ndc.z > 1.0) {
         return 1.0;

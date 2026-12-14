@@ -17,9 +17,11 @@ struct PointShadowParameters {
     uint padding;
 };
 ConstantBuffer<PointShadowParameters> pointShadowParameters;
-ConstantBuffer<ShadowDepthIndex> pointShadowDepth;
+struct PointShadowDepths { ShadowDepthIndex maps[128]; };
+ConstantBuffer<PointShadowDepths> pointShadowDepths;
 
-float pointShadowVisibility(float3 lightToReceiver, float range) {
+float pointShadowVisibility(float3 lightToReceiver, float range, uint index) {
+    ShadowDepthIndex pointShadowDepth = pointShadowDepths.maps[index];
     if (pointShadowDepth.available == 0) {
         return 1.0;
     }

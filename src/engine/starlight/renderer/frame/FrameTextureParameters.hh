@@ -33,12 +33,16 @@ inline ShaderParameterBlock colorTextureParameter(
 inline ShaderParameterBlock textureParameter(
     const FrameTextureBinding& binding
 ) {
-    if (binding.kind == FrameTextureKind::depth) {
+    if (std::holds_alternative<ScalarDepth>(binding.destination)) {
         return depthTextureParameter(
             binding.parameterName,
             {.textureIndex = binding.texture.id, .available = 1}
         );
     }
+    log::expect(
+        std::holds_alternative<ColorTextureIndex>(binding.destination),
+        "Indexed depth reads must be grouped before binding"
+    );
     return colorTextureParameter(binding.parameterName, binding.texture.id);
 }
 

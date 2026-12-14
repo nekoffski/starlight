@@ -37,7 +37,33 @@ Result<void> validatePassParameterNames(const PassPlan& pass) {
             return r;
         }
     }
+    struct DepthArray {
+        u32 count;
+        TextureShape shape;
+        std::unordered_set<u32> indices;
+    };
+    std::unordered_map<std::string_view, DepthArray> arrays;
     for (const auto& read : description.frameDepthReads) {
+        if (const auto* element =
+                std::get_if<DepthArrayElement>(&read.destination)) {
+            const auto [it, first] = arrays.try_emplace(
+                read.parameterName,
+                DepthArray{element->count, read.expectedShape, {}}
+            );
+            auto& array = it->second;
+            const bool matchesLayout = element->count == array.count &&
+                                       read.expectedShape == array.shape;
+            const bool isNewIndex = array.indices.insert(element->index).second;
+            if (not matchesLayout || not isNewIndex) {
+                return Error::unexpected(
+                    kc::ErrorCode::invalidArgument,
+                    "Conflicting depth array elements"
+                );
+            }
+            if (not first) {
+                continue;
+            }
+        }
         if (read.parameterName.empty()) {
             return Error::unexpected(
                 kc::ErrorCode::invalidArgument,
@@ -56,28 +82,31 @@ Result<void> validatePassParameterNames(const PassPlan& pass) {
     return {};
 }
 
-Result<void> validateFrameColorTable(
-    const ShaderDescription& shader, u32 count
+Result<void> validateFrameTextureTable(
+    const ShaderDescription& shader, ShaderResourceKind kind, u32 count
 ) {
-    bool hasColorArray = false;
+    bool hasArray = false;
     for (const auto& table : shader.resourceTables) {
         for (const auto& array : table.arrays) {
-            if (array.kind != ShaderResourceKind::colorTexture) {
+            if (array.kind != kind) {
                 continue;
             }
             if (array.count < count || array.count > resourceTableCapacity) {
                 return Error::unexpected(
                     kc::ErrorCode::invalidArgument,
-                    "Frame color texture array cannot cover the texture table"
+                    "Frame {} texture array cannot cover the texture table",
+                    kind == ShaderResourceKind::colorTexture ? "color" : "depth"
                 );
             }
-            hasColorArray = true;
+            hasArray = true;
         }
     }
-    if (not hasColorArray) {
+    if (not hasArray) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument,
-            "Frame color read requires a color texture array"
+            kind == ShaderResourceKind::colorTexture
+                ? "Frame color read requires a color texture array"
+                : "Frame depth read requires a matching depth texture array"
         );
     }
     return {};
@@ -130,6 +159,14 @@ Result<void> FramePlanValidator::validate(const FramePlan& frame) const {
             );
         }
     }
+    // Faces of one cube share a slot. Count only referenced outputs, since
+    // custom paths may declare textures that are never acquired.
+    std::unordered_set<u32> persistent;
+    for (const auto& texture : frame.resources.textures) {
+        persistent.insert(texture.id);
+    }
+    std::unordered_set<u64> depthOutputs;
+    std::unordered_set<u64> colorOutputs;
     FramePassValidation attachments{frame.colorTextures, frame.depthTextures};
     for (const auto& pass : frame.passes) {
         if (const auto r = attachments.validateColor(pass.description); not r) {
@@ -139,12 +176,31 @@ Result<void> FramePlanValidator::validate(const FramePlan& frame) const {
         if (not depthFormat) {
             return Error::unexpected(depthFormat.error());
         }
+        if (const auto& depth = pass.description.depthAttachment) {
+            if (const auto target = depth->frameSubresource()) {
+                depthOutputs.insert(target->id.value);
+            }
+        }
+        for (const auto& color : pass.description.colorAttachments) {
+            if (const auto* id = std::get_if<FrameColorId>(&color.target)) {
+                colorOutputs.insert(id->value);
+            }
+        }
         const auto r = validatePass(pass, *depthFormat);
         if (not r) {
             return r;
         }
     }
 
+    const auto textureCount =
+        depthOutputs.size() + colorOutputs.size() + persistent.size();
+    const auto capacity = std::min<u32>(m_maxTextures, resourceTableCapacity);
+    if (textureCount > capacity) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Frame exceeds texture table capacity"
+        );
+    }
     if (const auto r = m_device.validateResources(frame.resources); not r) {
         return r;
     }
@@ -290,7 +346,29 @@ Result<void> FramePlanValidator::validateDrawParameters(
 ) const {
     if (not pass.description.frameColorReads.empty()) {
         const auto count = std::min<u32>(m_maxTextures, resourceTableCapacity);
-        if (const auto r = validateFrameColorTable(shader, count); not r) {
+        if (const auto r = validateFrameTextureTable(
+                shader, ShaderResourceKind::colorTexture, count
+            );
+            not r) {
+            return r;
+        }
+    }
+    for (const auto& read : pass.description.frameDepthReads) {
+        const bool usesDepthArray =
+            std::holds_alternative<DepthArrayElement>(read.destination) &&
+            std::ranges::contains(
+                shader.uniforms, read.parameterName, &ShaderUniform::name
+            );
+        if (not usesDepthArray) {
+            continue;
+        }
+        const auto kind = read.expectedShape == TextureShape::cube
+                              ? ShaderResourceKind::depthCube
+                              : ShaderResourceKind::depthTexture;
+        const auto capacity =
+            std::min<u32>(m_maxTextures, resourceTableCapacity);
+        if (const auto r = validateFrameTextureTable(shader, kind, capacity);
+            not r) {
             return r;
         }
     }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <span>
 #include <unordered_map>
 #include <variant>
@@ -39,11 +40,16 @@ struct ForwardViewLighting {
     std::shared_ptr<const DrawGroupList> draws;
     std::vector<ShaderParameterBlock> parameters;
     std::vector<FrameDepthRead> shadowReads;
-    Opt<PassPlan> shadowPass;
+    std::vector<PassPlan> shadowPasses;
 };
 
+// Directional lights, point lights, diffuse irradiance and active counts.
+inline constexpr std::size_t forwardLightingBlockCount = 4;
+using ForwardLightingBlocks =
+    std::array<ShaderParameterBlock, forwardLightingBlockCount>;
+
 struct ForwardLightingPlan {
-    std::array<ShaderParameterBlock, 3> parameters;
+    ForwardLightingBlocks parameters;
     std::vector<DepthTextureDescription> depthTextures;
     ShaderResourceDependencies resources;
     std::vector<PassPlan> sharedShadowPasses;
@@ -53,8 +59,7 @@ struct ForwardLightingPlan {
 
 Result<ForwardLightingPlan> planForwardLighting(
     RenderScene&& scene, std::span<const RenderView> views,
-    const ForwardLightingMode& mode,
-    const RenderPath::ShaderLookup& lookupShader
+    const ForwardLightingMode& mode, const RenderPath::PrepareContext& context
 );
 
 }  // namespace sl

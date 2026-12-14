@@ -72,9 +72,7 @@ Result<FramePlan> appendScenePass(
     FramePassDescription&& attachments, const SceneViewInputs& inputs
 ) {
     const auto* camera = view.camera ? &*view.camera : nullptr;
-    if (lighting.shadowPass) {
-        frame.passes.push_back(std::move(*lighting.shadowPass));
-    }
+    frame.passes.append_range(std::views::as_rvalue(lighting.shadowPasses));
 
     auto pass = makeOpaquePass(
         std::move(view), std::move(lighting), inputs.lightParameters,
@@ -216,11 +214,12 @@ ForwardRenderPath::ForwardRenderPath(ForwardShadowSettings&& shadows)
     : m_lighting(std::move(shadows)) {}
 
 Result<FramePlan> ForwardRenderPath::prepare(
-    RenderRequest request, const ShaderLookup& lookupShader
+    RenderRequest request, const PrepareContext& context
 ) const {
+    const auto& lookupShader = context.lookupShader;
     const auto background = request.scene.background;
     auto lighting = planForwardLighting(
-        std::move(request.scene), request.views, m_lighting, lookupShader
+        std::move(request.scene), request.views, m_lighting, context
     );
     if (not lighting) {
         return Error::unexpected(lighting.error());

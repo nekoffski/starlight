@@ -12,7 +12,8 @@ Renderer::Renderer(const Config& config, RenderDevice& device)
       m_primitivePool(device),
       m_frameValidator(device, m_primitivePool, config.renderer.maxTextures),
       m_drawListEncoder(device, m_primitivePool),
-      m_maxPendingFrames(config.renderer.maxFramesInFlight) {}
+      m_maxPendingFrames(config.renderer.maxFramesInFlight),
+      m_lightLimits(config.renderer) {}
 
 FrameProgress Renderer::processPendingFrame() {
     if (not hasPendingFrames()) {
@@ -55,9 +56,13 @@ Result<void> Renderer::submit(RenderRequest request, const RenderPath& path) {
         );
     }
 
-    auto frame = path.prepare(std::move(request), [this](ShaderHandle shader) {
-        return m_device.getShaderDescription(shader);
-    });
+    auto frame = path.prepare(
+        std::move(request),
+        {.lookupShader = [this](
+                             ShaderHandle shader
+                         ) { return m_device.getShaderDescription(shader); },
+         .limits = m_lightLimits}
+    );
     if (not frame) {
         return Error::unexpected(frame.error());
     }

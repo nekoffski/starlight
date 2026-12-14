@@ -56,8 +56,8 @@ TEST(ForwardRenderPath, BindsSharedLightingAndPreservesCustomLightBlocks) {
     } device;
     device.shaderDescription.uniforms = {
         {0, sizeof(CameraMatrices), "view"},
-        {1, sizeof(Vec4f), forwardLightingBlock},
-        {2, 32, "forwardPointLight"},
+        {1, sizeof(ForwardDirectionalLightParameters), forwardLightingBlock},
+        {2, sizeof(ForwardPointLightParameters), "forwardPointLight"},
     };
     Renderer renderer{{}, device};
     const auto primitive = renderer.createPrimitive(ProceduralGeometry::cube());
@@ -69,7 +69,8 @@ TEST(ForwardRenderPath, BindsSharedLightingAndPreservesCustomLightBlocks) {
     const auto customLight =
         ShaderParameterBlock::fromValue("light", Vec4f{1, 2, 3, 4});
     const auto stockLight = ShaderParameterBlock::fromValue(
-        forwardLightingBlock, Vec4f{0, 1, 0, 0.75f}
+        forwardLightingBlock,
+        ForwardDirectionalLightParameters{{Vec4f{0, 1, 0, 0.75f}}}
     );
     const auto light = std::make_shared<const DirectionalLight>(
         DirectionalLight{.directionTo = {0, 2, 0}, .intensity = 0.75f}
@@ -82,7 +83,9 @@ TEST(ForwardRenderPath, BindsSharedLightingAndPreservesCustomLightBlocks) {
     };
     const auto pointBlock = ShaderParameterBlock::fromValue(
         "forwardPointLight",
-        std::array{Vec4f{1, 2, 3, 4}, Vec4f{0.25f, 0.5f, 0.75f, 2.0f}}
+        ForwardPointLightParameters{{ForwardPointLightParameters::Record{
+            Vec4f{1, 2, 3, 4}, Vec4f{0.25f, 0.5f, 0.75f, 2.0f}
+        }}}
     );
     RenderRequest request{
         .scene =
@@ -134,7 +137,7 @@ TEST(ForwardRenderPath, RejectsInvalidTypedInputsBeforeQueueing) {
     RecordingDevice device;
     device.shaderDescription.uniforms = {
         {0, sizeof(CameraMatrices), "view"},
-        {1, sizeof(Vec4f), forwardLightingBlock}
+        {1, sizeof(ForwardDirectionalLightParameters), forwardLightingBlock}
     };
     Renderer renderer{{}, device};
     RenderRequest request{
@@ -150,7 +153,9 @@ TEST(ForwardRenderPath, RejectsInvalidTypedInputsBeforeQueueing) {
             renderer.processPendingFrame(), sl::FrameProgress::noPendingFrame
         );
     };
-    request.scene.directionalLights = {nullptr};
+    request.scene.directionalLights = {
+        std::make_shared<const DirectionalLight>(), nullptr
+    };
     expectRejected("Missing directional light reference");
 
     const auto infinity = std::numeric_limits<f32>::infinity();
@@ -167,8 +172,8 @@ TEST(ForwardRenderPath, RejectsInvalidTypedInputsBeforeQueueing) {
     }
 
     const auto light = std::make_shared<const DirectionalLight>();
-    request.scene.directionalLights = {light, light};
-    expectRejected("The forward path supports one directional light");
+    request.scene.directionalLights.assign(9, light);
+    expectRejected("Too many directional lights: 9 (limit 8)");
 
     request.scene.directionalLights = {light};
     request.views.front().camera->worldToView[0][0] = infinity;
@@ -177,12 +182,69 @@ TEST(ForwardRenderPath, RejectsInvalidTypedInputsBeforeQueueing) {
 
     auto& parameters = request.scene.drawGroups.front().parameters;
     parameters.push_back(
-        ShaderParameterBlock::fromValue(forwardLightingBlock, Vec4f{1.0f})
+        ShaderParameterBlock::fromValue(
+            forwardLightingBlock, ForwardDirectionalLightParameters{}
+        )
     );
     expectRejected("Duplicate shader parameter block: forwardLighting");
 
     parameters.clear();
     EXPECT_TRUE(renderer.submit(request));
+}
+
+TEST(ForwardRenderPathDeathTest, RejectsUnsupportedConfigurationAtStartup) {
+    using namespace sl;
+    Config config;
+    RecordingDevice device;
+    config.renderer.maxDirectionalLights =
+        ForwardDirectionalLightParameters::capacity + 1;
+    EXPECT_DEATH_IF_SUPPORTED(Renderer(config, device), "");
+    config.renderer = {};
+    config.renderer.maxPointLights = ForwardPointLightParameters::capacity + 1;
+    EXPECT_DEATH_IF_SUPPORTED(Renderer(config, device), "");
+    config.renderer = {};
+    config.renderer.maxDirectionalShadowLights = resourceTableCapacity + 1;
+    EXPECT_DEATH_IF_SUPPORTED(Renderer(config, device), "");
+    config.renderer = {};
+    config.renderer.maxPointShadowLights = resourceTableCapacity + 1;
+    EXPECT_DEATH_IF_SUPPORTED(Renderer(config, device), "");
+}
+
+TEST(ForwardRenderPath, HonorsIndependentRendererLimitsAcrossPaths) {
+    using namespace sl;
+    for (auto [dirs, points] :
+         {std::pair{8, 64}, std::pair{12, 64}, std::pair{8, 80},
+          std::pair{0, 0}}) {
+        Config config;
+        config.renderer.maxDirectionalLights = dirs;
+        config.renderer.maxPointLights = points;
+        RecordingDevice device;
+        Renderer renderer{config, device};
+        RenderRequest request{.views = {{.target = SurfaceHandle{0}}}};
+        request.scene.directionalLights.assign(
+            dirs, std::make_shared<const DirectionalLight>()
+        );
+        request.scene.pointLights.resize(points);
+        ASSERT_TRUE(renderer.submit(request));
+        renderer.flushPendingFrames();
+        const ForwardRenderPath path;
+        ASSERT_TRUE(renderer.submit(request, path));
+        renderer.flushPendingFrames();
+        request.scene.pointLights.emplace_back(PointLight{.intensity = 0});
+        const auto extraPoint = renderer.submit(request, path);
+        ASSERT_FALSE(extraPoint);
+        EXPECT_EQ(extraPoint.error().code(), kc::ErrorCode::invalidArgument);
+        request.scene.pointLights.pop_back();
+        request.scene.directionalLights.push_back(
+            std::make_shared<const DirectionalLight>()
+        );
+        const auto extraDirectional = renderer.submit(request);
+        ASSERT_FALSE(extraDirectional);
+        EXPECT_EQ(
+            extraDirectional.error().code(), kc::ErrorCode::invalidArgument
+        );
+        EXPECT_FALSE(renderer.hasPendingFrames());
+    }
 }
 
 TEST(ForwardRenderPath, RejectsInvalidPointLightsBeforeQueueing) {
@@ -204,7 +266,7 @@ TEST(ForwardRenderPath, RejectsInvalidPointLightsBeforeQueueing) {
              PointLight{.range = -1.0f},
              PointLight{.range = infinity},
          }) {
-        request.scene.pointLights = {light};
+        request.scene.pointLights = {PointLight{}, light};
         const auto r = renderer.submit(request);
         ASSERT_FALSE(r);
         EXPECT_EQ(r.error().code(), kc::ErrorCode::invalidArgument);
@@ -214,10 +276,10 @@ TEST(ForwardRenderPath, RejectsInvalidPointLightsBeforeQueueing) {
         );
     }
 
-    request.scene.pointLights = {PointLight{}, PointLight{}};
+    request.scene.pointLights.resize(65);
     const auto r = renderer.submit(request);
     ASSERT_FALSE(r);
-    EXPECT_EQ(r.error().message(), "The forward path supports one point light");
+    EXPECT_EQ(r.error().message(), "Too many point lights: 65 (limit 64)");
     EXPECT_EQ(
         renderer.processPendingFrame(), sl::FrameProgress::noPendingFrame
     );
@@ -260,10 +322,19 @@ ShadowPrograms makeShadowPrograms() {
     caster.entryPoints.erase(ShaderStage::fragment);
     caster.uniforms.push_back({1, sizeof(Mat4f), "shadowView"});
     auto receiver = color;
-    receiver.uniforms.push_back({1, sizeof(Mat4f), "shadowView"});
-    receiver.uniforms.push_back({2, sizeof(Vec4u), "shadowDepth"});
+    receiver.uniforms.push_back(
+        {1, ForwardDirectionalLightParameters::capacity * sizeof(Mat4f),
+         "directionalShadowViews"}
+    );
+    receiver.uniforms.push_back(
+        {2, ForwardDirectionalLightParameters::capacity * sizeof(Vec4u),
+         "directionalShadowDepths"}
+    );
     receiver.resourceTables = {
-        {.arrays = {{.kind = ShaderResourceKind::depthTexture}}}
+        {.arrays = {
+             {.kind = ShaderResourceKind::depthTexture,
+              .count = resourceTableCapacity}
+         }}
     };
 
     return {
@@ -279,10 +350,10 @@ sl::Result<sl::FramePlan> prepareShadowFrame(
     const sl::ForwardShadowSettings& settings = testShadowSettings
 ) {
     return sl::ForwardRenderPath{settings}.prepare(
-        std::move(request), [&](sl::ShaderHandle handle) {
+        std::move(request), {.lookupShader = [&](sl::ShaderHandle handle) {
             const auto found = programs.find(handle);
             return found == programs.end() ? nullptr : &found->second;
-        }
+        }}
     );
 }
 
@@ -393,10 +464,15 @@ TEST(ForwardShadows, SharesDrawsAndFitsIndependentMapsForTypedViews) {
         const auto& producer = frame->passes[index];
         const auto& receiver = frame->passes[index + 1];
         const auto projection = std::ranges::find(
-            receiver.parameters, "shadowView", &ShaderParameterBlock::name
+            receiver.parameters, "directionalShadowViews",
+            &ShaderParameterBlock::name
         );
         ASSERT_NE(projection, receiver.parameters.end());
-        EXPECT_EQ(projection->bytes, producer.parameters.front().bytes);
+        EXPECT_TRUE(
+            std::ranges::starts_with(
+                projection->bytes, producer.parameters.front().bytes
+            )
+        );
     }
     EXPECT_TRUE(ordinary.description.frameDepthReads.empty());
     EXPECT_EQ(ordinary.drawLists.at(0).draws->groups.front().shader, litShader);
@@ -458,17 +534,87 @@ sl::ShaderDescription withPointShadowInputs(sl::ShaderDescription shader) {
         ShaderUniform{
             4, sizeof(PointShadowParameters), "pointShadowParameters"
         },
-        ShaderUniform{5, sizeof(FrameDepthTextureIndex), "pointShadowDepth"},
+        ShaderUniform{
+            5,
+            ForwardPointLightParameters::capacity *
+                sizeof(FrameDepthTextureIndex),
+            "pointShadowDepths"
+        },
     };
     shader.uniforms.append_range(uniforms);
     shader.resourceTables.push_back({
         .arrays = {
-            {.kind = ShaderResourceKind::depthCube},
+            {.kind = ShaderResourceKind::depthCube,
+             .count = resourceTableCapacity},
             {.kind = ShaderResourceKind::sampler,
              .count = resourceTableCapacity}
         },
     });
     return shader;
+}
+
+TEST(ForwardShadows, SharesPointMapsAndLimitsShadowsBySourceIndex) {
+    using namespace sl;
+    auto programs = makeShadowPrograms();
+    programs.at(shadowedLitShader) =
+        withPointShadowInputs(programs.at(shadowedLitShader));
+    auto settings = testShadowSettings;
+    settings.point = testPointShadows;
+    auto request = shadowRequest(PrimitiveHandle{1, 1});
+    request.views.push_back(request.views.front());
+    request.views.back().target = SurfaceHandle{1};
+    request.scene.directionalLights.assign(
+        4, std::make_shared<const DirectionalLight>()
+    );
+    request.scene.directionalLights.front() =
+        std::make_shared<const DirectionalLight>(
+            DirectionalLight{.intensity = 0}
+        );
+    request.scene.pointLights.resize(7);
+    request.scene.pointLights[0].castsShadows = false;
+    request.scene.pointLights[1].intensity = 0;
+    for (auto [dirs, points] :
+         {std::pair{2u, 4u}, std::pair{0u, 4u}, std::pair{2u, 0u},
+          std::pair{0u, 0u}, std::pair{1u, 1u}}) {
+        Config::Renderer config;
+        config.maxDirectionalShadowLights = dirs;
+        config.maxPointShadowLights = points;
+        const auto frame = ForwardRenderPath{settings}.prepare(
+            request,
+            {.lookupShader = [&](ShaderHandle h) { return &programs.at(h); },
+             .limits = ForwardLightLimits{config}}
+        );
+        ASSERT_TRUE(frame) << frame.error().message();
+        EXPECT_EQ(frame->depthTextures.size(), 2 * dirs + points);
+        ASSERT_EQ(frame->passes.size(), 6 * points + 2 * (dirs + 1));
+        EXPECT_EQ(frame->resources.samplers.size(), points ? 1u : 0u);
+        for (u32 view = 0; view < 2; ++view) {
+            const auto& reads =
+                frame->passes[6 * points + view * (dirs + 1) + dirs]
+                    .description.frameDepthReads;
+            ASSERT_EQ(reads.size(), dirs + points);
+            for (u32 i = 0; i < dirs; ++i) {
+                const auto* element =
+                    std::get_if<DepthArrayElement>(&reads[i].destination);
+                ASSERT_NE(element, nullptr);
+                EXPECT_EQ(element->index, i + 1);
+                const auto& producer =
+                    frame->passes[6 * points + view * (dirs + 1) + i]
+                        .description.depthAttachment;
+                ASSERT_TRUE(producer);
+                ASSERT_TRUE(producer->frameSubresource());
+                EXPECT_EQ(reads[i].id, producer->frameSubresource()->id);
+            }
+            for (u32 i = 0; i < points; ++i) {
+                const auto& read = reads[dirs + i];
+                const auto* element =
+                    std::get_if<DepthArrayElement>(&read.destination);
+                ASSERT_NE(element, nullptr);
+                EXPECT_EQ(element->index, i + 2);
+                EXPECT_EQ(read.id.value, i);
+            }
+        }
+    }
 }
 
 TEST(ForwardShadows, SuppliesDisabledPointInputsToACombinedReceiver) {
@@ -493,12 +639,14 @@ TEST(ForwardShadows, SuppliesDisabledPointInputsToACombinedReceiver) {
     ASSERT_EQ(shadowed.description.frameDepthReads.size(), 1);
     EXPECT_EQ(
         shadowed.description.frameDepthReads.front().parameterName,
-        "shadowDepth"
+        "directionalShadowDepths"
     );
 
     const std::array disabled{
         ShaderParameterBlock::fromValue(
-            "pointShadowDepth", FrameDepthTextureIndex{}
+            "pointShadowDepths",
+            std::array<
+                FrameDepthTextureIndex, ForwardPointLightParameters::capacity>{}
         ),
         ShaderParameterBlock::fromValue(
             "pointShadowParameters", PointShadowParameters{}
@@ -667,14 +815,14 @@ TEST(
                 const auto& read = pass.description.frameDepthReads.back();
                 EXPECT_EQ(read.id.value, 0u);
                 EXPECT_EQ(read.expectedShape, TextureShape::cube);
-                EXPECT_EQ(read.parameterName, "pointShadowDepth");
+                EXPECT_EQ(read.parameterName, "pointShadowDepths");
             };
             checkCubeRead(cameraView);
             checkCubeRead(secondCameraView);
             checkCubeRead(otherView);
             EXPECT_FALSE(
                 std::ranges::contains(
-                    otherView.parameters, "pointShadowDepth",
+                    otherView.parameters, "pointShadowDepths",
                     &ShaderParameterBlock::name
                 )
             );
@@ -692,9 +840,16 @@ TEST(
                 .samplerIndex = testPointShadows.sampler.id,
             };
             const std::array expected{
-                ShaderParameterBlock::fromValue("shadowView", Mat4f{1.0f}),
                 ShaderParameterBlock::fromValue(
-                    "shadowDepth", FrameDepthTextureIndex{}
+                    "directionalShadowViews",
+                    std::array<
+                        Mat4f, ForwardDirectionalLightParameters::capacity>{}
+                ),
+                ShaderParameterBlock::fromValue(
+                    "directionalShadowDepths",
+                    std::array<
+                        FrameDepthTextureIndex,
+                        ForwardDirectionalLightParameters::capacity>{}
                 ),
                 ShaderParameterBlock::fromValue(
                     "pointShadowParameters", configuredPoint
@@ -903,7 +1058,8 @@ TEST(ForwardSkybox, AppendsOneSkyListPerCameraAfterOpaqueDraws) {
             {.target = {2}, .camera = turn},
         },
     };
-    const auto frame = ForwardRenderPath{}.prepare(request, lookup);
+    const auto frame =
+        ForwardRenderPath{}.prepare(request, {.lookupShader = lookup});
     ASSERT_TRUE(frame) << frame.error().message();
     ASSERT_EQ(frame->passes.size(), 3);
     EXPECT_TRUE(frame->colorTextures.empty());
@@ -981,7 +1137,7 @@ TEST(ForwardSkybox, DrawsIntoHdrBeforeBloomAndPreservesShadowPasses) {
         }
         const auto path = builder.build();
         ASSERT_TRUE(path) << path.error().message();
-        const auto frame = path->prepare(request, lookup);
+        const auto frame = path->prepare(request, {.lookupShader = lookup});
         ASSERT_TRUE(frame) << frame.error().message();
         ASSERT_EQ(frame->passes.size(), bloom ? 6 : 3);
         ASSERT_EQ(frame->passes[0].drawLists.size(), 1);
@@ -1029,7 +1185,8 @@ TEST(ForwardSkybox, RejectsInvalidCameraRaysAndShader) {
         .views = {{.target = {0}, .camera = CameraMatrices{}}},
     };
     const auto rejects = [&](std::string_view message) {
-        const auto frame = ForwardRenderPath{}.prepare(request, lookup);
+        const auto frame =
+            ForwardRenderPath{}.prepare(request, {.lookupShader = lookup});
         ASSERT_FALSE(frame);
         EXPECT_EQ(frame.error().message(), message);
     };
@@ -1108,12 +1265,14 @@ TEST(ForwardHdr, DrawsOpaqueIntoMatchingColorAndDepthBeforeToneMapping) {
     EXPECT_EQ(opaque.drawLists.at(0).depth.compare, DepthCompare::less);
     EXPECT_TRUE(opaque.drawLists.at(0).depth.writeEnabled);
     EXPECT_EQ(opaque.drawLists.at(0).draws->groups.size(), 1);
-    ASSERT_EQ(opaque.parameters.size(), 5);
+    const auto irradianceBlock = std::ranges::find(
+        opaque.parameters, "diffuseIrradiance", &ShaderParameterBlock::name
+    );
+    ASSERT_NE(irradianceBlock, opaque.parameters.end());
     std::array<Vec4f, diffuseIrradianceCoefficientCount> packed{};
     packed[0] = Vec4f{1, 2, 3, 0};
-    EXPECT_EQ(opaque.parameters.back().name, "diffuseIrradiance");
     EXPECT_EQ(
-        opaque.parameters.back().bytes,
+        irradianceBlock->bytes,
         ShaderParameterBlock::fromValue("diffuseIrradiance", packed).bytes
     );
     EXPECT_EQ(opaque.parameters[0].bytes, sceneBlock.bytes);
@@ -1504,19 +1663,22 @@ TEST(
             continue;
         }
         const auto pointDepth = std::ranges::find(
-            binding, "pointShadowDepth", &ShaderParameterBlock::name
+            binding, "pointShadowDepths", &ShaderParameterBlock::name
         );
         ASSERT_NE(pointDepth, binding.end());
         auto cube = device.frame.frameDepthTexture;
         cube.id += static_cast<u32>(observed.size());
         const auto index = ShaderParameterBlock::fromValue(
-            "pointShadowDepth", Vec4u{cube.id, 1, 0, 0}
+            "pointShadowDepths",
+            std::array<Vec4u, ForwardPointLightParameters::capacity>{
+                Vec4u{cube.id, 1, 0, 0}
+            }
         );
         EXPECT_EQ(pointDepth->bytes, index.bytes);
         EXPECT_EQ(device.frame.sampledResources[i].textures, std::vector{cube});
         EXPECT_EQ(
             std::ranges::find(
-                binding, "shadowDepth", &ShaderParameterBlock::name
+                binding, "directionalShadowDepths", &ShaderParameterBlock::name
             ),
             binding.end()
         );
@@ -1649,11 +1811,15 @@ TEST(
     const auto& receiverBlocks = device.frame.bindings[1];
     ASSERT_EQ(receiverBlocks.size(), 3);
     EXPECT_EQ(receiverBlocks[0].name, "transform");
-    EXPECT_EQ(receiverBlocks[1].name, "shadowView");
-    EXPECT_EQ(receiverBlocks[2].name, "shadowDepth");
-    const auto shadowIndex = depthTextureParameter(
-        "shadowDepth",
-        {.textureIndex = device.frame.frameDepthTexture.id, .available = 1}
+    EXPECT_EQ(receiverBlocks[1].name, "directionalShadowViews");
+    EXPECT_EQ(receiverBlocks[2].name, "directionalShadowDepths");
+    const auto shadowIndex = ShaderParameterBlock::fromValue(
+        "directionalShadowDepths",
+        std::array<
+            FrameDepthTextureIndex,
+            ForwardDirectionalLightParameters::capacity>{
+            FrameDepthTextureIndex{device.frame.frameDepthTexture.id, 1}
+        }
     );
     EXPECT_EQ(receiverBlocks[2].bytes, shadowIndex.bytes);
     const auto& unlitBlocks = device.frame.bindings[2];

@@ -17,6 +17,8 @@ Starlight is a C++23 game engine with a rendering sandbox and an optional Qt edi
 - Use independent judgment. If the code, tests, or project constraints give you reason to disagree with the operator, say so plainly, explain the evidence, and suggest a better approach. Revise your view when new evidence warrants it.
 - Keep changes within the agreed scope and preserve unrelated edits. Make routine decisions yourself. Bring breaking changes and decisions that change the scope or design intent to the operator before acting on them.
 - Distinguish what you verified from what you inferred. Report the checks you ran, their results, and any important gaps.
+- Do not request screen viewing, screen recording, or computer control permissions for visual validation. Use automated tests, GPU readbacks, and sandbox logs where applicable. Report any remaining verification gaps in the handoff.
+- Reserve `docs/todo.md` for concrete code improvements the operator agrees to defer. Do not add manual checks, test runs, or verification gaps to the backlog. Do not repeat a check the operator declines or treat it as a condition for closure.
 
 ## Workspace
 
@@ -31,7 +33,7 @@ Keep disposable work in `agent-out/`, including scratch notes, research drafts, 
 
 Name repository skills with the `starlight-` prefix. Update this list when adding, renaming, or removing a skill.
 
-- [starlight-add-todo](.agents/skills/starlight-add-todo/SKILL.md) records or updates an agreed follow-up in `docs/todo.md`.
+- [starlight-add-todo](.agents/skills/starlight-add-todo/SKILL.md) records or updates an agreed code improvement in `docs/todo.md`.
 - [starlight-close](.agents/skills/starlight-close/SKILL.md) closes an accepted change and removes its disposable workspace.
 - [starlight-explore-external](.agents/skills/starlight-explore-external/SKILL.md) researches technical topics through foundational sources, production implementations, and recent work.
 - [starlight-explore-internal](.agents/skills/starlight-explore-internal/SKILL.md) investigates a code scope and reports on behavior, docs, tests, maintainability, and improvements.

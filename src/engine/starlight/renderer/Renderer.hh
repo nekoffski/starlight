@@ -70,6 +70,7 @@ class Renderer : public kc::NonCopyable, public kc::NonMovable {
     DrawListEncoder m_drawListEncoder;
 
     const u16 m_maxPendingFrames;
+    const ForwardLightLimits m_lightLimits;
     std::queue<FramePlan> m_pendingFrames;
 };
 

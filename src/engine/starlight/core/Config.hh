@@ -20,6 +20,10 @@ struct Config {
     struct Renderer {
         u16 maxFramesInFlight{3u};
         u16 maxTextures{64u};
+        u16 maxDirectionalLights{8u};
+        u16 maxPointLights{64u};
+        u16 maxDirectionalShadowLights{2u};
+        u16 maxPointShadowLights{4u};
     };
 
     Log log;

@@ -5,6 +5,7 @@
 
 #include "RenderRequest.hh"
 #include "graph/FramePass.hh"
+#include "starlight/renderer/lighting/ForwardLightingParameters.hh"
 
 namespace sl {
 
@@ -52,10 +53,15 @@ class RenderPath {
    public:
     using ShaderLookup = std::function<const ShaderDescription*(ShaderHandle)>;
 
+    /// Valid only for this preparation call on the render worker.
+    struct PrepareContext {
+        ShaderLookup lookupShader;
+        ForwardLightLimits limits{};
+    };
     virtual ~RenderPath() = default;
 
     virtual Result<FramePlan> prepare(
-        RenderRequest request, const ShaderLookup& lookupShader
+        RenderRequest request, const PrepareContext& context
     ) const = 0;
 };
 

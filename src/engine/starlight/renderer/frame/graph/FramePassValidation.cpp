@@ -101,6 +101,15 @@ Result<DepthFormat> PassDepth::checkedFormat(
 Result<void> FrameDepthRead::validate(
     std::span<const DepthTextureDescription> depthTextures
 ) const {
+    const auto* element = std::get_if<DepthArrayElement>(&destination);
+    const bool invalidElement =
+        element && (element->index >= element->count ||
+                    element->count > DepthArrayElement::maxCount);
+    if (invalidElement) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Invalid depth array element"
+        );
+    }
     if (id.value >= depthTextures.size()) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument,

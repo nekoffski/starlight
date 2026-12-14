@@ -515,7 +515,7 @@ TEST(MetalDepth, ComparesPointShadowDepthAcrossFacesAndEdges) {
     constexpr std::array textures{DepthTextureDescription{
         .width = 64, .height = 64, .shape = TextureShape::cube
     }};
-    const FrameDepthRead read{{0}, "pointShadowDepth", TextureShape::cube};
+    const FrameDepthRead read{{0}, "pointShadowDepths", TextureShape::cube};
 
     auto* outputDescription = MTL::TextureDescriptor::texture2DDescriptor(
         MTL::PixelFormatBGRA8Unorm, width, 1, false
@@ -564,9 +564,15 @@ TEST(MetalDepth, ComparesPointShadowDepthAcrossFacesAndEdges) {
             std::move(receiver),
             [&](RenderPassEncoder& encoder,
                 std::span<const FrameTextureBinding> bindings) {
+                std::array<
+                    FrameDepthTextureIndex,
+                    ForwardPointLightParameters::capacity>
+                    maps{};
+                if (not bindings.empty()) {
+                    maps[0] = {bindings.front().texture.id, 1};
+                }
                 const auto depth =
-                    bindings.empty() ? depthTextureParameter(read.parameterName)
-                                     : textureParameter(bindings.front());
+                    ShaderParameterBlock::fromValue(read.parameterName, maps);
                 const std::array blocks{lightBlock, pointShadow, depth};
                 if (bindings.empty()) {
                     return drawVertices(encoder, probeDraw, blocks);
@@ -942,6 +948,7 @@ struct ShadowReceiverCase {
     std::array<int, 3> pointContribution{};
     std::vector<PointLight> pointLights;
     bool comparePointShadows{false};
+    bool opposingDirectional{false};
     bool hdr{false};
     Vec3f receiverEmission{0.0f};
 };
@@ -1150,13 +1157,24 @@ TEST_P(ShadowReceivers, ForwardShadowsFollowMovingCasters) {
 
     MetalFrameTextures depthTextures{resources};
     std::array<u8, 3> ordinaryPointPixels{};
+    u8 ordinaryGreen{};
     for (const bool secondFrame : {false, true}) {
         const f32 casterX =
             secondFrame && not sample.comparePointShadows ? 0.47f : -0.47f;
         const bool pointShadows = secondFrame && sample.comparePointShadows;
         auto pointLights = sample.pointLights;
+        Config::Renderer limits;
+        std::vector<DirectionalLightRef> directions{light};
+        if (sample.opposingDirectional) {
+            directions.push_back(
+                std::make_shared<const DirectionalLight>(DirectionalLight{
+                    .directionTo = {0, 0.8f, 0.6f}, .intensity = 0.25f
+                })
+            );
+            limits.maxDirectionalShadowLights = secondFrame ? 2 : 1;
+        }
         if (sample.comparePointShadows && not pointShadows) {
-            pointLights.front().castsShadows = false;
+            limits.maxPointShadowLights = 0;
         }
         // The angled light moves the shadow above the caster in the camera
         // view.
@@ -1179,7 +1197,7 @@ TEST_P(ShadowReceivers, ForwardShadowsFollowMovingCasters) {
                 .scene =
                     {
                         .drawGroups = std::move(items),
-                        .directionalLights = {light},
+                        .directionalLights = std::move(directions),
                         .pointLights = std::move(pointLights),
                     },
                 .views =
@@ -1188,10 +1206,15 @@ TEST_P(ShadowReceivers, ForwardShadowsFollowMovingCasters) {
                       .drawableSize = {size, size}}},
                 .resources = materialResources,
             },
-            lookupShader
+            {.lookupShader = lookupShader, .limits = ForwardLightLimits{limits}}
         );
         ASSERT_TRUE(frame) << frame.error().message();
-        ASSERT_EQ(frame->passes.size(), (pointShadows ? 8u : 2u) + sample.hdr);
+        ASSERT_EQ(
+            frame->passes.size(),
+            2u + (sample.opposingDirectional && secondFrame) +
+                (pointShadows ? 6u * sample.pointLights.size() : 0u) +
+                sample.hdr
+        );
 
         sl::test::PassSequence graph;
         for (const auto& passPlan : frame->passes) {
@@ -1290,6 +1313,19 @@ TEST_P(ShadowReceivers, ForwardShadowsFollowMovingCasters) {
             const u8 topRed = pixels[(8 * size + 8) * channels + 2];
             const u8 bottomRed = pixels[(23 * size + 8) * channels + 2];
             const u8 bottomBlue = intensity(8, 23);
+            if (sample.pointLights.size() == 2) {
+                // Opposite light positions cast shadows on opposite rows.
+                const u8 green = pixels[(8 * size + 8) * channels + 1];
+                if (pointShadows) {
+                    EXPECT_GT(ordinaryGreen, green);
+                    EXPECT_LE(green, 1);
+                    EXPECT_GT(
+                        pixels[(23 * size + 8) * channels + 1], bottomBlue
+                    );
+                } else {
+                    ordinaryGreen = green;
+                }
+            }
             EXPECT_LE(intensity(8, 8), 1);
             EXPECT_GT(topRed, 0);
             EXPECT_GT(bottomBlue, 0);
@@ -1302,6 +1338,15 @@ TEST_P(ShadowReceivers, ForwardShadowsFollowMovingCasters) {
                 EXPECT_GT(bottomRed, bottomBlue);
                 ordinaryPointPixels = {topRed, bottomRed, bottomBlue};
             }
+            continue;
+        }
+        if (sample.opposingDirectional) {
+            // The weaker light adds 11 linear levels. It always lights the
+            // upper shadow, but can shadow the lower row only on frame two.
+            const u32 column = secondFrame ? 23 : 8;
+            EXPECT_NEAR(intensity(column, 8), 75, 1);
+            EXPECT_NEAR(intensity(column, 23), secondFrame ? 235 : 246, 1);
+            EXPECT_NEAR(intensity(31 - column, 8), 246, 1);
             continue;
         }
         const bool casterOnLeft = casterX < 0.0f;
@@ -1324,6 +1369,11 @@ INSTANTIATE_TEST_SUITE_P(
             .usesMetallicRoughness = false,
             .lit = 235,
             .shadowed = 64
+        },
+        ShadowReceiverCase{
+            .name = "OpposingDirectionalShadows",
+            .usesMetallicRoughness = false,
+            .opposingDirectional = true
         },
         ShadowReceiverCase{.name = "Dielectric", .lit = 56},
         ShadowReceiverCase{.name = "Metal", .metallic = 1.0f, .lit = 93},
@@ -1360,6 +1410,19 @@ INSTANTIATE_TEST_SUITE_P(
                   .color = {1.0f, 0.0f, 0.0f},
                   .intensity = 4.0f,
                   .range = 6.0f}},
+            .comparePointShadows = true,
+        },
+        ShadowReceiverCase{
+            .name = "OpposingPointShadows",
+            .pointLights =
+                {{.position = {-0.46875f, 0.85f, 1.4f},
+                  .color = {1, 0, 0},
+                  .intensity = 4,
+                  .range = 6},
+                 {.position = {-0.46875f, -0.85f, 1.4f},
+                  .color = {0, 1, 0},
+                  .intensity = 4,
+                  .range = 6}},
             .comparePointShadows = true,
         },
         ShadowReceiverCase{.name = "HdrDielectric", .lit = 118, .hdr = true},

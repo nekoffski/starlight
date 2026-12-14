@@ -16,7 +16,7 @@ VertexOutput vertexMain(float2 position, float3 worldProbe) {
 
 [shader("fragment")]
 float4 fragmentMain(VertexOutput input) : SV_Target {
-    float3 lightToProbe = input.worldProbe - forwardPointLight.positionAndRange.xyz;
-    float visibility = pointShadowVisibility(lightToProbe, forwardPointLight.positionAndRange.w);
+    float3 lightToProbe = input.worldProbe - forwardPointLight.lights[0].positionAndRange.xyz;
+    float visibility = pointShadowVisibility(lightToProbe, forwardPointLight.lights[0].positionAndRange.w, 0);
     return float4(visibility, visibility, visibility, 1.0);
 }

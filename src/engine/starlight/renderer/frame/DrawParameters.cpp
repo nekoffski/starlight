@@ -1,6 +1,7 @@
 #include "DrawParameters.hh"
 
 #include <algorithm>
+#include <cstring>
 #include <string_view>
 
 #include "FrameTextureParameters.hh"
@@ -25,15 +26,6 @@ void forEachBlock(
             visit(block);
         }
     }
-}
-
-// Each draw must bind every declared color read. Depth reads apply only to
-// shaders that declare the named block.
-bool selectsFrameTexture(
-    const ShaderDescription& shader, FrameTextureKind kind,
-    std::string_view name
-) {
-    return kind == FrameTextureKind::color || declaresParameter(shader, name);
 }
 
 }  // namespace
@@ -64,20 +56,29 @@ Result<void> DrawParameters::validate(
     forEachBlock(shader, group, pass.parameters, [&](const auto& block) {
         blocks.push_back({.name = block.name, .size = block.bytes.size()});
     });
-    const auto appendRead = [&](FrameTextureKind kind, std::string_view name,
-                                u64 size) {
-        if (selectsFrameTexture(shader, kind, name)) {
-            blocks.push_back({.name = name, .size = size});
-        }
-    };
+    // Each draw binds all color reads but only the depth blocks it declares.
+    const auto firstRead = blocks.size();
     for (const auto& read : depthReads) {
-        appendRead(
-            FrameTextureKind::depth, read.parameterName,
-            sizeof(FrameDepthTextureIndex)
+        if (not declaresParameter(shader, read.parameterName)) {
+            continue;
+        }
+        const auto* element = std::get_if<DepthArrayElement>(&read.destination);
+        const bool alreadyDeclared =
+            element && std::ranges::contains(
+                           std::span(blocks).subspan(firstRead),
+                           std::string_view{read.parameterName},
+                           &ShaderParameterValidator::BlockLayout::name
+                       );
+        if (alreadyDeclared) {
+            continue;
+        }
+        blocks.push_back(
+            {read.parameterName,
+             sizeof(FrameDepthTextureIndex) * (element ? element->count : 1)}
         );
     }
     for (const auto& read : colorReads) {
-        appendRead(FrameTextureKind::color, read.parameterName, sizeof(Vec4u));
+        blocks.push_back({read.parameterName, sizeof(Vec4u)});
     }
     return ShaderParameterValidator::validateBlockLayouts(
         shader.uniforms, blocks
@@ -92,11 +93,40 @@ Result<void> DrawParameters::bind(
     Opt<ShaderResourceDependencies> sampledFrameResources;
     for (const auto& binding : pass.textures) {
         const bool selected =
-            selectsFrameTexture(shader, binding.kind, binding.parameterName);
+            std::holds_alternative<ColorTextureIndex>(binding.destination) ||
+            declaresParameter(shader, binding.parameterName);
         if (not selected) {
             continue;
         }
-        blocks.push_back(textureParameter(binding));
+        if (const auto* element =
+                std::get_if<DepthArrayElement>(&binding.destination)) {
+            const auto [index, count] = *element;
+            if (index >= count || count > DepthArrayElement::maxCount) {
+                return Error::unexpected(
+                    kc::ErrorCode::invalidArgument,
+                    "Invalid depth array element"
+                );
+            }
+            const auto size = count * sizeof(FrameDepthTextureIndex);
+            auto it = std::ranges::find(
+                blocks, binding.parameterName, &ShaderParameterBlock::name
+            );
+            if (it == blocks.end()) {
+                blocks.push_back({Str{binding.parameterName}, Bytes(size)});
+                it = std::prev(blocks.end());
+            }
+            if (it->bytes.size() != size) {
+                return Error::unexpected(
+                    kc::ErrorCode::invalidArgument, "Invalid depth array size"
+                );
+            }
+            const FrameDepthTextureIndex value{binding.texture.id, 1};
+            std::memcpy(
+                it->bytes.data() + index * sizeof(value), &value, sizeof(value)
+            );
+        } else {
+            blocks.push_back(textureParameter(binding));
+        }
         if (not sampledFrameResources) {
             sampledFrameResources = group.sampledResources;
         }

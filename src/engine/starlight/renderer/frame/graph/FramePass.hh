@@ -4,6 +4,7 @@
 #include <variant>
 #include <vector>
 
+#include "FrameTextureBinding.hh"
 #include "starlight/renderer/rhi/RenderPass.hh"
 
 namespace sl {
@@ -66,6 +67,8 @@ struct FrameDepthRead {
     FrameDepthId id;
     Str parameterName;
     TextureShape expectedShape{TextureShape::texture2D};
+    // Both destinations require a stored texture.
+    DepthDestination destination{ScalarDepth{}};
 
     /// Checks the ID and expected shape against the declared textures.
     Result<void> validate(

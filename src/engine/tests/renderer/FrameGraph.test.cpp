@@ -21,7 +21,7 @@ class DepthDependencyPath final : public sl::RenderPath {
     sl::FramePlan frame;
 
     sl::Result<sl::FramePlan> prepare(
-        sl::RenderRequest, const ShaderLookup&
+        sl::RenderRequest, const PrepareContext&
     ) const override {
         return frame;
     }
@@ -162,7 +162,7 @@ TEST(RenderViews, RejectsUndeclaredFrameDepthReadsAndWritesBeforeQueueing) {
             : m_pass(std::move(pass)) {}
 
         Result<FramePlan> prepare(
-            RenderRequest, const ShaderLookup&
+            RenderRequest, const PrepareContext&
         ) const override {
             return FramePlan{
                 .passes = {{.description = m_pass}},
@@ -225,7 +225,7 @@ class TestColorPath final : public sl::RenderPath {
     }
 
     sl::Result<sl::FramePlan> prepare(
-        sl::RenderRequest request, const ShaderLookup&
+        sl::RenderRequest request, const PrepareContext&
     ) const override {
         sl::FramePlan frame{
             .passes = {{.description = writer}},
@@ -611,12 +611,113 @@ TEST(
     EXPECT_TRUE(received.empty());
 }
 
+TEST(RenderViews, RejectsFramesThatCannotFitTheTextureTable) {
+    using namespace sl;
+    Config config;
+    config.renderer.maxTextures = 1;
+    RecordingDevice device;
+    Renderer renderer{config, device};
+    DepthDependencyPath path;
+    path.frame.depthTextures.resize(2, {.width = 8, .height = 8});
+    for (u32 i = 0; i < 2; ++i) {
+        path.frame.passes.push_back(
+            {.description = {
+                 .depthAttachment =
+                     PassDepth{.target = Depth2D{FrameDepthId{i}}}
+             }}
+        );
+    }
+    const auto rejected = renderer.submit({}, path);
+    ASSERT_FALSE(rejected);
+    EXPECT_EQ(rejected.error().code(), kc::ErrorCode::invalidArgument);
+    EXPECT_FALSE(renderer.hasPendingFrames());
+    path.frame.passes.pop_back();
+    EXPECT_TRUE(renderer.submit({}, path));
+}
+
+TEST(RenderViews, GroupsSparseDepthReadsAndRejectsConflictingSlots) {
+    using namespace sl;
+    RecordingDevice device;
+    device.frame.frameDepthTexture = TextureHandle{0, 3};
+    device.busyAttempts = 1;
+    device.shaderDescription.uniforms = {
+        {0, 4 * sizeof(FrameDepthTextureIndex), "maps"}
+    };
+    device.shaderDescription.resourceTables = {
+        {.arrays = {
+             {.kind = ShaderResourceKind::depthTexture,
+              .count = resourceTableCapacity}
+         }}
+    };
+    Renderer renderer{{}, device};
+    const auto primitive = renderer.createPrimitive(ProceduralGeometry::cube());
+    ASSERT_TRUE(primitive);
+    DepthDependencyPath path;
+    for (u32 i = 0; i < 2; ++i) {
+        path.frame.depthTextures.push_back({.width = 8, .height = 8});
+        path.frame.passes.push_back(
+            {.description = {
+                 .depthAttachment =
+                     PassDepth{.target = Depth2D{FrameDepthId{i}}}
+             }}
+        );
+    }
+    const DrawGroup group{
+        .primitives = {{.primitive = *primitive}}, .shader = device.shader
+    };
+    path.frame.passes.push_back(
+        {.description = {.colorAttachments = {{.target = SurfaceHandle{0}}}},
+         .drawLists = {
+             {.draws =
+                  std::make_shared<const DrawGroupList>(std::vector{group})}
+         }}
+    );
+    auto& reads = path.frame.passes.back().description.frameDepthReads;
+    reads = {
+        {{0}, "maps", TextureShape::texture2D, DepthArrayElement{3, 4}},
+        {{1}, "maps", TextureShape::texture2D, DepthArrayElement{1, 4}}
+    };
+    for (auto bad :
+         {DepthArrayElement{3, 4}, DepthArrayElement{4, 4},
+          DepthArrayElement{1, 3}, DepthArrayElement{0, 0}}) {
+        reads.back().destination = bad;
+        const auto result = renderer.submit({}, path);
+        ASSERT_FALSE(result);
+        EXPECT_EQ(result.error().code(), kc::ErrorCode::invalidArgument);
+        EXPECT_FALSE(renderer.hasPendingFrames());
+    }
+    reads.back().destination = ScalarDepth{};
+    EXPECT_FALSE(renderer.submit({}, path));
+    reads.back().destination = DepthArrayElement{1, 4};
+    auto& table =
+        device.shaderDescription.resourceTables.front().arrays.front();
+    table.count = 1;
+    EXPECT_FALSE(renderer.submit({}, path));
+    table.count = resourceTableCapacity;
+    table.kind = ShaderResourceKind::depthCube;
+    EXPECT_FALSE(renderer.submit({}, path));
+    table.kind = ShaderResourceKind::depthTexture;
+    ASSERT_TRUE(renderer.submit({}, path));
+    EXPECT_EQ(renderer.processPendingFrame(), FrameProgress::slotBusy);
+    EXPECT_EQ(renderer.processPendingFrame(), FrameProgress::consumed);
+    ASSERT_EQ(device.frame.bindings.size(), 1);
+    ASSERT_EQ(device.frame.bindings.front().size(), 1);
+    std::array<FrameDepthTextureIndex, 4> expected{};
+    expected[3] = {0, 1};
+    expected[1] = {1, 1};
+    EXPECT_EQ(
+        device.frame.bindings.front().front().bytes,
+        ShaderParameterBlock::fromValue("maps", expected).bytes
+    );
+    EXPECT_EQ(device.frame.sampledResources.front().textures.size(), 2);
+}
+
 TEST(RenderViews, ResolvesFrameDepthAfterABusySlotAndBindsItToTheConsumer) {
     using namespace sl;
     class DepthPath final : public RenderPath {
        public:
         Result<FramePlan> prepare(
-            RenderRequest request, const ShaderLookup&
+            RenderRequest request, const PrepareContext&
         ) const override {
             constexpr FrameDepthId id{0};
             const PassDepth output{.target = Depth2D{id}, .clearDepth = 0.5f};

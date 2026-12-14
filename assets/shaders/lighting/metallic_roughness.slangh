@@ -109,7 +109,7 @@ float3 evaluateDiffuseEnvironment(float3 worldNormal, float3 diffuseColor) {
 }
 
 float3 shadeMetallicRoughness(
-    VertexOutput input, float3 color, float directionalVisibility, float pointVisibility
+    VertexOutput input, float3 color
 ) {
     float3 normal = normalizeLightingDirection(
         mul(view.worldToView, float4(input.worldNormal, 0.0)).xyz
@@ -117,32 +117,45 @@ float3 shadeMetallicRoughness(
     float3 toView = viewDirection(input.worldPosition);
     float3 direct = float3(0.0);
 
-    float4 directional = forwardLighting.directionToAndIntensity;
-    if (directional.w > 0.0 && directionalVisibility > 0.0) {
-        float3 toLight = normalizeLightingDirection(
-            mul(view.worldToView, float4(directional.xyz, 0.0)).xyz
-        );
-        float3 response = evaluateMetallicRoughness(
-            normal, toLight, toView, color,
-            surface.perceptualRoughness, surface.metallic
-        );
-        direct += response * directional.w * directionalVisibility;
-    }
-
-    float4 pointColor = forwardPointLight.colorAndIntensity;
-    if (pointColor.w > 0.0 && pointVisibility > 0.0) {
-        float4 pointPosition = forwardPointLight.positionAndRange;
-        float3 displacement = pointPosition.xyz - input.worldPosition;
-        float attenuation = pointLightAttenuation(displacement, pointPosition.w);
-        if (attenuation > 0.0) {
+    for (uint i = 0; i < forwardLightCounts.counts.x; ++i) {
+        float directionalVisibility = 1.0;
+#ifdef DIRECTIONAL_SHADOWS
+        directionalVisibility = shadowVisibility(input.worldPosition, i);
+#endif
+        float4 directional = forwardLighting.directionToAndIntensity[i];
+        if (directional.w > 0.0 && directionalVisibility > 0.0) {
             float3 toLight = normalizeLightingDirection(
-                mul(view.worldToView, float4(displacement, 0.0)).xyz
+                mul(view.worldToView, float4(directional.xyz, 0.0)).xyz
             );
             float3 response = evaluateMetallicRoughness(
                 normal, toLight, toView, color,
                 surface.perceptualRoughness, surface.metallic
             );
-            direct += response * pointColor.rgb * pointColor.w * attenuation * pointVisibility;
+            direct += response * directional.w * directionalVisibility;
+        }
+    }
+
+    for (uint i = 0; i < forwardLightCounts.counts.y; ++i) {
+        float pointVisibility = 1.0;
+#ifdef POINT_SHADOWS
+        float4 point = forwardPointLight.lights[i].positionAndRange;
+        pointVisibility = pointShadowVisibility(input.worldPosition - point.xyz, point.w, i);
+#endif
+        float4 pointColor = forwardPointLight.lights[i].colorAndIntensity;
+        if (pointColor.w > 0.0 && pointVisibility > 0.0) {
+            float4 pointPosition = forwardPointLight.lights[i].positionAndRange;
+            float3 displacement = pointPosition.xyz - input.worldPosition;
+            float attenuation = pointLightAttenuation(displacement, pointPosition.w);
+            if (attenuation > 0.0) {
+                float3 toLight = normalizeLightingDirection(
+                    mul(view.worldToView, float4(displacement, 0.0)).xyz
+                );
+                float3 response = evaluateMetallicRoughness(
+                    normal, toLight, toView, color,
+                    surface.perceptualRoughness, surface.metallic
+                );
+                direct += response * pointColor.rgb * pointColor.w * attenuation * pointVisibility;
+            }
         }
     }
     float3 indirectDiffuse = evaluateDiffuseEnvironment(

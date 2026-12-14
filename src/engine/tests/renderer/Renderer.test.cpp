@@ -364,7 +364,7 @@ TEST(RenderViews, RetriesOwnedFramesInOrderBeforeRetiringAResource) {
         mutable size_t preparations{0};
 
         sl::Result<sl::FramePlan> prepare(
-            sl::RenderRequest request, const ShaderLookup& lookupShader
+            sl::RenderRequest request, const PrepareContext& lookupShader
         ) const override {
             ++preparations;
             EXPECT_EQ(request.scene.drawGroups.data(), submittedItems);
@@ -462,7 +462,7 @@ TEST(RenderViews, ReportsPreparationErrorsAndAcceptsFramesWithoutPasses) {
         explicit TestPath(bool returnEmpty) : m_returnEmpty(returnEmpty) {}
 
         sl::Result<sl::FramePlan> prepare(
-            sl::RenderRequest, const ShaderLookup&
+            sl::RenderRequest, const PrepareContext&
         ) const override {
             if (m_returnEmpty) {
                 return sl::FramePlan{};
@@ -503,7 +503,7 @@ TEST(RenderViews, RejectsMissingDrawListsBeforeQueueing) {
     class InvalidPath final : public sl::RenderPath {
        public:
         sl::Result<sl::FramePlan> prepare(
-            sl::RenderRequest, const ShaderLookup&
+            sl::RenderRequest, const PrepareContext&
         ) const override {
             return sl::FramePlan{
                 .passes = {{
@@ -533,7 +533,7 @@ TEST(RenderViews, RecordsOrderedDrawListsWithDifferentDepthStatesInOnePass) {
         PassPlan pass;
 
         Result<FramePlan> prepare(
-            RenderRequest, const ShaderLookup&
+            RenderRequest, const PrepareContext&
         ) const override {
             return FramePlan{.passes = {pass}};
         }

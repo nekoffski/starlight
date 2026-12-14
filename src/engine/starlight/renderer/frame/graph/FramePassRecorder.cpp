@@ -67,7 +67,7 @@ Result<void> FramePassRecorder::record(
             return Error::unexpected(texture.error());
         }
         m_bindings[binding++] = {
-            *texture, read.parameterName, FrameTextureKind::color
+            *texture, read.parameterName, ColorTextureIndex{}
         };
     }
 
@@ -123,7 +123,11 @@ Result<void> FramePassRecorder::record(
             return Error::unexpected(texture.error());
         }
         m_bindings[binding++] = {
-            *texture, read.parameterName, FrameTextureKind::depth
+            *texture, read.parameterName,
+            std::visit(
+                [](auto dest) -> TextureDestination { return dest; },
+                read.destination
+            )
         };
     }
 

@@ -1,41 +1,52 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <span>
 #include <string_view>
 
 #include "DirectionalLight.hh"
 #include "PointLight.hh"
+#include "starlight/core/Config.hh"
 #include "starlight/core/Error.hh"
 
 namespace sl {
 
-struct ForwardDirectionalLightParameters {
-    static constexpr std::string_view blockName = "forwardLighting";
-
-    Vec3f directionTo{0.0f};
-    f32 intensity{0.0f};
-
-    static Result<ForwardDirectionalLightParameters> fromLights(
-        std::span<const DirectionalLightRef> lights
-    );
+struct ForwardLightLimits {
+    explicit ForwardLightLimits(const Config::Renderer& config = {});
+    u16 directional;
+    u16 point;
+    u16 directionalShadows;
+    u16 pointShadows;
 };
 
-static_assert(offsetof(ForwardDirectionalLightParameters, intensity) == 12);
-static_assert(sizeof(ForwardDirectionalLightParameters) == 16);
+// Physical extents match the compiled Slang constant buffers.
+struct ForwardDirectionalLightParameters {
+    static constexpr std::string_view blockName = "forwardLighting";
+    static constexpr u32 capacity = 64;
+    std::array<Vec4f, capacity> lights{};
+    static Result<ForwardDirectionalLightParameters> fromLights(
+        std::span<const DirectionalLightRef> lights, u16 limit = capacity
+    );
+};
 
 struct ForwardPointLightParameters {
     static constexpr std::string_view blockName = "forwardPointLight";
-
-    Vec4f positionAndRange{0.0f};
-    Vec4f colorAndIntensity{0.0f};
-
+    static constexpr u32 capacity = 128;
+    struct Record {
+        Vec4f positionAndRange;
+        Vec4f colorAndIntensity;
+    };
+    std::array<Record, capacity> lights{};
     static Result<ForwardPointLightParameters> fromLights(
-        std::span<const PointLight> lights
+        std::span<const PointLight> lights, u16 limit = capacity
     );
 };
 
-static_assert(offsetof(ForwardPointLightParameters, colorAndIntensity) == 16);
-static_assert(sizeof(ForwardPointLightParameters) == 32);
+static_assert(sizeof(ForwardDirectionalLightParameters) == 1024);
+static_assert(sizeof(ForwardPointLightParameters) == 4096);
+static_assert(
+    offsetof(ForwardPointLightParameters::Record, colorAndIntensity) == 16
+);
 
 }  // namespace sl

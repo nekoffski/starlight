@@ -4,6 +4,7 @@
 #include "DemoRunner.hh"
 #include "demo/MaterialDemo.hh"
 #include "demo/ModelImportDemo.hh"
+#include "demo/OrbitingLightsDemo.hh"
 #include "demo/PointLightDemo.hh"
 #include "demo/ShadowDemo.hh"
 
@@ -18,6 +19,9 @@ int main(int argc, char** argv) {
         if (demo == "material") {
             return DemoRunner::run<MaterialDemo>();
         }
+        if (demo == "orbiting-lights") {
+            return DemoRunner::run<OrbitingLightsDemo>();
+        }
         if (demo == "point-light") {
             return DemoRunner::run<PointLightDemo>();
         }
@@ -26,6 +30,7 @@ int main(int argc, char** argv) {
         }
     }
 
-    std::cerr << "Usage: starlight-sandbox [material|point-light|shadow]\n";
+    std::cerr << "Usage: starlight-sandbox "
+                 "[material|point-light|orbiting-lights|shadow]\n";
     return 1;
 }

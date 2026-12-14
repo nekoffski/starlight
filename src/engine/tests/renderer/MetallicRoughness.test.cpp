@@ -261,7 +261,9 @@ TEST(MetallicRoughness, RendersDirectLightForOpaqueMaterials) {
     const ShaderResourceDependencies sampledResources{
         .textures = {*white}, .samplers = {*sampler}
     };
-    const auto check = [&](const LightingCase& sample) {
+    const auto check = [&](const LightingCase& sample,
+                           Config::Renderer config = {},
+                           bool fillLists = false) {
         SCOPED_TRACE(sample.label);
         RenderRequest request{
             .scene =
@@ -277,7 +279,26 @@ TEST(MetallicRoughness, RendersDirectLightForOpaqueMaterials) {
                 })
             );
         }
-        const auto frame = ForwardRenderPath{}.prepare(std::move(request), {});
+        if (fillLists) {
+            // Split each reference light across the first and last entries.
+            // Skipping either end changes the expected linear pixel value.
+            request.scene.directionalLights.resize(
+                config.maxDirectionalLights,
+                std::make_shared<const DirectionalLight>(
+                    DirectionalLight{.intensity = 0}
+                )
+            );
+            request.scene.directionalLights.back() =
+                request.scene.directionalLights.front();
+            request.scene.pointLights.resize(
+                config.maxPointLights, PointLight{.intensity = 0}
+            );
+            request.scene.pointLights.back() =
+                request.scene.pointLights.front();
+        }
+        const auto frame = ForwardRenderPath{}.prepare(
+            std::move(request), {.limits = ForwardLightLimits{config}}
+        );
         ASSERT_TRUE(frame) << frame.error().message();
         const DrawGroup item{
             .parameters = {
@@ -333,6 +354,20 @@ TEST(MetallicRoughness, RendersDirectLightForOpaqueMaterials) {
     }
     for (const auto& sample : pointCases) {
         check(sample);
+    }
+    auto mixed = pointAt(
+        "first and last lights plus emission", 1.0f, {111, 89, 153}, 0.5f
+    );
+    mixed.intensity = 0.25f;
+    mixed.surface.emissiveRadiance = {0.125f, 0.25f, 0.5f};
+    for (auto [dirs, points] :
+         {std::pair{8, 64}, std::pair{12, 64}, std::pair{8, 80},
+          std::pair{64, 128}}) {
+        SCOPED_TRACE(points);
+        Config::Renderer config;
+        config.maxDirectionalLights = dirs;
+        config.maxPointLights = points;
+        check(mixed, config, true);
     }
 }
 

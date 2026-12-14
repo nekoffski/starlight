@@ -4,10 +4,16 @@ Use C++23 and follow the conventions of the subsystem you are editing. Match an 
 
 ## Formatting and files
 
-- Use the repository's [`.clang-format`](../../.clang-format) and format the files you change. Keep braces on control-flow bodies. Match the surrounding spelling of logical operators. `make fmt-check` checks tracked C++ files. Check new, untracked files with `clang-format --dry-run --Werror <file>`.
+- Use the repository's [`.clang-format`](../../.clang-format) and format the files you change. Keep braces on control-flow bodies. `make fmt-check` checks tracked C++ files. Check new, untracked files with `clang-format --dry-run --Werror <file>`.
 - Use `.hh` for Starlight headers, `.cpp` for implementations, and `.test.cpp` for GoogleTest sources. Name files centered on a type after that type, as in `Scene.hh` and `Scene.cpp`. Register new compiled sources in the owning CMake target.
 - Use `#pragma once`. Put the matching header first in its `.cpp`, then follow the file's include grouping. Give headers their own dependencies and forward-declare a type when a declaration only needs an incomplete type.
 - Keep engine code in `sl`, demo code in `sl::sandbox`, and editor code in `sl::editor`. Use an unnamed namespace for file-local constants and free helpers with no natural owning type.
+
+## Expressions and control flow
+
+- Use `not` for logical negation. Keep `!=` for inequality.
+- Extract long `if` conditions into named `const bool` values that explain the decision. Keep simple checks inline. Preserve short-circuit evaluation when later checks depend on earlier ones.
+- Avoid magic constants. Derive counts and sizes from their source when possible. Otherwise, define a named constant beside the contract it describes and reuse it across callers and tests.
 
 ## Naming
 
@@ -30,6 +36,7 @@ Use C++23 and follow the conventions of the subsystem you are editing. Match an 
 - Use the types the API already speaks. Engine interfaces use types such as `u32`, `f32`, `Opt<T>`, and `Vec3f` where their width or meaning matters. Preserve the types expected by standard-library and platform APIs at their boundaries.
 - Give plain data descriptions meaningful member defaults and use designated initializers where field names clarify a call. `ColorAttachment` and `PointLight` are examples. Use a checked factory when callers need a validated object. `Model::create` checks nodes before constructing a model.
 - Use `enum class` for named modes and `std::variant` for alternatives with different payloads. `GltfMaterialMode` names import modes, and `SceneBackground` represents distinct background types.
+- Before choosing `Opt<T>`, ask what an empty value means. Use it for genuine absence, such as a pass with no depth attachment. If empty means “use another mode,” name that alternative explicitly. Keep mode-specific data in the corresponding variant alternative so callers cannot combine incompatible fields. For example, `DepthDestination` distinguishes `ScalarDepth` from `DepthArrayElement`. Only the latter carries an index and count.
 - Make mutability visible with `const`. Use a value when a call takes ownership of an object it can move into place, a `const` reference for a read-only object borrow, and `std::span<const T>` for a read-only contiguous range. Use `auto` where the initializer makes the type clear or its spelling adds no useful information.
 - Constrain templates where callers need to satisfy a specific interface. `GeometryVertex` checks that the vertex type is trivially copyable and provides the layout required by `GeometryDataBuilder`.
 

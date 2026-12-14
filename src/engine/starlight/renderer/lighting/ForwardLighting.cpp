@@ -21,8 +21,15 @@ constexpr DepthState depthWrite{
     .compare = DepthCompare::less, .writeEnabled = true
 };
 constexpr std::string_view shadowViewBlock = "shadowView";
-constexpr std::string_view shadowDepthBlock = "shadowDepth";
-constexpr std::string_view pointShadowDepthBlock = "pointShadowDepth";
+constexpr std::string_view shadowDepthBlock = "directionalShadowDepths";
+constexpr std::string_view shadowViewsBlock = "directionalShadowViews";
+using DirectionalViews =
+    std::array<Mat4f, ForwardDirectionalLightParameters::capacity>;
+using DirectionalDepths = std::array<
+    FrameDepthTextureIndex, ForwardDirectionalLightParameters::capacity>;
+using PointDepths =
+    std::array<FrameDepthTextureIndex, ForwardPointLightParameters::capacity>;
+constexpr std::string_view pointShadowDepthBlock = "pointShadowDepths";
 
 bool hasUniform(
     const ShaderDescription& shader, std::string_view name, u64 size
@@ -45,18 +52,14 @@ bool hasResourceArray(
 }
 
 bool hasDirectionalShadowBindings(const ShaderDescription& shader) {
-    return hasUniform(shader, shadowViewBlock, sizeof(Mat4f)) &&
-           hasUniform(
-               shader, shadowDepthBlock, sizeof(FrameDepthTextureIndex)
-           ) &&
+    return hasUniform(shader, shadowViewsBlock, sizeof(DirectionalViews)) &&
+           hasUniform(shader, shadowDepthBlock, sizeof(DirectionalDepths)) &&
            hasResourceArray(shader, ShaderResourceKind::depthTexture);
 }
 
 bool hasPointShadowBindings(const ShaderDescription& shader) {
     const bool pointBlocksMatch =
-        hasUniform(
-            shader, pointShadowDepthBlock, sizeof(FrameDepthTextureIndex)
-        ) &&
+        hasUniform(shader, pointShadowDepthBlock, sizeof(PointDepths)) &&
         hasUniform(
             shader, PointShadowParameters::blockName,
             sizeof(PointShadowParameters)
@@ -91,7 +94,7 @@ Result<ShadowReceiver> reflectShadowReceiver(
         );
     };
     const bool directional =
-        declares(shadowViewBlock) || declares(shadowDepthBlock);
+        declares(shadowViewsBlock) || declares(shadowDepthBlock);
     const bool point = declares(pointShadowDepthBlock) ||
                        declares(PointShadowParameters::blockName);
     const bool validDirectional =
@@ -189,15 +192,13 @@ PassPlan makeShadowPass(
     };
 }
 
-/// Describes the cube read and shader inputs after its six writers are
-/// scheduled.
-struct PointShadowBinding {
-    FrameDepthId depth;
+struct PointShadows {
+    std::vector<FrameDepthRead> reads;
     PointShadowParameters parameters;
 };
 
-Result<PointShadowBinding> appendPointShadow(
-    ForwardLightingPlan& plan, const PointLight& light,
+Result<FrameDepthRead> appendPointShadow(
+    ForwardLightingPlan& plan, u32 index, const PointLight& light,
     const ForwardPointShadowSettings& settings,
     const std::shared_ptr<const DrawGroupList>& casters
 ) {
@@ -226,8 +227,7 @@ Result<PointShadowBinding> appendPointShadow(
 
     const FrameDepthId id{plan.depthTextures.size()};
     plan.depthTextures.push_back(texture);
-    plan.resources.samplers.push_back(settings.sampler);
-    plan.sharedShadowPasses.reserve(projection->size());
+
     for (const auto& face : *projection) {
         const PassDepth depth{.target = CubeFaceDepth{id, face.face}};
         const auto view = ShaderParameterBlock::fromValue(
@@ -237,13 +237,9 @@ Result<PointShadowBinding> appendPointShadow(
             makeShadowPass("Point Shadow Face", depth, casters, view)
         );
     }
-    return PointShadowBinding{
-        .depth = id,
-        .parameters = {
-            .nearPlane = settings.nearPlane,
-            .receiverBias = settings.receiverBias,
-            .samplerIndex = settings.sampler.id,
-        },
+    return FrameDepthRead{
+        id, Str{pointShadowDepthBlock}, TextureShape::cube,
+        DepthArrayElement{index, ForwardPointLightParameters::capacity}
     };
 }
 
@@ -306,17 +302,21 @@ Result<ShadowReceivers> resolveShadowReceivers(
 
 struct LightingBlocks {
     ForwardDirectionalLightParameters directional;
-    std::array<ShaderParameterBlock, 3> parameters;
+    ForwardLightingBlocks parameters;
 };
 
-Result<LightingBlocks> prepareLightBlocks(const RenderScene& scene) {
-    const auto directional =
-        ForwardDirectionalLightParameters::fromLights(scene.directionalLights);
+Result<LightingBlocks> prepareLightBlocks(
+    const RenderScene& scene, ForwardLightLimits limits
+) {
+    const auto directional = ForwardDirectionalLightParameters::fromLights(
+        scene.directionalLights, limits.directional
+    );
     if (not directional) {
         return Error::unexpected(directional.error());
     }
-    const auto point =
-        ForwardPointLightParameters::fromLights(scene.pointLights);
+    const auto point = ForwardPointLightParameters::fromLights(
+        scene.pointLights, limits.point
+    );
     if (not point) {
         return Error::unexpected(point.error());
     }
@@ -331,7 +331,7 @@ Result<LightingBlocks> prepareLightBlocks(const RenderScene& scene) {
 
     return LightingBlocks{
         .directional = *directional,
-        .parameters = {
+        .parameters = std::array{
             ShaderParameterBlock::fromValue(
                 Str{ForwardDirectionalLightParameters::blockName}, *directional
             ),
@@ -339,6 +339,12 @@ Result<LightingBlocks> prepareLightBlocks(const RenderScene& scene) {
                 Str{ForwardPointLightParameters::blockName}, *point
             ),
             ShaderParameterBlock::fromValue("diffuseIrradiance", irradiance),
+            ShaderParameterBlock::fromValue(
+                "forwardLightCounts", Vec4u{
+                                          u32(scene.directionalLights.size()),
+                                          u32(scene.pointLights.size()), 0, 0
+                                      }
+            ),
         },
     };
 }
@@ -397,36 +403,48 @@ ReceiverInputs selectShadowReceivers(
 
 Result<void> appendDirectionalShadows(
     ForwardLightingPlan& plan, std::span<const RenderView> views,
-    const Vec3f& directionTo, const ForwardShadowSettings& settings,
+    const ForwardDirectionalLightParameters& lights,
+    std::span<const u32> indices, const ForwardShadowSettings& settings,
     const std::shared_ptr<const DrawGroupList>& casters
 ) {
     const DepthTextureDescription texture{
-        .width = settings.resolution,
-        .height = settings.resolution,
+        .width = settings.resolution, .height = settings.resolution
     };
-    for (const auto& [view, lighting] : std::views::zip(views, plan.views)) {
+    if (const auto r = texture.validate(); not r) {
+        return r;
+    }
+    for (auto [view, lighting] : std::views::zip(views, plan.views)) {
         if (not view.camera) {
             continue;
         }
-        const auto projection = DirectionalShadowProjection::fit(
-            *view.camera, directionTo, settings.coverage
-        );
-        if (not projection) {
-            return Error::unexpected(projection.error());
+        DirectionalViews matrices{};
+        for (auto index : indices) {
+            const auto projection = DirectionalShadowProjection::fit(
+                *view.camera, Vec3f{lights.lights[index]}, settings.coverage
+            );
+            if (not projection) {
+                return Error::unexpected(projection.error());
+            }
+            const FrameDepthId id{plan.depthTextures.size()};
+            plan.depthTextures.push_back(texture);
+            matrices[index] = *projection;
+            lighting.shadowPasses.push_back(makeShadowPass(
+                "Directional Shadow Pass", PassDepth{.target = Depth2D{id}},
+                casters,
+                ShaderParameterBlock::fromValue(
+                    Str{shadowViewBlock}, *projection
+                )
+            ));
+            lighting.shadowReads.push_back(
+                {id, Str{shadowDepthBlock}, TextureShape::texture2D,
+                 DepthArrayElement{
+                     index, ForwardDirectionalLightParameters::capacity
+                 }}
+            );
         }
-        if (const auto r = texture.validate(); not r) {
-            return r;
-        }
-        const FrameDepthId id{plan.depthTextures.size()};
-        plan.depthTextures.push_back(texture);
-        auto shadowView =
-            ShaderParameterBlock::fromValue(Str{shadowViewBlock}, *projection);
-        lighting.shadowPass = makeShadowPass(
-            "Directional Shadow Pass", PassDepth{.target = Depth2D{id}},
-            casters, shadowView
+        lighting.parameters.push_back(
+            ShaderParameterBlock::fromValue(Str{shadowViewsBlock}, matrices)
         );
-        lighting.parameters.push_back(std::move(shadowView));
-        lighting.shadowReads.push_back({id, Str{shadowDepthBlock}});
     }
     return {};
 }
@@ -445,59 +463,61 @@ void useDrawsForAllViews(
 
 void completeShadowInputs(
     ForwardLightingPlan& plan, std::vector<DrawGroup>&& groups,
-    const ShadowReceivers& receivers, const Opt<PointShadowBinding>& point,
+    const ShadowReceivers& receivers, const PointShadows& points,
     bool hasDirectionalShadow
 ) {
     const auto hasDirectionalPass = [](const ForwardViewLighting& view) {
-        return view.shadowPass.has_value();
+        return not view.shadowPasses.empty();
     };
     // Only camera-less views need the original shaders when the frame uses
     // directional shadows alone.
     std::shared_ptr<const DrawGroupList> ordinary;
-    if (not point && not std::ranges::all_of(plan.views, hasDirectionalPass)) {
+    const bool needsOrdinaryDraws =
+        points.reads.empty() &&
+        not std::ranges::all_of(plan.views, hasDirectionalPass);
+    if (needsOrdinaryDraws) {
         ordinary = std::make_shared<const DrawGroupList>(groups);
     }
 
     const auto inputs = selectShadowReceivers(
         groups, receivers, plan.resources, hasDirectionalShadow,
-        point.has_value()
+        not points.reads.empty()
     );
     const auto shadowed =
         std::make_shared<const DrawGroupList>(std::move(groups));
     for (auto& lighting : plan.views) {
-        if (not lighting.shadowPass && not point) {
+        if (lighting.shadowPasses.empty() && points.reads.empty()) {
             lighting.draws = ordinary;
             continue;
         }
         lighting.draws = shadowed;
-        if (not lighting.shadowPass && inputs.directional) {
+        if (lighting.shadowPasses.empty() && inputs.directional) {
             lighting.parameters.push_back(
                 ShaderParameterBlock::fromValue(
-                    Str{shadowViewBlock}, Mat4f{1.0f}
+                    Str{shadowViewsBlock}, DirectionalViews{}
                 )
             );
             lighting.parameters.push_back(
-                depthTextureParameter(shadowDepthBlock)
+                ShaderParameterBlock::fromValue(
+                    Str{shadowDepthBlock}, DirectionalDepths{}
+                )
             );
         }
 
         if (not inputs.point) {
             continue;
         }
-        const auto pointParameters =
-            point ? point->parameters : PointShadowParameters{};
         lighting.parameters.push_back(
             ShaderParameterBlock::fromValue(
-                Str{PointShadowParameters::blockName}, pointParameters
+                Str{PointShadowParameters::blockName}, points.parameters
             )
         );
-        if (point) {
-            lighting.shadowReads.push_back(
-                {point->depth, Str{pointShadowDepthBlock}, TextureShape::cube}
-            );
-        } else {
+        lighting.shadowReads.append_range(points.reads);
+        if (points.reads.empty()) {
             lighting.parameters.push_back(
-                depthTextureParameter(pointShadowDepthBlock)
+                ShaderParameterBlock::fromValue(
+                    Str{pointShadowDepthBlock}, PointDepths{}
+                )
             );
         }
     }
@@ -507,10 +527,10 @@ void completeShadowInputs(
 
 Result<ForwardLightingPlan> planForwardLighting(
     RenderScene&& scene, std::span<const RenderView> views,
-    const ForwardLightingMode& mode,
-    const RenderPath::ShaderLookup& lookupShader
+    const ForwardLightingMode& mode, const RenderPath::PrepareContext& context
 ) {
-    auto blocks = prepareLightBlocks(scene);
+    const auto& lookupShader = context.lookupShader;
+    auto blocks = prepareLightBlocks(scene, context.limits);
     if (not blocks) {
         return Error::unexpected(blocks.error());
     }
@@ -526,14 +546,35 @@ Result<ForwardLightingPlan> planForwardLighting(
         return plan;
     }
 
-    const bool wantsDirectionalShadow = blocks->directional.intensity > 0.0f &&
-                                        std::ranges::any_of(views, hasCamera);
-    const bool wantsPointShadow = settings->point && not views.empty() &&
-                                  not scene.pointLights.empty() &&
-                                  scene.pointLights.front().castsShadows &&
-                                  scene.pointLights.front().intensity > 0.0f;
-    if ((not wantsDirectionalShadow && not wantsPointShadow) ||
-        not hasShadowDrawCandidates(scene.drawGroups, *settings)) {
+    // Keep source indices stable so a skipped light leaves its own slot
+    // unavailable.
+    std::vector<u32> directional;
+    std::vector<u32> points;
+    if (std::ranges::any_of(views, hasCamera)) {
+        for (u32 i = 0; i < scene.directionalLights.size() &&
+                        directional.size() < context.limits.directionalShadows;
+             ++i) {
+            if (scene.directionalLights[i]->intensity > 0) {
+                directional.push_back(i);
+            }
+        }
+    }
+    if (settings->point && not views.empty()) {
+        for (u32 i = 0; i < scene.pointLights.size() &&
+                        points.size() < context.limits.pointShadows;
+             ++i) {
+            const auto& light = scene.pointLights[i];
+            if (light.castsShadows && light.intensity > 0) {
+                points.push_back(i);
+            }
+        }
+    }
+    const bool wantsDirectionalShadow = not directional.empty();
+    const bool wantsPointShadow = not points.empty();
+    const bool needsShadows =
+        (wantsDirectionalShadow || wantsPointShadow) &&
+        hasShadowDrawCandidates(scene.drawGroups, *settings);
+    if (not needsShadows) {
         useDrawsForAllViews(plan, std::move(scene.drawGroups));
         return plan;
     }
@@ -564,27 +605,38 @@ Result<ForwardLightingPlan> planForwardLighting(
     const auto casterDraws =
         std::make_shared<const DrawGroupList>(std::move(*casters));
 
-    Opt<PointShadowBinding> point;
+    PointShadows shadows;
     if (renderPointShadow) {
-        const auto shadow = appendPointShadow(
-            plan, scene.pointLights.front(), *settings->point, casterDraws
-        );
-        if (not shadow) {
-            return Error::unexpected(shadow.error());
+        plan.resources.samplers.push_back(settings->point->sampler);
+        shadows.parameters = {
+            .nearPlane = settings->point->nearPlane,
+            .receiverBias = settings->point->receiverBias,
+            .samplerIndex = settings->point->sampler.id
+        };
+        plan.sharedShadowPasses.reserve(points.size() * cubeFaceCount);
+        for (auto index : points) {
+            auto shadow = appendPointShadow(
+                plan, index, scene.pointLights[index], *settings->point,
+                casterDraws
+            );
+            if (not shadow) {
+                return Error::unexpected(shadow.error());
+            }
+            shadows.reads.push_back(std::move(*shadow));
         }
-        point = *shadow;
     }
     if (fitDirectionalShadows) {
-        const auto directional = appendDirectionalShadows(
-            plan, views, blocks->directional.directionTo, *settings, casterDraws
+        const auto result = appendDirectionalShadows(
+            plan, views, blocks->directional, directional, *settings,
+            casterDraws
         );
-        if (not directional) {
-            return Error::unexpected(directional.error());
+        if (not result) {
+            return Error::unexpected(result.error());
         }
     }
 
     completeShadowInputs(
-        plan, std::move(scene.drawGroups), *receivers, point,
+        plan, std::move(scene.drawGroups), *receivers, shadows,
         fitDirectionalShadows
     );
     return plan;

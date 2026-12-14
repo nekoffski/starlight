@@ -4,6 +4,7 @@ add_executable(starlight-sandbox
     MaterialScene.cpp
     demo/MaterialDemo.cpp
     demo/ModelImportDemo.cpp
+    demo/OrbitingLightsDemo.cpp
     demo/PointLightDemo.cpp
     demo/ShadowDemo.cpp
     demo/SkyboxAssets.cpp

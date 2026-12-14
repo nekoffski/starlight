@@ -1,8 +1,9 @@
-struct ForwardPointLightParameters {
+struct PointLightRecord {
     float4 positionAndRange;
     float4 colorAndIntensity;
 };
 
+struct ForwardPointLightParameters { PointLightRecord lights[128]; };
 ConstantBuffer<ForwardPointLightParameters> forwardPointLight;
 
 static const float minimumPointDistanceSquared = 0.0001;

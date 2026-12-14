@@ -8,7 +8,7 @@
 | `docs/public/` | Other publishable material, such as user guides and tutorials. Use `docs/public/README.md` to list the published pages in reading order. |
 | `docs/agents/` | Agent instructions, implementation rules, and runbooks. |
 | `docs/build.md` | Shared build, test, and sandbox instructions. |
-| `docs/todo.md` | Deferred work and open follow-ups agreed with the operator. |
+| `docs/todo.md` | Concrete code improvements the operator agrees to defer. |
 
 Keep one canonical page for each topic. Extend the existing page if it answers the same reader question. Give a new page a lowercase, hyphenated filename and add it to the relevant index when it becomes part of the published guide.
 
@@ -37,6 +37,6 @@ Add a diagram when the reader needs to see a relationship, a handoff, or an orde
 
 ## When to update pages
 
-- Update documentation and diagrams only when the operator explicitly requests it. If implementation changes make a page or diagram inaccurate, tell the operator which claim is affected and why. Record a follow-up in [docs/todo.md](../todo.md) when the operator chooses to defer it.
+- Update documentation and diagrams only when the operator explicitly requests it. If implementation changes make a page or diagram inaccurate, tell the operator which claim is affected and why. If the operator defers the documentation update, mention the discrepancy in the handoff.
 - When asked to update a page, verify changed claims against the implementation, its callers, and tests for the relevant behavior. Update the affected prose and diagrams together so they describe the same behavior.
 - Check that names and arrow directions agree with the code and that local links resolve. Preview Markdown and diagrams after editing. When exporting the PDF, check chapter order, links, captions, and page breaks in the exported document.
