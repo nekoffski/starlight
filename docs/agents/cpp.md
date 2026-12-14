@@ -23,7 +23,14 @@ Use C++23 and follow the conventions of the subsystem you are editing. Match an 
 | Functions, public fields, locals, constants, and enum values | lowerCamelCase | `addPointLight`, `entityToWorld`, `frameSlotRetryDelay`, `noPendingFrame` |
 | Private data members | `m_` followed by lowerCamelCase | `m_registry`, `m_pendingFrames` |
 
-- Use the subsystem's vocabulary. Name predicates as questions, such as `hasPendingFrames`. Include units and coordinate spaces when they affect interpretation, as in `pitchRadians` and `entityToWorld`.
+- Use the subsystem's vocabulary. Include units and coordinate spaces when they affect interpretation, as in `pitchRadians` and `entityToWorld`.
+
+### Accessors, setters, and predicates
+
+- Name a property getter after the property, without a `get` prefix. Examples include `pose()`, `projection()`, `drawableSize()`, and `viewMatrix()`. This applies to stored and derived properties.
+- Use `set<Property>(value)` to assign a specific value, as in `setPose(pose)` and `setProjection(projection)`. A setter can validate its input and update dependent state. Use a verb that describes the operation when the caller requests a change relative to the current state or a lifecycle action, as in `orbit(delta)`, `clearSkybox()`, or `attachSurface(provider)`.
+- Name a read-only boolean query as an affirmative question. Use `is` for state or classification, `has` for presence, and `can` for capability. Use a domain verb or established vocabulary where it reads naturally, as in `castsShadows()`, `contains(id)`, and `empty()`. For a writable boolean state, pair names such as `isBloomEnabled()` and `setBloomEnabled(bool)` by keeping the same property words.
+- Use a verb that explains how a lookup or read behaves. Prefer `find<Property>(key)` when a miss is an ordinary result. Preserve established generic access conventions such as the entity API's `find<T>()`, `read<T>()`, and `get<T>()`, which distinguish optional, checked, and required access. Name operations that return success after doing work for the work they perform, as in `submit(command)`.
 
 ## Comments
 
@@ -42,8 +49,10 @@ Use C++23 and follow the conventions of the subsystem you are editing. Match an 
 
 ## Static helpers and factories
 
-- Prefer a private `static` member for an implementation helper that belongs to a class and needs no instance state. Group related public stateless operations under a focused type, as `ProceduralGeometry` does.
-- Give a dedicated helper type a name that describes its role. Use `kc::StaticClass` to make the helper non-instantiable. Call through the helper type and name the receiving variable for the object the call produces.
+- Put a stateless operation on the type that owns its contract. Use a private `static` member when it is an implementation detail of that type.
+- Group related stateless operations declared in a header as public static members of their owning type. When there is no existing owner, use a focused type derived from `kc::StaticClass`, as `ProceduralGeometry` does. This rule also applies to internal headers and declarations in a `details` namespace.
+- Name a dedicated helper type for its responsibility. Call through the type and name the receiving variable for the object the call produces.
+- Use a free function when the calling convention needs a non-member, such as an ADL customization point. Keep file-local helpers with no natural owner in an unnamed namespace.
 - Use `Type::create()` or `Type::make()` for a factory that produces `Type`, including an owning reference or a `Result` wrapping it. When a helper produces a different object, name that output in the operation. For example, `Skybox::make()` reads as a factory for a skybox. `SkyboxHelper::createDraw()` tells the caller to expect a draw, which can be named `skyboxDraw` at the call site.
 
 ## Ownership and lifetime
