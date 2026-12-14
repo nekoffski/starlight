@@ -3,12 +3,16 @@
 #include <DockManager.h>
 #include <DockWidget.h>
 
+#include <QLabel>
 #include <QMenu>
 #include <QPlainTextEdit>
 #include <QTimer>
-#include <QTreeView>
 #include <QVBoxLayout>
 #include <array>
+#include <utility>
+
+#include "panels/InspectorWidget.hh"
+#include "panels/OutlinerWidget.hh"
 
 namespace sl::editor {
 namespace {
@@ -38,8 +42,13 @@ const auto dockStyle = QStringLiteral(R"(
 
 }  // namespace
 
-Workspace::Workspace(const QVariantMap& savedLayout, QWidget* parent)
-    : QWidget(parent) {
+Workspace::Workspace(
+    SceneSession& session, const QVariantMap& savedLayout,
+    ViewportFactory createPrimaryViewport, QWidget* parent
+)
+    : QWidget(parent),
+      m_session(session),
+      m_createPrimaryViewport(std::move(createPrimaryViewport)) {
     auto* hostLayout = new QVBoxLayout(this);
     hostLayout->setContentsMargins(0, 0, 0, 0);
     using DockManager = ads::CDockManager;
@@ -69,13 +78,12 @@ void Workspace::buildDefaultLayout() {
     m_docks->setStyleSheet(dockStyle);
     layout()->addWidget(m_docks);
 
-    auto* sceneView = new QTreeView;
-    sceneView->setHeaderHidden(true);
-    sceneView->setFrameShape(QFrame::NoFrame);
-    auto* outliner =
-        makePanel(outlinerId, QStringLiteral("Outliner"), sceneView);
-    auto* inspector =
-        makePanel(inspectorId, QStringLiteral("Inspector"), new QWidget);
+    auto* outliner = makePanel(
+        outlinerId, QStringLiteral("Outliner"), new OutlinerWidget(m_session)
+    );
+    auto* inspector = makePanel(
+        inspectorId, QStringLiteral("Inspector"), new InspectorWidget(m_session)
+    );
     auto* messages = new QPlainTextEdit;
     messages->setReadOnly(true);
     messages->setFrameShape(QFrame::NoFrame);
@@ -108,16 +116,28 @@ ads::CDockWidget* Workspace::makePanel(
 }
 
 ads::CDockWidget* Workspace::makeViewport(int number) {
-    const auto title = number == 1 ? QStringLiteral("Perspective")
-                                   : QStringLiteral("Viewport %1").arg(number);
-    auto* content = new QWidget;
-    content->setStyleSheet(QStringLiteral("background: #191c21;"));
-    auto* panel = makePanel(viewportId(number), title, content);
-    if (number != 1) {
-        panel->setFeature(
-            ads::CDockWidget::DockWidgetAlwaysCloseAndDelete, true
+    if (number == 1) {
+        if (m_createPrimaryViewport) {
+            return makePanel(
+                viewportId(number), QStringLiteral("Perspective"),
+                m_createPrimaryViewport(this)
+            );
+        }
+        auto* unavailable = new QLabel(
+            QStringLiteral("Perspective rendering needs macOS and Metal")
+        );
+        unavailable->setAlignment(Qt::AlignCenter);
+        unavailable->setWordWrap(true);
+        return makePanel(
+            viewportId(number), QStringLiteral("Perspective"), unavailable
         );
     }
+    auto* content = new QWidget;
+    content->setStyleSheet(QStringLiteral("background: #191c21;"));
+    auto* panel = makePanel(
+        viewportId(number), QStringLiteral("Viewport %1").arg(number), content
+    );
+    panel->setFeature(ads::CDockWidget::DockWidgetAlwaysCloseAndDelete, true);
     return panel;
 }
 

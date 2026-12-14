@@ -8,7 +8,10 @@ namespace sl::editor {
 
 class MainWindow final : public QMainWindow {
    public:
-    MainWindow();
+    explicit MainWindow(
+        SceneSession& session,
+        Workspace::ViewportFactory createPrimaryViewport = {}
+    );
 
    protected:
     void closeEvent(QCloseEvent* event) override;

@@ -112,6 +112,10 @@ TEST(Application, UsesTheSuppliedWindowSizeAndTargetForDrawing) {
             const auto draw = app.draw(renderWindow, scene, camera, options);
             ASSERT_TRUE(draw);
             EXPECT_EQ(*draw, DrawOutcome::zeroDrawableSize);
+            const auto externalDraw =
+                app.draw(renderWindow.target, size, scene, camera, options);
+            ASSERT_TRUE(externalDraw);
+            EXPECT_EQ(*externalDraw, *draw);
         }
     }
 
@@ -124,6 +128,12 @@ TEST(Application, UsesTheSuppliedWindowSizeAndTargetForDrawing) {
     const auto hdrDraw = app.draw(renderWindow, scene, camera, hdr);
     ASSERT_FALSE(hdrDraw);
     EXPECT_EQ(hdrDraw.error().message(), "Invalid required frame drawable");
+
+    const auto externalDraw =
+        app.draw(renderWindow.target, window.drawable, scene, camera);
+    ASSERT_FALSE(externalDraw);
+    EXPECT_EQ(externalDraw.error().code(), draw.error().code());
+    EXPECT_EQ(externalDraw.error().message(), draw.error().message());
 }
 
 }  // namespace

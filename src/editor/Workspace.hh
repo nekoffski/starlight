@@ -2,6 +2,7 @@
 
 #include <QVariantMap>
 #include <QWidget>
+#include <functional>
 
 class QMenu;
 
@@ -12,10 +13,15 @@ class CDockWidget;
 
 namespace sl::editor {
 
+class SceneSession;
+
 class Workspace final : public QWidget {
    public:
+    using ViewportFactory = std::function<QWidget*(QWidget*)>;
+
     explicit Workspace(
-        const QVariantMap& savedLayout, QWidget* parent = nullptr
+        SceneSession& session, const QVariantMap& savedLayout,
+        ViewportFactory createPrimaryViewport = {}, QWidget* parent = nullptr
     );
 
     void addViewport();
@@ -32,6 +38,8 @@ class Workspace final : public QWidget {
     void sizeDefaultLayout();
     bool restoreLayout(const QVariantMap& savedLayout);
 
+    SceneSession& m_session;
+    ViewportFactory m_createPrimaryViewport;
     ads::CDockManager* m_docks{};
 };
 

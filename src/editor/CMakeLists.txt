@@ -1,19 +1,52 @@
 find_package(Qt6 CONFIG REQUIRED COMPONENTS Widgets)
 find_package(qtadvanceddocking-qt6 CONFIG REQUIRED)
 
-add_executable(starlight-editor
-    main.cpp
-    MainWindow.cpp
-    MainWindow.hh
+add_library(starlight-editor-widgets STATIC
     Workspace.cpp
-    Workspace.hh
+    panels/InspectorWidget.cpp
+    panels/OutlinerWidget.cpp
+    scene/SceneSession.cpp
+    scene/SceneSession.hh
+    viewport/ViewportCamera.cpp
 )
-target_link_libraries(starlight-editor PRIVATE Qt6::Widgets ads::qtadvanceddocking-qt6)
+target_include_directories(starlight-editor-widgets PUBLIC .)
+target_link_libraries(starlight-editor-widgets PUBLIC starlight Qt6::Widgets ads::qtadvanceddocking-qt6)
+set_target_properties(starlight-editor-widgets PROPERTIES AUTOMOC ON)
+if(NOT TARGET Qt6::moc)
+    # Conan CMakeDeps exports the Qt libraries but omits their host tool targets.
+    find_program(SL_QT_MOC NAMES moc
+        HINTS "${SL_QT_PLUGIN_DIR}/../libexec" "${SL_QT_PLUGIN_DIR}/../bin"
+        REQUIRED
+    )
+    string(REPLACE "." ";" qt_version "${Qt6_VERSION_STRING}")
+    list(GET qt_version 0 Qt6Core_VERSION_MAJOR)
+    list(GET qt_version 1 Qt6Core_VERSION_MINOR)
+    set_target_properties(starlight-editor-widgets PROPERTIES AUTOMOC_EXECUTABLE "${SL_QT_MOC}")
+endif()
+
+add_executable(starlight-editor main.cpp MainWindow.cpp)
+target_link_libraries(starlight-editor PRIVATE starlight-editor-widgets)
+target_compile_definitions(starlight-editor PRIVATE SL_EDITOR_ASSET_DIR="${PROJECT_SOURCE_DIR}/assets")
 
 if(APPLE)
+    enable_language(OBJCXX)
+    find_library(APPKIT_FRAMEWORK AppKit REQUIRED)
+    find_library(QUARTZ_CORE_FRAMEWORK QuartzCore REQUIRED)
+    find_library(METAL_FRAMEWORK Metal REQUIRED)
+    target_sources(starlight-editor PRIVATE
+        viewport/MetalViewportSurface.mm
+        viewport/ViewportWidget.cpp
+    )
+    target_compile_options(starlight-editor PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
+    target_link_libraries(starlight-editor PRIVATE
+        ${APPKIT_FRAMEWORK} ${QUARTZ_CORE_FRAMEWORK} ${METAL_FRAMEWORK}
+    )
     set_target_properties(starlight-editor PROPERTIES
         MACOSX_BUNDLE TRUE
         MACOSX_BUNDLE_BUNDLE_NAME "Starlight Editor"
+        OBJCXX_STANDARD 23
+        OBJCXX_STANDARD_REQUIRED TRUE
+        OBJCXX_EXTENSIONS OFF
     )
 endif()
 
@@ -30,12 +63,12 @@ endif()
 if(BUILD_TESTING)
     find_package(GTest CONFIG REQUIRED)
     add_executable(starlight-editor-workspace-tests
+        tests/SceneSession.test.cpp
+        tests/ViewportCamera.test.cpp
         tests/Workspace.test.cpp
-        Workspace.cpp
     )
-    target_include_directories(starlight-editor-workspace-tests PRIVATE .)
     target_link_libraries(starlight-editor-workspace-tests PRIVATE
-        Qt6::Widgets ads::qtadvanceddocking-qt6 GTest::gtest
+        starlight-editor-widgets GTest::gtest
     )
     add_test(NAME starlight-editor-workspace COMMAND starlight-editor-workspace-tests)
     set_tests_properties(starlight-editor-workspace PROPERTIES

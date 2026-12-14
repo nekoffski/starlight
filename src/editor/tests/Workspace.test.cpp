@@ -4,12 +4,22 @@
 #include <gtest/gtest.h>
 
 #include <QApplication>
+#include <QLabel>
+#include <QMenu>
+#include <QPushButton>
+#include <QToolButton>
+#include <QTreeView>
+#include <QTreeWidget>
+#include <algorithm>
+
+#include "scene/SceneSession.hh"
 
 namespace sl::editor {
 namespace {
 
 TEST(WorkspaceLayout, OpensPanelsAroundOneViewport) {
-    Workspace workspace{{}};
+    SceneSession session;
+    Workspace workspace{session, {}};
     workspace.resize(1200, 760);
     workspace.show();
     QApplication::processEvents();
@@ -44,7 +54,8 @@ TEST(WorkspaceLayout, OpensPanelsAroundOneViewport) {
 }
 
 TEST(WorkspaceLayout, RestoresSplitAndFloatingViewports) {
-    Workspace workspace{{}};
+    SceneSession session;
+    Workspace workspace{session, {}};
     workspace.resize(1200, 760);
     workspace.show();
     QApplication::processEvents();
@@ -60,7 +71,7 @@ TEST(WorkspaceLayout, RestoresSplitAndFloatingViewports) {
     QApplication::processEvents();
     ASSERT_TRUE(third->isInFloatingContainer());
 
-    Workspace restored{workspace.saveLayout()};
+    Workspace restored{session, workspace.saveLayout()};
     restored.resize(1200, 760);
     restored.show();
     QApplication::processEvents();
@@ -93,15 +104,73 @@ TEST(WorkspaceLayout, RestoresSplitAndFloatingViewports) {
 }
 
 TEST(WorkspaceLayout, ResetsWhenSavedDockStateIsInvalid) {
-    Workspace workspace{{
-        {QStringLiteral("dockState"), QByteArray{"invalid state"}},
-        {QStringLiteral("viewports"),
-         QStringList{QStringLiteral("viewport-2")}},
-    }};
+    SceneSession session;
+    Workspace workspace{
+        session,
+        {
+            {QStringLiteral("dockState"), QByteArray{"invalid state"}},
+            {QStringLiteral("viewports"),
+             QStringList{QStringLiteral("viewport-2")}},
+        }
+    };
     auto* docks = workspace.findChild<ads::CDockManager*>();
     ASSERT_NE(docks, nullptr);
     EXPECT_EQ(docks->dockWidgetsMap().size(), 4);
     EXPECT_EQ(docks->findDockWidget(QStringLiteral("viewport-2")), nullptr);
+}
+
+TEST(WorkspaceAuthoring, EditsTheSelectedEntityAcrossLayoutReset) {
+    SceneSession session;
+    Workspace workspace{session, {}};
+    auto* create =
+        workspace.findChild<QPushButton*>(QStringLiteral("addEntity"));
+    ASSERT_NE(create, nullptr);
+    create->click();
+    const auto first = session.selectedEntity();
+    ASSERT_TRUE(first);
+    create->click();
+    ASSERT_EQ(session.entities().size(), 2);
+    ASSERT_NE(session.selectedEntity(), first);
+
+    auto* outliner =
+        workspace.findChild<QTreeView*>(QStringLiteral("sceneEntities"));
+    ASSERT_NE(outliner, nullptr);
+    outliner->selectionModel()->select(
+        outliner->model()->index(0, 0), QItemSelectionModel::ClearAndSelect
+    );
+    EXPECT_EQ(session.selectedEntity(), first);
+    auto* add =
+        workspace.findChild<QToolButton*>(QStringLiteral("addComponent"));
+    ASSERT_NE(add, nullptr);
+    const auto actions = add->menu()->actions();
+    const auto pointAction =
+        std::ranges::find_if(actions, [](const QAction* action) {
+            return action->text() == QStringLiteral("Point Light");
+        });
+    ASSERT_NE(pointAction, actions.end());
+    auto* point = *pointAction;
+    ASSERT_TRUE(point->isEnabled());
+    point->trigger();
+    EXPECT_FALSE(point->isEnabled());
+    EXPECT_TRUE(first->read<PointLightComponent>());
+    EXPECT_FALSE(session.entities().back().read<PointLightComponent>());
+
+    workspace.resetLayout();
+    EXPECT_EQ(session.selectedEntity(), first);
+    auto* components =
+        workspace.findChild<QTreeWidget*>(QStringLiteral("sceneComponents"));
+    ASSERT_NE(components, nullptr);
+    ASSERT_EQ(components->topLevelItemCount(), 2);
+    EXPECT_EQ(
+        components->topLevelItem(1)->text(0), QStringLiteral("Point Light")
+    );
+    outliner = workspace.findChild<QTreeView*>(QStringLiteral("sceneEntities"));
+    ASSERT_NE(outliner, nullptr);
+    outliner->selectionModel()->clearSelection();
+    EXPECT_FALSE(session.selectedEntity());
+    add = workspace.findChild<QToolButton*>(QStringLiteral("addComponent"));
+    ASSERT_NE(add, nullptr);
+    EXPECT_FALSE(add->isEnabled());
 }
 
 }  // namespace

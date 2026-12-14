@@ -7,6 +7,7 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QSettings>
+#include <utility>
 
 namespace sl::editor {
 namespace {
@@ -15,10 +16,13 @@ const auto workspaceLayoutKey = QStringLiteral("workspace/layout");
 
 }  // namespace
 
-MainWindow::MainWindow()
-    : m_workspace(
-          new Workspace(QSettings{}.value(workspaceLayoutKey).toMap(), this)
-      ) {
+MainWindow::MainWindow(
+    SceneSession& session, Workspace::ViewportFactory createPrimaryViewport
+)
+    : m_workspace(new Workspace(
+          session, QSettings{}.value(workspaceLayoutKey).toMap(),
+          std::move(createPrimaryViewport), this
+      )) {
     setWindowTitle(QGuiApplication::applicationDisplayName());
     resize(1200, 760);
     setCentralWidget(m_workspace);

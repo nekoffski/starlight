@@ -83,11 +83,25 @@ Result<DrawOutcome> Application::draw(
     log::expect(
         SDL_IsMainThread(), "Application drawing requires the main thread"
     );
-    const auto size = renderWindow.window.drawableSize();
-    if (size.x == 0 || size.y == 0) {
+    return draw(
+        renderWindow.target, renderWindow.window.drawableSize(), scene, camera,
+        options
+    );
+}
+
+Result<DrawOutcome> Application::draw(
+    SurfaceHandle target, Vec2u drawableSize, const Scene& scene,
+    const Camera& camera, const DrawOptions& options
+) {
+    log::expect(
+        m_thread == std::this_thread::get_id(),
+        "Application drawing requires the owning thread"
+    );
+    if (drawableSize.x == 0 || drawableSize.y == 0) {
         return DrawOutcome::zeroDrawableSize;
     }
-    const auto matrices = camera.matrices(f32(size.x) / f32(size.y));
+    const auto matrices =
+        camera.matrices(f32(drawableSize.x) / f32(drawableSize.y));
     if (not matrices) {
         return Error::unexpected(matrices.error());
     }
@@ -95,9 +109,9 @@ Result<DrawOutcome> Application::draw(
     const auto request = RenderRequestBuilder{}
                              .setScene(scene)
                              .addView(
-                                 {.target = renderWindow.target,
+                                 {.target = target,
                                   .camera = *matrices,
-                                  .drawableSize = size}
+                                  .drawableSize = drawableSize}
                              )
                              .setClearColor(options.clearColor)
                              .build();

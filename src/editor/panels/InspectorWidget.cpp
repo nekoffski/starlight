@@ -1,0 +1,179 @@
+#include "InspectorWidget.hh"
+
+#include <QLabel>
+#include <QMenu>
+#include <QToolButton>
+#include <QTreeWidget>
+#include <QVBoxLayout>
+#include <array>
+
+#include "scene/SceneSession.hh"
+
+namespace sl::editor {
+namespace {
+
+struct ComponentAction {
+    ComponentKind kind;
+    QString label;
+};
+
+const std::array componentActions{
+    ComponentAction{ComponentKind::transform, QStringLiteral("Transform")},
+    ComponentAction{ComponentKind::model, QStringLiteral("Model")},
+    ComponentAction{ComponentKind::pointLight, QStringLiteral("Point Light")},
+    ComponentAction{
+        ComponentKind::directionalLight, QStringLiteral("Directional Light")
+    },
+};
+
+QString number(f32 value) { return QString::number(value, 'g', 4); }
+
+QString vectorText(Vec3f value) {
+    return QStringLiteral("%1, %2, %3")
+        .arg(number(value.x), number(value.y), number(value.z));
+}
+
+void addProperty(
+    QTreeWidgetItem& section, const QString& label, const QString& value
+) {
+    new QTreeWidgetItem(&section, {label, value});
+}
+
+}  // namespace
+
+InspectorWidget::InspectorWidget(SceneSession& session)
+    : m_session(session),
+      m_heading(new QLabel(this)),
+      m_add(new QToolButton(this)),
+      m_components(new QTreeWidget(this)),
+      m_error(new QLabel(this)) {
+    auto* layout = new QVBoxLayout(this);
+    m_heading->setTextFormat(Qt::PlainText);
+    m_heading->setObjectName(QStringLiteral("selectedEntityName"));
+    layout->addWidget(m_heading);
+    m_components->setObjectName(QStringLiteral("sceneComponents"));
+    m_components->setHeaderHidden(true);
+    m_components->setColumnCount(2);
+    m_components->setSelectionMode(QAbstractItemView::NoSelection);
+    layout->addWidget(m_components);
+    m_add->setObjectName(QStringLiteral("addComponent"));
+    m_add->setText(QStringLiteral("Add Component"));
+    m_add->setPopupMode(QToolButton::InstantPopup);
+    auto* menu = new QMenu(m_add);
+    m_add->setMenu(menu);
+    m_actions.reserve(componentActions.size());
+    for (const auto& item : componentActions) {
+        auto* action = menu->addAction(item.label);
+        m_actions.push_back(action);
+        connect(action, &QAction::triggered, this, [this, kind = item.kind] {
+            const auto result = m_session.addComponent(kind);
+            m_error->setVisible(not result);
+            if (not result) {
+                m_error->setText(
+                    QString::fromStdString(result.error().message())
+                );
+            }
+        });
+    }
+    layout->addWidget(m_add);
+    m_error->setTextFormat(Qt::PlainText);
+    m_error->setWordWrap(true);
+    m_error->hide();
+    layout->addWidget(m_error);
+
+    connect(&m_session, &SceneSession::selectionChanged, this, [this] {
+        m_error->hide();
+        refresh();
+    });
+    connect(
+        &m_session, &SceneSession::componentsChanged, this,
+        &InspectorWidget::refresh
+    );
+    connect(
+        &m_session, &SceneSession::entitiesChanged, this,
+        &InspectorWidget::refresh
+    );
+    refresh();
+}
+
+void InspectorWidget::refresh() {
+    const auto entity = m_session.selectedEntity();
+    m_components->clear();
+    m_add->setEnabled(entity.has_value());
+    if (not entity) {
+        m_heading->setText(QStringLiteral("No entity selected"));
+        return;
+    }
+    const auto name = entity->read<Name>();
+    m_heading->setText(
+        name && not name->get().empty() ? QString::fromStdString(name->get())
+                                        : QStringLiteral("Untitled Entity")
+    );
+    for (size_t i = 0; i < componentActions.size(); ++i) {
+        const auto& item = componentActions[i];
+        const auto allowed = m_session.canAddComponent(item.kind);
+        m_actions[i]->setEnabled(allowed.has_value());
+        m_actions[i]->setText(
+            allowed ? item.label
+                    : QStringLiteral("%1 (%2)").arg(
+                          item.label,
+                          QString::fromStdString(allowed.error().message())
+                      )
+        );
+    }
+
+    if (const auto transform = entity->read<Transform>()) {
+        auto* section =
+            new QTreeWidgetItem(m_components, {QStringLiteral("Transform")});
+        const auto& matrix = transform->entityToWorld;
+        for (int row = 0; row < 4; ++row) {
+            addProperty(
+                *section, QStringLiteral("Row %1").arg(row + 1),
+                QStringLiteral("%1, %2, %3, %4")
+                    .arg(
+                        number(matrix[0][row]), number(matrix[1][row]),
+                        number(matrix[2][row]), number(matrix[3][row])
+                    )
+            );
+        }
+    }
+    if (entity->read<ModelComponent>()) {
+        auto* section =
+            new QTreeWidgetItem(m_components, {QStringLiteral("Model")});
+        addProperty(
+            *section, QStringLiteral("Asset"), QStringLiteral("Trail Marker")
+        );
+    }
+    if (const auto point = entity->read<PointLightComponent>()) {
+        auto* section =
+            new QTreeWidgetItem(m_components, {QStringLiteral("Point Light")});
+        addProperty(
+            *section, QStringLiteral("Color"), vectorText(point->color)
+        );
+        addProperty(
+            *section, QStringLiteral("Intensity"), number(point->intensity)
+        );
+        addProperty(*section, QStringLiteral("Range"), number(point->range));
+        addProperty(
+            *section, QStringLiteral("Casts Shadows"),
+            point->castsShadows ? QStringLiteral("Yes") : QStringLiteral("No")
+        );
+    }
+    if (const auto directional = entity->read<DirectionalLightComponent>()) {
+        auto* section = new QTreeWidgetItem(
+            m_components, {QStringLiteral("Directional Light")}
+        );
+        const auto light = directional->light();
+        addProperty(
+            *section, QStringLiteral("Direction"),
+            vectorText(light->directionTo)
+        );
+        addProperty(
+            *section, QStringLiteral("Intensity"), number(light->intensity)
+        );
+    }
+    m_components->expandAll();
+    m_components->resizeColumnToContents(0);
+}
+
+}  // namespace sl::editor
