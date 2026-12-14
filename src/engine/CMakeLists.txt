@@ -64,6 +64,14 @@ add_library(starlight STATIC
     # -- scene
     "starlight/scene/RenderRequestBuilder.cpp"
     "starlight/scene/Scene.cpp"
+    "starlight/scene/SceneSerializer.cpp"
+    "starlight/scene/SceneComponents.cpp"
+    "starlight/scene/SceneComponentPersistence.cpp"
+    "starlight/scene/SceneResourceFields.cpp"
+    "starlight/scene/files/SceneField.cpp"
+    "starlight/scene/SceneResources.cpp"
+    "starlight/scene/files/JsonSceneFile.cpp"
+    "starlight/scene/files/SceneFileFormat.cpp"
     "starlight/scene/ecs/Registry.cpp"
     # -- platform
     "starlight/platform/Platform.cpp"

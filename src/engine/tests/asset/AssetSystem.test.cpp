@@ -18,6 +18,7 @@
 #include <type_traits>
 
 #include "EmbeddedImageFixture.hh"
+#include "demo/LanternControls.hh"
 #include "starlight/asset/MaterialBuilder.hh"
 #include "starlight/asset/loaders/GltfLoader.hh"
 #include "starlight/asset/loaders/ImageLoader.hh"
@@ -30,6 +31,8 @@
 #include "starlight/renderer/lighting/MetallicRoughnessParameters.hh"
 #include "starlight/renderer/primitives/PrimitivePool.hh"
 #include "starlight/scene/RenderRequestBuilder.hh"
+#include "starlight/scene/Scene.hh"
+#include "starlight/scene/SceneSerializer.hh"
 
 namespace {
 
@@ -1115,6 +1118,356 @@ class GlbModels : public Assets {
         return MaterialBuilder{}.withShader(*shader).build();
     }
 };
+
+TEST_F(Assets, ModelImportScenePreservesLanternEditsAndInactiveSky) {
+    const std::filesystem::path root{STARLIGHT_TEST_ASSETS};
+    for (const auto* path :
+         {"models/trail_marker/trail_marker.glb",
+          "skyboxes/industrial_sunset_puresky_1k.hdr"}) {
+        std::filesystem::create_directories((directory / path).parent_path());
+        std::filesystem::copy_file(root / path, directory / path);
+    }
+    for (const auto* path :
+         {"shaders/metallic_roughness.metallib",
+          "shaders/sky/skybox.metallib"}) {
+        std::filesystem::create_directories((directory / path).parent_path());
+        std::filesystem::copy_file(directory / "shader.bin", directory / path);
+        std::filesystem::copy_file(
+            directory / "shader.bin.json", (directory / path).string() + ".json"
+        );
+    }
+    const kc::Path saved{(directory / "saved.scene").string()};
+    SceneSerializer serializer{*assets};
+    auto loaded =
+        serializer.load((root / "scenes/model-import.scene").string());
+    ASSERT_TRUE(loaded) << loaded.error().message();
+    auto& scene = **loaded;
+    ASSERT_TRUE(std::holds_alternative<Skybox>(scene.background()));
+    const auto tagged = scene.entitiesWith<Tag<Str>>();
+    ASSERT_EQ(tagged.size(), 1u);
+    const auto target = tagged.front();
+    EXPECT_EQ(target.get<Tag<Str>>().get(), "lantern");
+    const auto& nodes = target.get<ModelComponent>().model->nodes();
+    const auto marker = scene.resources().model("marker");
+    const auto lens = scene.resources().model("lens");
+    const auto floor = scene.resources().model("floor");
+    ASSERT_TRUE(marker && lens && floor);
+    ASSERT_EQ(nodes.size(), (*marker)->nodes().size() + 1);
+    ASSERT_TRUE(nodes.back().parent);
+    EXPECT_EQ(nodes[*nodes.back().parent].name, "Housing");
+    EXPECT_EQ(nodes.back().mesh, (*lens)->nodes()[0].mesh);
+    EXPECT_EQ(
+        nodes.back().mesh->parts()[0].geometry,
+        (*floor)->nodes()[0].mesh->parts()[0].geometry
+    );
+    for (size_t i = 0; i < (*marker)->nodes().size(); ++i) {
+        EXPECT_EQ(nodes[i].mesh, (*marker)->nodes()[i].mesh);
+    }
+    const WindowId window{1u};
+    const auto controls = sandbox::LanternControls::create(scene, window);
+    ASSERT_TRUE(controls);
+    const auto originalPose = target.get<Transform>().entityToWorld;
+    ASSERT_TRUE(controls->handle({.window = WindowId{2u}, .key = Key::space}));
+    ASSERT_TRUE(
+        controls->handle({.window = window, .key = Key::space, .repeat = true})
+    );
+    EXPECT_EQ(target.get<Transform>().entityToWorld, originalPose);
+    ASSERT_TRUE(controls->handle({.window = window, .key = Key::space}));
+    auto movedPose = originalPose;
+    movedPose[3].x = -movedPose[3].x;
+    EXPECT_EQ(target.get<Transform>().entityToWorld, movedPose);
+    ASSERT_TRUE(controls->handle({.window = window, .key = Key::l}));
+    EXPECT_EQ(target.get<Name>().get(), "Marker");
+    EXPECT_TRUE(scene.entitiesWith<PointLightComponent>().empty());
+    ASSERT_TRUE(scene.clearSkybox());
+    ASSERT_TRUE(serializer.save(scene, saved));
+    auto edited = serializer.load(saved);
+    ASSERT_TRUE(edited) << edited.error().message();
+    const auto targets = (*edited)->entitiesWith<Tag<Str>>();
+    ASSERT_EQ(targets.size(), 1u);
+    EXPECT_EQ(targets.front().get<Name>().get(), "Marker");
+    EXPECT_EQ(targets.front().get<Transform>().entityToWorld, movedPose);
+    EXPECT_TRUE((*edited)->entitiesWith<PointLightComponent>().empty());
+    EXPECT_TRUE(
+        std::holds_alternative<ClearBackground>((*edited)->background())
+    );
+    const auto sky = (*edited)->resources().skybox("daylight");
+    ASSERT_TRUE(sky);
+    ASSERT_TRUE((*edited)->setSkybox(*sky));
+    const auto restoredControls =
+        sandbox::LanternControls::create(**edited, window);
+    ASSERT_TRUE(restoredControls);
+    ASSERT_TRUE(
+        restoredControls->handle({.window = window, .key = Key::space})
+    );
+    EXPECT_EQ(targets.front().get<Transform>().entityToWorld, originalPose);
+    ASSERT_TRUE(restoredControls->handle({.window = window, .key = Key::l}));
+    EXPECT_EQ(targets.front().get<Name>().get(), "Lantern");
+    EXPECT_TRUE(targets.front().read<PointLightComponent>());
+    ASSERT_TRUE(
+        restoredControls->handle({.window = window, .key = Key::backspace})
+    );
+    ASSERT_TRUE(
+        restoredControls->handle({.window = window, .key = Key::space})
+    );
+    ASSERT_TRUE(serializer.save(**edited, saved));
+    auto reopened = serializer.load(saved);
+    ASSERT_TRUE(reopened) << reopened.error().message();
+    const auto emptyControls =
+        sandbox::LanternControls::create(**reopened, window);
+    ASSERT_TRUE(emptyControls);
+    ASSERT_TRUE(emptyControls->handle({.window = window, .key = Key::space}));
+    EXPECT_TRUE((*reopened)->entitiesWith<Tag<Str>>().empty());
+    EXPECT_TRUE(std::holds_alternative<Skybox>((*reopened)->background()));
+}
+
+TEST_F(Assets, SavesLiveSceneAcrossAssetSystemLifetimes) {
+    const kc::Path path{(directory / "roundtrip.scene").string()};
+    Mat4f matrix{1.0f};
+    matrix[1][0] = 0.23456789f;
+    matrix[3][2] = -8.0f;
+    DiffuseIrradiance irradiance;
+    irradiance.coefficients[8] = {0.1f, 0.2f, 0.3f};
+    {
+        Scene scene;
+        SceneSerializer serializer{*assets};
+        ASSERT_TRUE(serializer.save(scene, path));
+        auto empty = serializer.load(path);
+        ASSERT_TRUE(empty);
+        EXPECT_TRUE((*empty)->entitiesWith<>().empty());
+        ASSERT_TRUE(scene.addResources(
+            *assets, {{"shared", CubeResource{"cube", "shader.bin"}}}
+        ));
+        const auto model = scene.resources().model("shared");
+        ASSERT_TRUE(model);
+        ASSERT_TRUE(scene.createEntity());
+        const auto entity = scene.addModel(*model, matrix);
+        ASSERT_TRUE(entity);
+        ASSERT_TRUE(entity->add<Name>("Lamp"));
+        ASSERT_TRUE(entity->add<Tag<Str>>("target"));
+        ASSERT_TRUE(entity->add<PointLightComponent>(PointLightComponent{
+            .color = {0.8f, 0.7f, 0.1f},
+            .intensity = 4,
+            .range = 6,
+            .castsShadows = false
+        }));
+        ASSERT_TRUE(scene.addModel(*model));
+        ASSERT_TRUE(scene.addDirectionalLight(
+            {.directionTo = {1, 0, 0}, .intensity = 3}
+        ));
+        ASSERT_TRUE(scene.setDiffuseIrradiance(irradiance));
+        ASSERT_TRUE(serializer.save(scene, path));
+    }
+    ASSERT_TRUE(assets->shutdown());
+    assets = std::make_unique<AssetSystem>(cfg, proxy);
+    SceneSerializer serializer{*assets};
+    auto loaded = serializer.load(path);
+    ASSERT_TRUE(loaded) << loaded.error().message();
+    auto& scene = **loaded;
+    const auto entities = scene.entitiesWith<>();
+    ASSERT_EQ(entities.size(), 4u);
+    EXPECT_EQ(entities[0].componentTypes(), std::vector<std::type_index>{});
+    EXPECT_EQ(entities[1].get<Transform>().entityToWorld, matrix);
+    EXPECT_EQ(
+        entities[1].get<ModelComponent>().model,
+        entities[2].get<ModelComponent>().model
+    );
+    EXPECT_EQ(entities[1].get<Name>().get(), "Lamp");
+    EXPECT_EQ(entities[1].get<Tag<Str>>().get(), "target");
+    const auto& light = entities[1].get<PointLightComponent>();
+    EXPECT_FALSE(light.castsShadows);
+    EXPECT_EQ(light.color, Vec3f(0.8f, 0.7f, 0.1f));
+    EXPECT_EQ(light.intensity, 4);
+    EXPECT_EQ(light.range, 6);
+    EXPECT_EQ(
+        entities[3].get<DirectionalLightComponent>().light()->intensity, 3
+    );
+    EXPECT_EQ(scene.diffuseIrradiance().coefficients, irradiance.coefficients);
+    ASSERT_TRUE(entities[1].remove<PointLightComponent>());
+    ASSERT_TRUE(entities[2].destroy());
+    ASSERT_TRUE(serializer.save(scene, path));
+    auto reopened = serializer.load(path);
+    ASSERT_TRUE(reopened);
+    EXPECT_EQ((*reopened)->entitiesWith<>().size(), 3u);
+    EXPECT_TRUE((*reopened)->entitiesWith<PointLightComponent>().empty());
+}
+
+TEST_F(Assets, SceneSerializerRejectsTheWrongThreadForAnEmptyScene) {
+    const kc::Path input{(directory / "empty.scene").string()};
+    const kc::Path output{(directory / "wrong-thread.scene").string()};
+    const SceneSerializer serializer{*assets};
+    const Scene empty;
+    ASSERT_TRUE(serializer.save(empty, input));
+
+    std::jthread worker([&] {
+        const auto loaded = serializer.load(input);
+        ASSERT_FALSE(loaded);
+        EXPECT_EQ(loaded.error().code(), kc::ErrorCode::invalidArgument);
+        EXPECT_TRUE(loaded.error().message().contains("engine thread"));
+
+        const Scene workerScene;
+        const auto saved = serializer.save(workerScene, output);
+        ASSERT_FALSE(saved);
+        EXPECT_EQ(saved.error().code(), kc::ErrorCode::invalidArgument);
+        EXPECT_TRUE(saved.error().message().contains("engine thread"));
+    });
+    worker.join();
+    EXPECT_FALSE(kc::FileSystem{}.exists(output));
+    EXPECT_TRUE(serializer.load(input));
+}
+
+TEST_F(Assets, RejectsInvalidScenesWithContextAndPreservesSavedState) {
+    Scene scene;
+    SceneSerializer serializer{*assets};
+    const kc::Path path{(directory / "scene.scene").string()};
+    const kc::Path wrong{path + ".other"};
+    const kc::FileSystem fs;
+    ASSERT_TRUE(fs.writeFile(wrong, "keep"));
+    const auto unsupportedInput = serializer.load(wrong);
+    ASSERT_FALSE(unsupportedInput);
+    EXPECT_EQ(unsupportedInput.error().code(), kc::ErrorCode::invalidArgument);
+    const auto unsupportedOutput = serializer.save(scene, wrong);
+    ASSERT_FALSE(unsupportedOutput);
+    EXPECT_EQ(unsupportedOutput.error().code(), kc::ErrorCode::invalidArgument);
+    EXPECT_EQ(fs.readFile(wrong), Str{"keep"});
+    ASSERT_TRUE(serializer.save(scene, path));
+    struct Custom {};
+    const auto entity = scene.createEntity();
+    ASSERT_TRUE(entity);
+    ASSERT_TRUE(entity->add<Custom>());
+    const auto unsupported = serializer.save(scene, path);
+    ASSERT_FALSE(unsupported);
+    EXPECT_EQ(unsupported.error().code(), kc::ErrorCode::invalidArgument);
+    auto previous = serializer.load(path);
+    ASSERT_TRUE(previous);
+    EXPECT_TRUE((*previous)->entitiesWith<>().empty());
+    ASSERT_TRUE(entity->remove<Custom>());
+    auto model = Model::create({{.name = "unknown"}});
+    ASSERT_TRUE(model);
+    ASSERT_TRUE(scene.addModel(*model));
+    const auto unsavable = serializer.save(scene, path);
+    ASSERT_FALSE(unsavable);
+    EXPECT_EQ(unsavable.error().code(), kc::ErrorCode::invalidArgument);
+
+    struct InvalidScene {
+        Str bytes;
+        Str detail;
+        kc::ErrorCode code{kc::ErrorCode::invalidArgument};
+    };
+    const InvalidScene invalid[] = {
+        {"binary", "JSON", kc::ErrorCode::jsonParsingError},
+        {R"({"name":"unrelated"})", "name"},
+        {R"({"version":2,"entities":[]})", "version"},
+        {R"({"version":1,"entities":[{"components":{"unknown":true}}]})",
+         "unknown"},
+        {R"({"version":1,"entities":[{"components":{"model":"none"}}]})",
+         "none"},
+        {R"({"version":1,"entities":[{"components":{"transform":{"entityToWorld":[1]}}}]})",
+         "entityToWorld"},
+        {R"({"version":1,"entities":[{"components":{"directionalLight":{"directionTo":[1,0,0],"intensity":1e100}}}]})",
+         "intensity"},
+        {R"({"version":1,"entities":[{"components":{"directionalLight":{"directionTo":[0,0,0],"intensity":1}}}]})",
+         "directionalLight"},
+        {R"({"version":1,"entities":[{"components":{"pointLight":{"color":[1,null,1]}}}]})",
+         "scene/entities/0/components/pointLight/color/1"},
+        {R"({"version":1,"entities":[],"resources":{"bad":{"kind":"gltf","path":"missing.glb","shader":"shader.bin"}}})",
+         "bad", kc::ErrorCode::fileNotFound}
+    };
+    for (const auto& [bytes, detail, code] : invalid) {
+        ASSERT_TRUE(fs.writeFile(path, bytes));
+        const auto result = serializer.load(path);
+        ASSERT_FALSE(result) << bytes;
+        EXPECT_EQ(result.error().code(), code) << result.error().message();
+        EXPECT_TRUE(result.error().message().contains(path.str()));
+        EXPECT_TRUE(result.error().message().contains(detail))
+            << result.error().message();
+        EXPECT_EQ(scene.entitiesWith<>().size(), 2u);
+    }
+}
+
+TEST_F(GlbModels, PublishesSharedSceneResourcesInDependencyOrder) {
+    writeGlb(document());
+    Scene scene;
+    const auto added = scene.addResources(
+        *assets, {
+                     {"attachment",
+                      AttachmentResource{"source", "group", "lens", "extra"}},
+                     {"source", GltfResource{"model.glb", "shader.bin"}},
+                     {"lens", CubeResource{"lens", "shader.bin"}},
+                 }
+    );
+    ASSERT_TRUE(added) << added.error().message();
+    const auto& resources = scene.resources();
+    const auto model = resources.model("attachment");
+    const auto lens = resources.model("lens");
+    const auto source = resources.model("source");
+    ASSERT_TRUE(model);
+    ASSERT_TRUE(lens);
+    ASSERT_TRUE(source);
+    const auto& nodes = (*model)->nodes();
+    ASSERT_EQ(nodes.size(), 4u);
+    ASSERT_FALSE((*lens)->nodes().empty());
+    ASSERT_GE((*source)->nodes().size(), 2u);
+    EXPECT_EQ(nodes.back().parent, 0u);
+    EXPECT_EQ(nodes.back().mesh, (*lens)->nodes()[0].mesh);
+    EXPECT_EQ(nodes[1].mesh, (*source)->nodes()[1].mesh);
+    for (const Str parent : {"absent", "part"}) {
+        const auto badParent = scene.addResources(
+            *assets,
+            {{"bad", AttachmentResource{"source", parent, "lens", "extra"}}}
+        );
+        ASSERT_FALSE(badParent);
+        EXPECT_EQ(badParent.error().code(), kc::ErrorCode::invalidArgument);
+        EXPECT_FALSE(resources.model("bad"));
+    }
+    EXPECT_EQ(resources.model("attachment"), *model);
+}
+
+TEST_F(Assets, RejectsInvalidGraphBeforeUploadingAndRollsBackFailedUploads) {
+    Scene scene;
+    const auto cycle = scene.addResources(
+        *assets, {{"a", AttachmentResource{"b", "node", "cube", "extra"}},
+                  {"b", AttachmentResource{"a", "node", "cube", "extra"}},
+                  {"cube", CubeResource{"cube", "shader.bin"}}}
+    );
+    ASSERT_FALSE(cycle);
+    EXPECT_EQ(cycle.error().code(), kc::ErrorCode::invalidArgument);
+
+    const auto badPath = scene.addResources(
+        *assets, {{"cube", CubeResource{"cube", "../shader.bin"}}}
+    );
+    ASSERT_FALSE(badPath);
+    EXPECT_EQ(badPath.error().code(), kc::ErrorCode::invalidArgument);
+    EXPECT_EQ(device.bufferAttempts, 0);
+
+    device.failVertexBuffer = true;
+    const auto failedUpload = scene.addResources(
+        *assets, {{"cube", CubeResource{"cube", "shader.bin"}}}
+    );
+    ASSERT_FALSE(failedUpload);
+    EXPECT_EQ(failedUpload.error().code(), kc::ErrorCode::invalidArgument);
+    EXPECT_TRUE(scene.resources().descriptions().empty());
+    const auto absent = scene.resources().model("cube");
+    ASSERT_FALSE(absent);
+    EXPECT_EQ(absent.error().code(), kc::ErrorCode::invalidArgument);
+}
+
+TEST_F(Assets, PublishesPanoramaReadyForSceneUse) {
+    std::ofstream panorama(directory / "sky.hdr", std::ios::binary);
+    panorama << "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 1 +X 2\n";
+    constexpr char pixels[8]{};
+    panorama.write(pixels, sizeof(pixels));
+    panorama.close();
+    Scene scene;
+    const auto added = scene.addResources(
+        *assets, {{"sky", PanoramaResource{"sky.hdr", "shader.bin"}}}
+    );
+    ASSERT_TRUE(added) << added.error().message();
+    const auto sky = scene.resources().skybox("sky");
+    ASSERT_TRUE(sky);
+    EXPECT_TRUE(scene.setSkybox(*sky));
+    EXPECT_EQ(scene.resources().keyFor(*sky), Str{"sky"});
+}
 
 TEST_F(GlbModels, LoadsHierarchyAndSharesPublishedMeshes) {
     const auto material = makeMaterial();

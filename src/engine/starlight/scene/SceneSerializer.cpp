@@ -1,0 +1,164 @@
+#include "SceneSerializer.hh"
+
+#include "SceneComponentPersistence.hh"
+#include "SceneResourceFields.hh"
+#include "files/SceneFileFormat.hh"
+#include "starlight/asset/AssetSystem.hh"
+
+namespace sl {
+namespace {
+
+using namespace details;
+constexpr i64 sceneVersion = 1;
+
+}  // namespace
+
+Result<std::unique_ptr<Scene>> SceneSerializer::restore(
+    const SceneValue& value
+) const {
+    Result<void> status;
+    const SceneField root{value, status, "scene"};
+    root.only(
+        {"version", "entities", "resources", "background", "diffuseIrradiance"}
+    );
+    if (root["version"].integer() != sceneVersion) {
+        root["version"].fail("Unsupported scene version");
+    }
+    if (not status) {
+        return Error::unexpected(status.error());
+    }
+    SceneResourceDescriptions resources;
+    if (root.has("resources")) {
+        resources = SceneResourceFields::read(root["resources"]);
+    }
+    Opt<Str> sky;
+    if (root.has("background")) {
+        const auto background = root["background"];
+        background.only({"skybox"});
+        sky = background["skybox"].text();
+        const auto it = resources.find(*sky);
+        if (it == resources.end() ||
+            not std::holds_alternative<PanoramaResource>(it->second)) {
+            background.fail("Unknown skybox " + *sky);
+        }
+    }
+    DiffuseIrradiance irradiance;
+    if (root.has("diffuseIrradiance")) {
+        const auto field = root["diffuseIrradiance"];
+        size_t i = 0;
+        for (const auto& item : field.array(irradiance.coefficients.size())) {
+            irradiance.coefficients[i] =
+                field.child(item, std::to_string(i)).vec3();
+            ++i;
+        }
+    }
+    const auto& entities = root["entities"].array();
+    if (not status) {
+        return Error::unexpected(status.error());
+    }
+    auto scene = std::make_unique<Scene>();
+    if (auto r = SceneComponentPersistence::restoreEntities(
+            *scene, m_assets, std::move(resources), entities
+        );
+        not r) {
+        return Error::unexpected(r.error());
+    }
+    if (sky) {
+        const auto box = scene->resources().skybox(*sky);
+        if (not box) {
+            return Error::unexpected(box.error());
+        }
+        if (auto r = scene->setSkybox(*box); not r) {
+            return Error::unexpected(r.error());
+        }
+    }
+    if (auto r = scene->setDiffuseIrradiance(irradiance); not r) {
+        return Error::unexpected(r.error());
+    }
+    return scene;
+}
+
+Result<SceneValue> SceneSerializer::capture(const Scene& scene) {
+    auto entities = SceneComponentPersistence::captureEntities(scene);
+    if (not entities) {
+        return Error::unexpected(entities.error());
+    }
+    SceneObject root;
+    root.emplace("version", sceneVersion);
+    root.emplace("entities", std::move(*entities));
+    root.emplace(
+        "resources",
+        SceneResourceFields::write(scene.resources().descriptions())
+    );
+    if (const auto* sky = std::get_if<Skybox>(&scene.background())) {
+        auto key = scene.resources().keyFor(*sky);
+        if (not key) {
+            return Error::unexpected(key.error());
+        }
+        root.emplace("background", SceneObject{{"skybox", *key}});
+    }
+    SceneArray coefficients;
+    for (const auto& coefficient : scene.diffuseIrradiance().coefficients) {
+        coefficients.push_back(SceneField::encode(coefficient));
+    }
+    root.emplace("diffuseIrradiance", std::move(coefficients));
+    return root;
+}
+
+std::unexpected<Error> SceneSerializer::fileError(
+    const kc::Path& path, const Error& error
+) {
+    return Error::unexpected(
+        error.code(), "Scene '{}': {}", path.str(), error.message()
+    );
+}
+
+Result<std::unique_ptr<Scene>> SceneSerializer::load(
+    const kc::Path& path
+) const {
+    if (not m_assets.isOnEngineThread()) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Scene '{}' requires the engine thread", path.str()
+        );
+    }
+    const auto format = details::SceneFileFormat::forPath(path);
+    if (not format) {
+        return Error::unexpected(format.error());
+    }
+    const auto value = format->read(path);
+    if (not value) {
+        return fileError(path, value.error());
+    }
+    auto scene = restore(*value);
+    if (not scene) {
+        return fileError(path, scene.error());
+    }
+    return scene;
+}
+
+Result<void> SceneSerializer::save(
+    const Scene& scene, const kc::Path& path
+) const {
+    if (not m_assets.isOnEngineThread()) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Scene '{}' requires the engine thread", path.str()
+        );
+    }
+    const auto format = details::SceneFileFormat::forPath(path);
+    if (not format) {
+        return Error::unexpected(format.error());
+    }
+    const auto value = capture(scene);
+    if (not value) {
+        return fileError(path, value.error());
+    }
+    auto result = format->write(path, *value);
+    if (not result) {
+        return fileError(path, result.error());
+    }
+    return {};
+}
+
+}  // namespace sl

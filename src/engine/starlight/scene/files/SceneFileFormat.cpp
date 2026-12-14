@@ -1,0 +1,74 @@
+#include "SceneFileFormat.hh"
+
+#include <filesystem>
+#include <kcore/Random.hh>
+
+#include "JsonSceneFile.hh"
+
+namespace sl::details {
+
+Result<SceneFileFormat> SceneFileFormat::forPath(const kc::Path& path) {
+    static const SceneFileFormat formats[] = {
+        {".scene", JsonSceneFile::decode, JsonSceneFile::encode}
+    };
+    auto extension = std::filesystem::path{path.str()}.extension().string();
+    for (auto& c : extension) {
+        if (c >= 'A' && c <= 'Z') {
+            c = static_cast<char>(c - 'A' + 'a');
+        }
+    }
+    Str supported;
+    for (const auto& format : formats) {
+        if (extension == format.extension &&
+            path.str().find('\0') == Str::npos) {
+            return format;
+        }
+        supported += " " + format.extension;
+    }
+    return Error::unexpected(
+        kc::ErrorCode::invalidArgument,
+        "Unsupported scene path '{}'. Expected:{}", path.str(), supported
+    );
+}
+
+Result<SceneValue> SceneFileFormat::read(const kc::Path& path) const {
+    auto bytes = kc::FileSystem{}.readFile(path);
+    if (not bytes) {
+        return Error::unexpected(bytes.error());
+    }
+    return decode(*bytes);
+}
+
+Result<void> SceneFileFormat::write(
+    const kc::Path& path, const SceneValue& value
+) const {
+    const auto bytes = encode(value);
+    if (not bytes) {
+        return Error::unexpected(bytes.error());
+    }
+    // Rename is the commit point. FileSystem::writeFileAtomic can report
+    // directory sync errors after replacing the destination.
+    const kc::FileSystem fs;
+    const auto temporary =
+        path + ("." + kc::RandomEngine::get().uuid() + ".tmp");
+    auto file = fs.openFile(temporary, kc::FileMode::createNew);
+    if (not file) {
+        return Error::unexpected(file.error());
+    }
+    auto result = (*file)->write(
+        {reinterpret_cast<const Byte*>(bytes->data()), bytes->size()}
+    );
+    const auto closed = (*file)->close();
+    if (result) {
+        result = closed;
+    }
+    if (result) {
+        result = fs.rename(temporary, path);
+    }
+    if (not result) {
+        (void)fs.remove(temporary);
+    }
+    return result;
+}
+
+}  // namespace sl::details

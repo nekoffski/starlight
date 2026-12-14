@@ -34,6 +34,7 @@ class AssetSystem : public kc::NonCopyable, public kc::NonMovable {
         const kc::Path& path, const ShaderRef& metallicRoughnessShader
     );
 
+    bool isOnEngineThread() const;
     Result<void> update();
 
     // Publishes queued creations/replacements and waits for requested releases.

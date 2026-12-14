@@ -103,11 +103,12 @@ AssetSystem::AssetSystem(const Config& cfg, RendererProxy proxy)
 
 AssetSystem::~AssetSystem() { log::expect(shutdown()); }
 
+bool AssetSystem::isOnEngineThread() const {
+    return m_thread == std::this_thread::get_id();
+}
+
 void AssetSystem::checkThread() const {
-    log::expect(
-        m_thread == std::this_thread::get_id(),
-        "AssetSystem requires its engine thread"
-    );
+    log::expect(isOnEngineThread(), "AssetSystem requires its engine thread");
 }
 
 bool AssetSystem::hasReferences() const {

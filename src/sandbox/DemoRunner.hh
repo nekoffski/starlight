@@ -17,6 +17,16 @@ class DemoRunner : public kc::StaticClass {
    public:
     template <typename Demo>
     static int run(const Config& config = {}) {
+        return runWithWindow(
+            [](Application& app, const RenderWindow& renderWindow) {
+                Demo demo{app, renderWindow.window.id()};
+                return loop(app, renderWindow, demo);
+            },
+            config
+        );
+    }
+
+    static int runWithWindow(auto runDemo, const Config& config = {}) {
         log::init({
             .level = config.log.level,
             .formatPattern = "%^[%d-%m-%Y %T] [Th: %t] %-7l [starlight]: %v %$",
@@ -26,10 +36,14 @@ class DemoRunner : public kc::StaticClass {
 
         Application app{config};
         const auto renderWindow = kc::unwrap(app.openWindow());
+        return runDemo(app, renderWindow);
+    }
+
+    static int loop(
+        Application& app, const RenderWindow& renderWindow, auto& demo
+    ) {
         auto& window = renderWindow.window;
         const auto windowId = window.id();
-        Demo demo{app, windowId};
-
         bool running = true;
         auto events = app.createEventBus();
         events.on<QuitRequestedEvent>([&](const auto& event) {

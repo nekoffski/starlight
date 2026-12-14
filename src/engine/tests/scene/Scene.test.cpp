@@ -50,6 +50,23 @@ concept CanReadComponent =
 static_assert(std::copyable<const ConstAssignable>);
 static_assert(not CanReadComponent<const ConstAssignable>);
 
+TEST(Scene, ComponentTypesFollowCommittedMembership) {
+    struct Custom {};
+    Scene scene;
+    const auto entity = scene.createEntity();
+    ASSERT_TRUE(entity);
+    const auto view = entity->asReadOnly();
+    EXPECT_EQ(view.componentTypes(), std::vector<std::type_index>{});
+    ASSERT_TRUE(entity->add<Custom>());
+    EXPECT_EQ(
+        view.componentTypes(), std::vector<std::type_index>{typeid(Custom)}
+    );
+    ASSERT_TRUE(entity->remove<Custom>());
+    EXPECT_EQ(view.componentTypes(), std::vector<std::type_index>{});
+    ASSERT_TRUE(entity->destroy());
+    EXPECT_FALSE(view.componentTypes());
+}
+
 TEST(EcsRegistry, RejectsDuplicateInitialComponentsWithoutPublishing) {
     struct Component {
         std::shared_ptr<int> value;

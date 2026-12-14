@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "resources": {
+    "daylight": {
+      "kind": "panorama",
+      "path": "skyboxes/industrial_sunset_puresky_1k.hdr",
+      "shader": "shaders/sky/skybox.metallib"
+    },
+    "floor": {
+      "kind": "cube",
+      "name": "Floor",
+      "shader": "shaders/metallic_roughness.metallib",
+      "baseColor": [0.26, 0.28, 0.32, 1],
+      "perceptualRoughness": 1,
+      "metallic": 0,
+      "emissiveRadiance": [0, 0, 0]
+    },
+    "marker": {
+      "kind": "gltf",
+      "path": "models/trail_marker/trail_marker.glb",
+      "shader": "shaders/metallic_roughness.metallib"
+    },
+    "lens": {
+      "kind": "cube",
+      "name": "Lens",
+      "shader": "shaders/metallic_roughness.metallib",
+      "baseColor": [0.12, 0.06, 0.02, 1],
+      "perceptualRoughness": 1,
+      "metallic": 0,
+      "emissiveRadiance": [8, 2.8, 0.55]
+    },
+    "lantern": {
+      "kind": "attachment",
+      "base": "marker",
+      "parent": "Housing",
+      "mesh": "lens",
+      "name": "Lantern lens",
+      "localToParent": [[0.3,0,0,0], [0,0.09,0,0], [0,0,0.035,0], [0,0.4,0.33,1]]
+    }
+  },
+  "background": {"skybox": "daylight"},
+  "entities": [
+    {
+      "components": {
+        "model": "floor",
+        "transform": {"entityToWorld": [[6.8,0,0,0], [0,0.24,0,0], [0,0,4.8,0], [0,-0.12,0,1]]}
+      }
+    },
+    {
+      "components": {
+        "model": "marker",
+        "transform": {"entityToWorld": [[1,0,0,0], [0,1,0,0], [0,0,1,0], [0,-0.12,-0.4,1]]}
+      }
+    },
+    {
+      "components": {
+        "tag": "lantern",
+        "name": "Lantern",
+        "model": "lantern",
+        "transform": {"entityToWorld": [[0.97133797,0,0.23770263,0], [0,1,0,0], [-0.23770263,0,0.97133797,0], [-1.55,0.25,0.62,1]]},
+        "pointLight": {
+          "color": [1,0.4,0.12],
+          "intensity": 4.5,
+          "range": 3.4,
+          "castsShadows": false
+        }
+      }
+    },
+    {
+      "components": {
+        "directionalLight": {"directionTo": [-0.42,0.82,1], "intensity": 1.7}
+      }
+    }
+  ]
+}

@@ -4,67 +4,23 @@
 #include <memory>
 #include <utility>
 
-#include "ecs/Registry.hh"
-#include "starlight/asset/Model.hh"
+#include "SceneComponents.hh"
+#include "SceneResources.hh"
 #include "starlight/renderer/lighting/DiffuseIrradiance.hh"
-#include "starlight/renderer/lighting/DirectionalLight.hh"
-#include "starlight/renderer/lighting/PointLight.hh"
-#include "starlight/renderer/sky/Background.hh"
 
 namespace sl {
 
-struct Skybox {
-    TextureRef texture;
-    SamplerRef sampler;
-    ShaderRef shader;
-    GeometryRef fullscreenTriangle;
-
-    Result<SkyboxBackground> snapshot() const;
-};
-
 using SceneBackground = std::variant<ClearBackground, Skybox>;
-
-struct Transform {
-    Mat4f entityToWorld{1.0f};
-};
-
-struct ModelComponent {
-    ModelRef model;
-};
-
-struct PointLightComponent {
-    Vec3f color{1.0f};
-    f32 intensity{1.0f};
-    f32 range{1.0f};
-    bool castsShadows{true};
-
-    PointLight atPosition(Vec3f position) const;
-};
-
-class DirectionalLightComponent {
-   public:
-    explicit DirectionalLightComponent(const DirectionalLight& light);
-
-    DirectionalLightRef light() const { return m_light; }
-
-   private:
-    DirectionalLightRef m_light;
-};
-
-template <>
-Result<void> details::validateComponent(const Transform& component);
-template <>
-Result<void> details::validateComponent(const ModelComponent& component);
-template <>
-Result<void> details::validateComponent(const PointLightComponent& component);
-template <>
-Result<void> details::validateComponent(
-    const DirectionalLightComponent& component
-);
 
 class Scene : public kc::NonCopyable, public kc::NonMovable {
    public:
     ~Scene();
+
+    // Publish the entire batch together once all dependencies are ready.
+    Result<void> addResources(
+        AssetSystem& assets, SceneResourceDescriptions descriptions
+    );
+    const SceneResources& resources() const;
 
     Result<Entity> createEntity() { return m_registry->createEntity(); }
 
@@ -92,6 +48,7 @@ class Scene : public kc::NonCopyable, public kc::NonMovable {
 
    private:
     std::shared_ptr<details::Registry> m_registry{details::Registry::create()};
+    SceneResources m_resources;
     SceneBackground m_background;
     DiffuseIrradiance m_diffuseIrradiance;
 };

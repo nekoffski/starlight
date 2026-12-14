@@ -1,5 +1,6 @@
 #pragma once
 
+#include "LanternControls.hh"
 #include "starlight/app/Application.hh"
 #include "starlight/camera/OrbitCameraController.hh"
 #include "starlight/scene/Scene.hh"
@@ -8,7 +9,7 @@ namespace sl::sandbox {
 
 class ModelImportDemo {
    public:
-    explicit ModelImportDemo(Application& app, WindowId);
+    static int run(const kc::Path& input, const Opt<kc::Path>& output);
 
     Result<void> update(const Window& window, f32 deltaTime);
     Result<DrawOutcome> draw(
@@ -16,12 +17,15 @@ class ModelImportDemo {
     ) const;
 
    private:
+    ModelImportDemo(
+        Application& app, WindowId windowId, Scene& scene,
+        LanternControls lantern
+    );
     void configurePostprocess(AssetSystem& assets);
-    Result<void> editLantern(Key key);
 
-    Scene m_scene;
-    Skybox m_skybox;
-    Entity m_lantern;
+    Scene& m_scene;
+    Opt<Skybox> m_skybox;
+    LanternControls m_lantern;
     EulerCamera m_camera;
     OrbitCameraController m_cameraController;
     ShaderRef m_toneMappingShader;

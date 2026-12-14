@@ -43,11 +43,13 @@ class Registry : public std::enable_shared_from_this<Registry>,
 
     struct PoolBase {
         virtual ~PoolBase();
+        virtual bool contains(u64 id) const = 0;
         virtual void erase(u64 id) = 0;
     };
 
     template <typename T>
     struct Pool : PoolBase {
+        bool contains(u64 id) const override { return values.contains(id); }
         void erase(u64 id) override { values.erase(id); }
         std::map<u64, T> values;
     };
@@ -266,6 +268,20 @@ class EntityHandle {
         requires(not readOnly)
     {
         return EntityHandle<true>{m_registry, m_id};
+    }
+
+    Result<std::vector<std::type_index>> componentTypes() const {
+        const auto registry = liveRegistry();
+        if (not registry) {
+            return Error::unexpected(registry.error());
+        }
+        std::vector<std::type_index> types;
+        for (const auto& [type, pool] : (*registry)->m_pools) {
+            if (pool->contains(m_id)) {
+                types.push_back(type);
+            }
+        }
+        return types;
     }
 
     template <Component T>
