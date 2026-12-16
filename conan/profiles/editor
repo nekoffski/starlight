@@ -1,8 +1,0 @@
-# Apply the same Qt options to the editor libraries and the native Qt tools.
-[options]
-qt/*:shared=True
-qt/*:with_odbc=False
-qt/*:with_pq=False
-qt/*:with_sqlite3=False
-harfbuzz/*:with_glib=False
-qt-advanced-docking-system/*:shared=True

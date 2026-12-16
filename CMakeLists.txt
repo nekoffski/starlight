@@ -25,7 +25,10 @@ if(CMAKE_CXX_COMPILER_VERSION VERSION_LESS SL_MIN_CXX_COMPILER_VERSION)
 endif()
 
 include(CTest)
+
 option(KCORE_BUILD_TESTS "Build kcore tests" ${BUILD_TESTING})
-option(SL_BUILD_EDITOR "Build the Qt Widgets editor" OFF)
+option(SL_BUILD_EDITOR "Build the Qt Widgets editor" ON)
+option(SL_BUILD_SANDBOX "Build the rendering sandbox" ON)
+
 add_subdirectory(external/kcore)
 add_subdirectory(src)

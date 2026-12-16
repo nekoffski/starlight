@@ -59,10 +59,6 @@ add_starlight_test(starlight-asset-tests
     "asset/Model.test.cpp"
 )
 
-target_compile_definitions(starlight-asset-tests PRIVATE
-    STARLIGHT_TEST_ASSETS="${PROJECT_SOURCE_DIR}/assets"
-)
-
 # Keep the allocation-failure injector in its own executable.
 add_starlight_test(starlight-asset-allocation-tests
     "asset/AssetAllocation.test.cpp"

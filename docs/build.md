@@ -10,7 +10,17 @@ make bootstrap
 make test
 ```
 
-Use `make build-debug` to build without running tests, or `make build-release` for a Release build. Use `make build-editor` to build the optional Qt editor.
+Use `make build-debug` for Debug and `make build` or `make build-release` for Release. Both build the engine, sandbox, and Qt editor by default. `make test` builds Debug and runs CTest.
+
+Select the applications with `EDITOR` and `SANDBOX`. These switches work with either build configuration and with `make test`.
+
+```sh
+make build-debug EDITOR=False
+make build SANDBOX=False
+make test EDITOR=False SANDBOX=False
+```
+
+The engine-only configuration builds and tests the engine without Qt or either application.
 
 ## Run the sandbox on macOS
 
@@ -20,3 +30,7 @@ Install the Xcode Metal Toolchain and make sure `slangc` is on your `PATH`. Afte
 bash bin/compile_shaders.sh assets/shaders
 ./build/Debug/src/sandbox/starlight-sandbox
 ```
+
+## Run the editor
+
+Open the Debug editor bundle on macOS with `open build/Debug/src/editor/starlight-editor.app`. On Linux, run `./build/Debug/src/editor/starlight-editor`.

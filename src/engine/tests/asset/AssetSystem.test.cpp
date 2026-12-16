@@ -18,7 +18,6 @@
 #include <type_traits>
 
 #include "EmbeddedImageFixture.hh"
-#include "demo/LanternControls.hh"
 #include "starlight/asset/MaterialBuilder.hh"
 #include "starlight/asset/loaders/GltfLoader.hh"
 #include "starlight/asset/loaders/ImageLoader.hh"
@@ -1119,108 +1118,6 @@ class GlbModels : public Assets {
     }
 };
 
-TEST_F(Assets, ModelImportScenePreservesLanternEditsAndInactiveSky) {
-    const std::filesystem::path root{STARLIGHT_TEST_ASSETS};
-    for (const auto* path :
-         {"models/trail_marker/trail_marker.glb",
-          "skyboxes/industrial_sunset_puresky_1k.hdr"}) {
-        std::filesystem::create_directories((directory / path).parent_path());
-        std::filesystem::copy_file(root / path, directory / path);
-    }
-    for (const auto* path :
-         {"shaders/metallic_roughness.metallib",
-          "shaders/sky/skybox.metallib"}) {
-        std::filesystem::create_directories((directory / path).parent_path());
-        std::filesystem::copy_file(directory / "shader.bin", directory / path);
-        std::filesystem::copy_file(
-            directory / "shader.bin.json", (directory / path).string() + ".json"
-        );
-    }
-    const kc::Path saved{(directory / "saved.scene").string()};
-    SceneSerializer serializer{*assets};
-    auto loaded =
-        serializer.load((root / "scenes/model-import.scene").string());
-    ASSERT_TRUE(loaded) << loaded.error().message();
-    auto& scene = **loaded;
-    ASSERT_TRUE(std::holds_alternative<Skybox>(scene.background()));
-    const auto tagged = scene.entitiesWith<Tag<Str>>();
-    ASSERT_EQ(tagged.size(), 1u);
-    const auto target = tagged.front();
-    EXPECT_EQ(target.get<Tag<Str>>().get(), "lantern");
-    const auto& nodes = target.get<ModelComponent>().model->nodes();
-    const auto marker = scene.resources().model("marker");
-    const auto lens = scene.resources().model("lens");
-    const auto floor = scene.resources().model("floor");
-    ASSERT_TRUE(marker && lens && floor);
-    ASSERT_EQ(nodes.size(), (*marker)->nodes().size() + 1);
-    ASSERT_TRUE(nodes.back().parent);
-    EXPECT_EQ(nodes[*nodes.back().parent].name, "Housing");
-    EXPECT_EQ(nodes.back().mesh, (*lens)->nodes()[0].mesh);
-    EXPECT_EQ(
-        nodes.back().mesh->parts()[0].geometry,
-        (*floor)->nodes()[0].mesh->parts()[0].geometry
-    );
-    for (size_t i = 0; i < (*marker)->nodes().size(); ++i) {
-        EXPECT_EQ(nodes[i].mesh, (*marker)->nodes()[i].mesh);
-    }
-    const WindowId window{1u};
-    const auto controls = sandbox::LanternControls::create(scene, window);
-    ASSERT_TRUE(controls);
-    const auto originalPose = target.get<Transform>().entityToWorld;
-    ASSERT_TRUE(controls->handle({.window = WindowId{2u}, .key = Key::space}));
-    ASSERT_TRUE(
-        controls->handle({.window = window, .key = Key::space, .repeat = true})
-    );
-    EXPECT_EQ(target.get<Transform>().entityToWorld, originalPose);
-    ASSERT_TRUE(controls->handle({.window = window, .key = Key::space}));
-    auto movedPose = originalPose;
-    movedPose[3].x = -movedPose[3].x;
-    EXPECT_EQ(target.get<Transform>().entityToWorld, movedPose);
-    ASSERT_TRUE(controls->handle({.window = window, .key = Key::l}));
-    EXPECT_EQ(target.get<Name>().get(), "Marker");
-    EXPECT_TRUE(scene.entitiesWith<PointLightComponent>().empty());
-    ASSERT_TRUE(scene.clearSkybox());
-    ASSERT_TRUE(serializer.save(scene, saved));
-    auto edited = serializer.load(saved);
-    ASSERT_TRUE(edited) << edited.error().message();
-    const auto targets = (*edited)->entitiesWith<Tag<Str>>();
-    ASSERT_EQ(targets.size(), 1u);
-    EXPECT_EQ(targets.front().get<Name>().get(), "Marker");
-    EXPECT_EQ(targets.front().get<Transform>().entityToWorld, movedPose);
-    EXPECT_TRUE((*edited)->entitiesWith<PointLightComponent>().empty());
-    EXPECT_TRUE(
-        std::holds_alternative<ClearBackground>((*edited)->background())
-    );
-    const auto sky = (*edited)->resources().skybox("daylight");
-    ASSERT_TRUE(sky);
-    ASSERT_TRUE((*edited)->setSkybox(*sky));
-    const auto restoredControls =
-        sandbox::LanternControls::create(**edited, window);
-    ASSERT_TRUE(restoredControls);
-    ASSERT_TRUE(
-        restoredControls->handle({.window = window, .key = Key::space})
-    );
-    EXPECT_EQ(targets.front().get<Transform>().entityToWorld, originalPose);
-    ASSERT_TRUE(restoredControls->handle({.window = window, .key = Key::l}));
-    EXPECT_EQ(targets.front().get<Name>().get(), "Lantern");
-    EXPECT_TRUE(targets.front().read<PointLightComponent>());
-    ASSERT_TRUE(
-        restoredControls->handle({.window = window, .key = Key::backspace})
-    );
-    ASSERT_TRUE(
-        restoredControls->handle({.window = window, .key = Key::space})
-    );
-    ASSERT_TRUE(serializer.save(**edited, saved));
-    auto reopened = serializer.load(saved);
-    ASSERT_TRUE(reopened) << reopened.error().message();
-    const auto emptyControls =
-        sandbox::LanternControls::create(**reopened, window);
-    ASSERT_TRUE(emptyControls);
-    ASSERT_TRUE(emptyControls->handle({.window = window, .key = Key::space}));
-    EXPECT_TRUE((*reopened)->entitiesWith<Tag<Str>>().empty());
-    EXPECT_TRUE(std::holds_alternative<Skybox>((*reopened)->background()));
-}
-
 TEST_F(Assets, SavesLiveSceneAcrossAssetSystemLifetimes) {
     const kc::Path path{(directory / "roundtrip.scene").string()};
     Mat4f matrix{1.0f};
@@ -1283,13 +1180,24 @@ TEST_F(Assets, SavesLiveSceneAcrossAssetSystemLifetimes) {
         entities[3].get<DirectionalLightComponent>().light()->intensity, 3
     );
     EXPECT_EQ(scene.diffuseIrradiance().coefficients, irradiance.coefficients);
+
+    auto moved = matrix;
+    moved[3].x = 4.0f;
+    ASSERT_TRUE(entities[1].set(Transform{.entityToWorld = moved}));
+    ASSERT_TRUE(entities[1].set(Name{"Renamed Lamp"}));
     ASSERT_TRUE(entities[1].remove<PointLightComponent>());
     ASSERT_TRUE(entities[2].destroy());
     ASSERT_TRUE(serializer.save(scene, path));
+
     auto reopened = serializer.load(path);
     ASSERT_TRUE(reopened);
     EXPECT_EQ((*reopened)->entitiesWith<>().size(), 3u);
     EXPECT_TRUE((*reopened)->entitiesWith<PointLightComponent>().empty());
+    const auto tagged = (*reopened)->entitiesWith<Tag<Str>>();
+    ASSERT_EQ(tagged.size(), 1u);
+    EXPECT_EQ(tagged.front().get<Tag<Str>>().get(), "target");
+    EXPECT_EQ(tagged.front().get<Name>().get(), "Renamed Lamp");
+    EXPECT_EQ(tagged.front().get<Transform>().entityToWorld, moved);
 }
 
 TEST_F(Assets, SceneSerializerRejectsTheWrongThreadForAnEmptyScene) {
@@ -1385,7 +1293,7 @@ TEST_F(Assets, RejectsInvalidScenesWithContextAndPreservesSavedState) {
     }
 }
 
-TEST_F(GlbModels, PublishesSharedSceneResourcesInDependencyOrder) {
+TEST_F(GlbModels, PublishesAndRestoresSharedSceneResources) {
     writeGlb(document());
     Scene scene;
     const auto added = scene.addResources(
@@ -1397,13 +1305,28 @@ TEST_F(GlbModels, PublishesSharedSceneResourcesInDependencyOrder) {
                  }
     );
     ASSERT_TRUE(added) << added.error().message();
-    const auto& resources = scene.resources();
+
+    const auto attachment = scene.resources().model("attachment");
+    ASSERT_TRUE(attachment);
+    ASSERT_TRUE(scene.addModel(*attachment));
+    const kc::Path path{(directory / "shared-resources.scene").string()};
+    const SceneSerializer serializer{*assets};
+    ASSERT_TRUE(serializer.save(scene, path));
+    const auto loaded = serializer.load(path);
+    ASSERT_TRUE(loaded) << loaded.error().message();
+
+    auto& restored = **loaded;
+    const auto& resources = restored.resources();
     const auto model = resources.model("attachment");
     const auto lens = resources.model("lens");
     const auto source = resources.model("source");
     ASSERT_TRUE(model);
     ASSERT_TRUE(lens);
     ASSERT_TRUE(source);
+    const auto entities = restored.entitiesWith<ModelComponent>();
+    ASSERT_EQ(entities.size(), 1u);
+    EXPECT_EQ(entities.front().get<ModelComponent>().model, *model);
+
     const auto& nodes = (*model)->nodes();
     ASSERT_EQ(nodes.size(), 4u);
     ASSERT_FALSE((*lens)->nodes().empty());
@@ -1411,8 +1334,9 @@ TEST_F(GlbModels, PublishesSharedSceneResourcesInDependencyOrder) {
     EXPECT_EQ(nodes.back().parent, 0u);
     EXPECT_EQ(nodes.back().mesh, (*lens)->nodes()[0].mesh);
     EXPECT_EQ(nodes[1].mesh, (*source)->nodes()[1].mesh);
+
     for (const Str parent : {"absent", "part"}) {
-        const auto badParent = scene.addResources(
+        const auto badParent = restored.addResources(
             *assets,
             {{"bad", AttachmentResource{"source", parent, "lens", "extra"}}}
         );
@@ -1452,12 +1376,13 @@ TEST_F(Assets, RejectsInvalidGraphBeforeUploadingAndRollsBackFailedUploads) {
     EXPECT_EQ(absent.error().code(), kc::ErrorCode::invalidArgument);
 }
 
-TEST_F(Assets, PublishesPanoramaReadyForSceneUse) {
+TEST_F(Assets, RetainsInactivePanoramaAcrossSceneRoundTrip) {
     std::ofstream panorama(directory / "sky.hdr", std::ios::binary);
     panorama << "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 1 +X 2\n";
     constexpr char pixels[8]{};
     panorama.write(pixels, sizeof(pixels));
     panorama.close();
+
     Scene scene;
     const auto added = scene.addResources(
         *assets, {{"sky", PanoramaResource{"sky.hdr", "shader.bin"}}}
@@ -1465,8 +1390,26 @@ TEST_F(Assets, PublishesPanoramaReadyForSceneUse) {
     ASSERT_TRUE(added) << added.error().message();
     const auto sky = scene.resources().skybox("sky");
     ASSERT_TRUE(sky);
-    EXPECT_TRUE(scene.setSkybox(*sky));
+    ASSERT_TRUE(scene.setSkybox(*sky));
     EXPECT_EQ(scene.resources().keyFor(*sky), Str{"sky"});
+
+    ASSERT_TRUE(scene.clearSkybox());
+    const kc::Path path{(directory / "panorama.scene").string()};
+    const SceneSerializer serializer{*assets};
+    ASSERT_TRUE(serializer.save(scene, path));
+    const auto loaded = serializer.load(path);
+    ASSERT_TRUE(loaded) << loaded.error().message();
+    EXPECT_TRUE(
+        std::holds_alternative<ClearBackground>((*loaded)->background())
+    );
+
+    const auto restoredSky = (*loaded)->resources().skybox("sky");
+    ASSERT_TRUE(restoredSky);
+    ASSERT_TRUE((*loaded)->setSkybox(*restoredSky));
+    ASSERT_TRUE(serializer.save(**loaded, path));
+    const auto reopened = serializer.load(path);
+    ASSERT_TRUE(reopened) << reopened.error().message();
+    EXPECT_TRUE(std::holds_alternative<Skybox>((*reopened)->background()));
 }
 
 TEST_F(GlbModels, LoadsHierarchyAndSharesPublishedMeshes) {
