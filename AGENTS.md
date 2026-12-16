@@ -41,4 +41,5 @@ Name repository skills with the `starlight-` prefix. Update this list when addin
 - [starlight-implement](.agents/skills/starlight-implement/SKILL.md) implements and reviews tasks from an approved change plan.
 - [starlight-plan](.agents/skills/starlight-plan/SKILL.md) prepares a reviewable design and task checklist for a proposal.
 - [starlight-propose](.agents/skills/starlight-propose/SKILL.md) defines a change's scope and acceptance criteria with the operator.
+- [starlight-retro](.agents/skills/starlight-retro/SKILL.md) reviews finished Codex sessions for outcomes, guideline adherence, and agent harness improvements.
 - [starlight-update-docs](.agents/skills/starlight-update-docs/SKILL.md) updates technical Markdown and diagrams when the operator asks.
