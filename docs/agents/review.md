@@ -18,6 +18,7 @@ Review the changed code against the agreed behavior and trace a representative c
 ## Verification and review findings
 
 - Apply the [C++ test guidelines](cpp.md#tests-and-verification). For each new test, identify the production guarantee or regression it covers. Flag redundant cases, assertions that only verify test setup, inconsistent suite or case names, and test-only production paths. Check the relevant failure and lifecycle cases as well as the normal call path.
+- For an added or changed test dependency, identify who owns the behavior under test. Review both the code and the [CMake target wiring](build-system.md#test-target-ownership). Repeat this check on review fixes that introduce a dependency before marking the finding resolved.
 - Put findings in order of impact. For each, cite the affected file and location, explain the concrete failure or maintenance cost, and suggest a focused correction. Distinguish findings that violate an agreed contract or boundary from optional refinements. Report checks, results, and remaining gaps even when there are no findings.
 
 An independent reviewer receives the intended behavior, approved design if there is one, diff, and checks already run. The review pass is read-only. The implementation agent resolves in-scope findings, and the operator decides acceptance.

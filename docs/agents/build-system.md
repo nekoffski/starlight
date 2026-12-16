@@ -16,3 +16,8 @@ add_library(starlight-editor-widgets STATIC
 ```
 
 See the engine and editor target source lists. [Engine CMake](../../src/engine/CMakeLists.txt), [editor CMake](../../src/editor/CMakeLists.txt)
+
+## Test target ownership
+
+- Declare each test target's sources, include directories, and linked libraries in the CMake files of the subsystem that owns the test. Apply the [engine and application boundary](engine-invariants.md#engine-and-application-boundary) to test targets and their fixtures.
+- When changing test wiring, check the target's source list and all `target_sources`, `target_include_directories`, and `target_link_libraries` calls that affect it, including calls in other directories. Inspect the resolved dependencies and, when an engine-only configuration is available, build and run affected engine tests with the editor and sandbox disabled.

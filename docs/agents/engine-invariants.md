@@ -1,6 +1,11 @@
 # Engine invariants
 
-These rules govern changes under `src/engine/starlight`. The engine builds as one CMake library, so check dependency direction in review even when the code compiles.
+These rules govern the engine's production code, tests, and build targets. The engine builds as one CMake library, so check dependency direction in review even when the code compiles.
+
+## Engine and application boundary
+
+- The editor and sandbox depend on the engine. Engine production and test targets must build with both applications disabled. Check source files, headers, include directories, and direct and transitive target dependencies at this boundary.
+- Test engine behavior through engine APIs with engine-owned fixtures. Put tests that exercise editor or sandbox behavior with the application that owns it. For example, test a scene save and reload in the engine suite, and test the sandbox's keyboard controls after reload in a sandbox-owned integration test.
 
 ## Engine flow
 

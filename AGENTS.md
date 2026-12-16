@@ -7,7 +7,7 @@ Starlight is a C++23 game engine with a rendering sandbox and an optional Qt edi
 - Read the [C++ style guide](docs/agents/cpp.md) before writing or reviewing C++.
 - Read the [build system guide](docs/agents/build-system.md) before changing CMake or build configuration.
 - Read the [design and maintainability guide](docs/agents/design-guidelines.md) before adding or changing a type, interface, ownership relationship, or dependency.
-- Read the [engine invariants](docs/agents/engine-invariants.md) before changing engine behavior, dependencies, or module boundaries.
+- Read the [engine invariants](docs/agents/engine-invariants.md) before changing engine behavior, tests, build dependencies, or module boundaries.
 - Use the [change workflow](docs/agents/change-workflow.md) when the operator requests a proposal or selects an active change workspace.
 - Use the [review guide](docs/agents/review.md) when reviewing implementation changes.
 - Update documentation only when the operator explicitly requests it. Follow the [documentation guide](docs/agents/writing-docs.md) for technical docs and diagrams.
