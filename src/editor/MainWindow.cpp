@@ -23,14 +23,17 @@ const auto workspaceLayoutKey = QStringLiteral("workspace/layout");
 }  // namespace
 
 MainWindow::MainWindow(
-    SceneSession& session, const QString& sceneTitle,
-    Workspace::ViewportFactory createPrimaryViewport
+    SceneSession& session, QSettings& settings, const QString& projectName,
+    const QString& sceneTitle, Workspace::ViewportFactory createPrimaryViewport
 )
-    : m_workspace(new Workspace(
-          session, QSettings{}.value(workspaceLayoutKey).toMap(),
+    : m_settings(settings),
+      m_workspace(new Workspace(
+          session, m_settings.value(workspaceLayoutKey).toMap(),
           std::move(createPrimaryViewport), this
       )) {
-    setWindowTitle(QGuiApplication::applicationDisplayName());
+    setWindowTitle(QStringLiteral("%1 — %2").arg(
+        projectName, QGuiApplication::applicationDisplayName()
+    ));
     resize(1200, 760);
     auto* content = new QWidget(this);
     auto* layout = new QVBoxLayout(content);
@@ -89,7 +92,7 @@ MainWindow::MainWindow(
 void MainWindow::closeEvent(QCloseEvent* event) {
     QMainWindow::closeEvent(event);
     if (event->isAccepted()) {
-        QSettings{}.setValue(workspaceLayoutKey, m_workspace->saveLayout());
+        m_settings.setValue(workspaceLayoutKey, m_workspace->saveLayout());
     }
 }
 
