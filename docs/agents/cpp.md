@@ -5,6 +5,7 @@ Use C++23 and follow the conventions of the subsystem you are editing. Match an 
 ## Formatting and files
 
 - Use the repository's [`.clang-format`](../../.clang-format) and format the files you change. Keep braces on control-flow bodies. `make fmt-check` checks tracked C++ files. Check new, untracked files with `clang-format --dry-run --Werror <file>`.
+- Separate distinct steps within a function with a single blank line. Keep statements that serve the same purpose together, such as configuring one widget or handling one result.
 - Use `.hh` for Starlight headers, `.cpp` for implementations, and `.test.cpp` for GoogleTest sources. Name files centered on a type after that type, as in `Scene.hh` and `Scene.cpp`. Register new compiled sources in the owning CMake target.
 - Use `#pragma once`. Put the matching header first in its `.cpp`, then follow the file's include grouping. Give headers their own dependencies and forward-declare a type when a declaration only needs an incomplete type.
 - Keep engine code in `sl`, demo code in `sl::sandbox`, and editor code in `sl::editor`. Use an unnamed namespace for file-local constants and free helpers with no natural owning type.

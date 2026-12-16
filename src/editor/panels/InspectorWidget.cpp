@@ -50,6 +50,7 @@ QTreeWidgetItem* addSection(QTreeWidget& tree, const QString& label) {
     section->setFirstColumnSpanned(true);
     section->setForeground(0, QBrush{QColor{0xeeeeee}});
     section->setBackground(0, QBrush{QColor{0x424242}});
+
     auto type = tree.font();
     type.setWeight(QFont::DemiBold);
     section->setFont(0, type);
@@ -67,18 +68,22 @@ InspectorWidget::InspectorWidget(SceneSession& session)
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(6, 6, 6, 6);
     layout->setSpacing(5);
+
     m_heading->setTextFormat(Qt::PlainText);
     m_heading->setObjectName(QStringLiteral("selectedEntityName"));
     layout->addWidget(m_heading);
+
     m_components->setObjectName(QStringLiteral("sceneComponents"));
     m_components->setHeaderHidden(true);
     m_components->setColumnCount(2);
     m_components->setSelectionMode(QAbstractItemView::NoSelection);
     m_components->setIndentation(14);
+
     m_add->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     m_add->setObjectName(QStringLiteral("addComponent"));
     m_add->setText(QStringLiteral("Add Component"));
     m_add->setPopupMode(QToolButton::InstantPopup);
+
     auto* menu = new QMenu(m_add);
     m_add->setMenu(menu);
     m_actions.reserve(componentActions.size());
@@ -95,8 +100,10 @@ InspectorWidget::InspectorWidget(SceneSession& session)
             }
         });
     }
+
     layout->addWidget(m_add);
     layout->addWidget(m_components, 1);
+
     m_error->setTextFormat(Qt::PlainText);
     m_error->setWordWrap(true);
     m_error->hide();
@@ -114,6 +121,7 @@ InspectorWidget::InspectorWidget(SceneSession& session)
         &m_session, &SceneSession::entitiesChanged, this,
         &InspectorWidget::refresh
     );
+
     refresh();
 }
 
@@ -121,15 +129,18 @@ void InspectorWidget::refresh() {
     const auto entity = m_session.selectedEntity();
     m_components->clear();
     m_add->setEnabled(entity.has_value());
+
     if (not entity) {
         m_heading->setText(QStringLiteral("No entity selected"));
         return;
     }
+
     const auto name = entity->read<Name>();
     m_heading->setText(
         name && not name->get().empty() ? QString::fromStdString(name->get())
                                         : QStringLiteral("Untitled Entity")
     );
+
     for (size_t i = 0; i < componentActions.size(); ++i) {
         const auto& item = componentActions[i];
         const auto allowed = m_session.canAddComponent(item.kind);
@@ -151,6 +162,7 @@ void InspectorWidget::refresh() {
         );
         addProperty(*section, QStringLiteral("Y"), number(matrix[3].y));
         addProperty(*section, QStringLiteral("Z"), number(matrix[3].z));
+
         auto* matrixGroup =
             new QTreeWidgetItem(section, {QStringLiteral("World Matrix")});
         matrixGroup->setFirstColumnSpanned(true);
@@ -165,6 +177,7 @@ void InspectorWidget::refresh() {
             );
         }
     }
+
     if (const auto model = entity->read<ModelComponent>()) {
         auto* section = addSection(*m_components, QStringLiteral("Model"));
         const auto& name = model->model->nodes().front().name;
@@ -172,6 +185,7 @@ void InspectorWidget::refresh() {
             *section, QStringLiteral("Asset"), QString::fromStdString(name)
         );
     }
+
     if (const auto point = entity->read<PointLightComponent>()) {
         auto* section =
             addSection(*m_components, QStringLiteral("Point Light"));
@@ -187,6 +201,7 @@ void InspectorWidget::refresh() {
             point->castsShadows ? QStringLiteral("Yes") : QStringLiteral("No")
         );
     }
+
     if (const auto directional = entity->read<DirectionalLightComponent>()) {
         auto* section =
             addSection(*m_components, QStringLiteral("Directional Light"));
@@ -199,6 +214,7 @@ void InspectorWidget::refresh() {
             *section, QStringLiteral("Intensity"), number(light->intensity)
         );
     }
+
     for (int i = 0; i < m_components->topLevelItemCount(); ++i) {
         m_components->topLevelItem(i)->setExpanded(true);
     }
