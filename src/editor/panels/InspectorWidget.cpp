@@ -1,9 +1,10 @@
 #include "InspectorWidget.hh"
 
 #include <QBrush>
-#include <QColor>
+#include <QHeaderView>
 #include <QLabel>
 #include <QMenu>
+#include <QPalette>
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -39,17 +40,21 @@ void addProperty(
     QTreeWidgetItem& section, const QString& label, const QString& value
 ) {
     auto* property = new QTreeWidgetItem(&section, {label, value});
-    property->setForeground(0, QBrush{QColor{0xcccccc}});
+    property->setForeground(
+        0, section.treeWidget()->palette().brush(QPalette::PlaceholderText)
+    );
     property->setTextAlignment(0, Qt::AlignRight | Qt::AlignVCenter);
-    property->setBackground(1, QBrush{QColor{0x454545}});
+    property->setBackground(
+        1, section.treeWidget()->palette().brush(QPalette::AlternateBase)
+    );
+    property->setToolTip(0, label);
     property->setToolTip(1, value);
 }
 
 QTreeWidgetItem* addSection(QTreeWidget& tree, const QString& label) {
     auto* section = new QTreeWidgetItem(&tree, {label});
     section->setFirstColumnSpanned(true);
-    section->setForeground(0, QBrush{QColor{0xeeeeee}});
-    section->setBackground(0, QBrush{QColor{0x424242}});
+    section->setBackground(0, tree.palette().brush(QPalette::Mid));
 
     auto type = tree.font();
     type.setWeight(QFont::DemiBold);
@@ -66,9 +71,10 @@ InspectorWidget::InspectorWidget(SceneSession& session)
       m_components(new QTreeWidget(this)),
       m_error(new QLabel(this)) {
     auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(6, 6, 6, 6);
-    layout->setSpacing(5);
+    layout->setContentsMargins(8, 4, 8, 4);
+    layout->setSpacing(4);
 
+    m_heading->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     m_heading->setTextFormat(Qt::PlainText);
     m_heading->setObjectName(QStringLiteral("selectedEntityName"));
     layout->addWidget(m_heading);
@@ -78,6 +84,17 @@ InspectorWidget::InspectorWidget(SceneSession& session)
     m_components->setColumnCount(2);
     m_components->setSelectionMode(QAbstractItemView::NoSelection);
     m_components->setIndentation(14);
+    // Reserve room for the longest label regardless of the current selection.
+    m_components->header()->setSectionResizeMode(0, QHeaderView::Fixed);
+    m_components->header()->setStretchLastSection(false);
+    m_components->header()->setSectionResizeMode(1, QHeaderView::Stretch);
+    constexpr int labelPadding = 20;
+    m_components->setColumnWidth(
+        0, m_components->fontMetrics().horizontalAdvance(
+               QStringLiteral("Casts Shadows")
+           ) + 2 * m_components->indentation() +
+               labelPadding
+    );
 
     m_add->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     m_add->setObjectName(QStringLiteral("addComponent"));
@@ -104,6 +121,7 @@ InspectorWidget::InspectorWidget(SceneSession& session)
     layout->addWidget(m_add);
     layout->addWidget(m_components, 1);
 
+    m_error->setProperty("editorError", true);
     m_error->setTextFormat(Qt::PlainText);
     m_error->setWordWrap(true);
     m_error->hide();
@@ -132,6 +150,7 @@ void InspectorWidget::refresh() {
 
     if (not entity) {
         m_heading->setText(QStringLiteral("No entity selected"));
+        m_heading->setToolTip({});
         return;
     }
 
@@ -141,6 +160,7 @@ void InspectorWidget::refresh() {
                                         : QStringLiteral("Untitled Entity")
     );
 
+    m_heading->setToolTip(m_heading->text());
     for (size_t i = 0; i < componentActions.size(); ++i) {
         const auto& item = componentActions[i];
         const auto allowed = m_session.canAddComponent(item.kind);
@@ -218,7 +238,6 @@ void InspectorWidget::refresh() {
     for (int i = 0; i < m_components->topLevelItemCount(); ++i) {
         m_components->topLevelItem(i)->setExpanded(true);
     }
-    m_components->resizeColumnToContents(0);
 }
 
 }  // namespace sl::editor

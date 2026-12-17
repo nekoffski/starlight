@@ -25,6 +25,7 @@ class OutlinerWidget final : public QWidget {
     SceneSession& m_session;
     QTreeView* m_view;
     QStandardItemModel* m_model;
+    QLabel* m_count;
     QLabel* m_error;
     std::vector<EntityView> m_rows;
 };

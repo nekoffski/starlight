@@ -1,5 +1,6 @@
 #include "OutlinerWidget.hh"
 
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QPainter>
 #include <QPixmap>
@@ -72,13 +73,21 @@ OutlinerWidget::OutlinerWidget(SceneSession& session)
     : m_session(session),
       m_view(new QTreeView(this)),
       m_model(new QStandardItemModel(this)),
+      m_count(new QLabel(this)),
       m_error(new QLabel(this)) {
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(1);
-    auto* add = new QPushButton(QStringLiteral("+  Add Entity"), this);
+    auto* add = new QPushButton(QStringLiteral("+ Add Entity"), this);
     add->setObjectName(QStringLiteral("addEntity"));
-    layout->addWidget(add, 0, Qt::AlignLeft);
+    auto* actions = new QHBoxLayout;
+    actions->setContentsMargins(8, 4, 8, 4);
+    m_count->setObjectName(QStringLiteral("entityCount"));
+    actions->addWidget(m_count);
+    actions->addStretch();
+    actions->addWidget(add);
+    layout->addLayout(actions);
+
     m_view->setObjectName(QStringLiteral("sceneEntities"));
     m_view->setModel(m_model);
     m_view->setAlternatingRowColors(true);
@@ -88,6 +97,7 @@ OutlinerWidget::OutlinerWidget(SceneSession& session)
     m_view->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_view->setSelectionMode(QAbstractItemView::SingleSelection);
     layout->addWidget(m_view);
+    m_error->setProperty("editorError", true);
     m_error->setTextFormat(Qt::PlainText);
     m_error->setWordWrap(true);
     m_error->hide();
@@ -142,6 +152,10 @@ void OutlinerWidget::rebuildRows() {
     }
     const auto previousSize = m_rows.size();
     m_rows = rows;
+    m_count->setText(
+        m_rows.size() == 1 ? QStringLiteral("1 entity")
+                           : QStringLiteral("%1 entities").arg(m_rows.size())
+    );
     for (size_t i = previousSize; i < m_rows.size(); ++i) {
         const auto& entity = m_rows[i];
         const auto name = entity.read<Name>();

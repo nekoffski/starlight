@@ -4,8 +4,10 @@
 #include <DockManager.h>
 #include <DockSplitter.h>
 #include <DockWidget.h>
+#include <IconProvider.h>
 
 #include <QFrame>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMenu>
@@ -17,6 +19,7 @@
 #include <array>
 #include <utility>
 
+#include "WorkspaceIcon.hh"
 #include "panels/InspectorWidget.hh"
 #include "panels/OutlinerWidget.hh"
 
@@ -36,38 +39,53 @@ QString viewportId(int number) {
 }
 
 QIcon panelIcon(const QString& id) {
-    QPixmap icon(32, 32);
-    icon.setDevicePixelRatio(2);
-    icon.fill(Qt::transparent);
-    QPainter painter(&icon);
-    painter.setRenderHint(QPainter::Antialiasing);
-    painter.setPen(
-        QPen(QColor{0xe0e0e0}, 1.25, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)
+    return workspaceIcon(
+        QGuiApplication::palette().color(QPalette::Text),
+        [&](QPainter& painter) {
+            if (id == outlinerId) {
+                painter.drawLine(2, 3, 2, 13);
+                for (int y : {3, 8, 13}) {
+                    painter.drawLine(2, y, 5, y);
+                    painter.drawRoundedRect(QRectF(6, y - 1.5, 8, 3), 1, 1);
+                }
+            } else if (id == inspectorId) {
+                for (int y : {3, 8, 13}) {
+                    const int x = y == 8 ? 10 : 6;
+                    painter.drawLine(2, y, x - 2, y);
+                    painter.drawLine(x + 2, y, 14, y);
+                    painter.drawEllipse(QPoint(x, y), 2, 2);
+                }
+            } else if (id == consoleId) {
+                painter.drawPolyline(QPolygonF{{2, 4}, {6, 8}, {2, 12}});
+                painter.drawLine(8, 12, 14, 12);
+            } else {
+                painter.drawPolygon(
+                    QPolygonF{{1, 10}, {8, 6}, {15, 10}, {8, 14}}
+                );
+                painter.drawLine(8, 2, 8, 10);
+                painter.drawLine(4, 8, 12, 12);
+                painter.drawLine(12, 8, 4, 12);
+            }
+        }
     );
-    if (id == outlinerId) {
-        painter.drawLine(2, 3, 2, 13);
-        for (int y : {3, 8, 13}) {
-            painter.drawLine(2, y, 5, y);
-            painter.drawRoundedRect(QRectF(6, y - 1.5, 8, 3), 1, 1);
-        }
-    } else if (id == inspectorId) {
-        for (int y : {3, 8, 13}) {
-            const int x = y == 8 ? 10 : 6;
-            painter.drawLine(2, y, x - 2, y);
-            painter.drawLine(x + 2, y, 14, y);
-            painter.drawEllipse(QPoint(x, y), 2, 2);
-        }
-    } else if (id == consoleId) {
-        painter.drawPolyline(QPolygonF{{2, 4}, {6, 8}, {2, 12}});
-        painter.drawLine(8, 12, 14, 12);
-    } else {
-        painter.drawPolygon(QPolygonF{{1, 10}, {8, 6}, {15, 10}, {8, 14}});
-        painter.drawLine(8, 2, 8, 10);
-        painter.drawLine(4, 8, 12, 12);
-        painter.drawLine(12, 8, 4, 12);
-    }
-    painter.end();
-    return QIcon(icon);
+}
+
+void configureDockIcons(const QColor& color) {
+    auto& icons = ads::CDockManager::iconProvider();
+    icons.registerCustomIcon(
+        ads::DockAreaCloseIcon, workspaceIcon(color, [](QPainter& painter) {
+            painter.drawLine(4, 4, 12, 12);
+            painter.drawLine(4, 12, 12, 4);
+        })
+    );
+    icons.registerCustomIcon(
+        ads::DockAreaUndockIcon, workspaceIcon(color, [](QPainter& painter) {
+            painter.drawRect(QRectF(6, 3, 7, 7));
+            painter.drawPolyline(
+                QPolygonF{{4, 6}, {3, 6}, {3, 13}, {10, 13}, {10, 12}}
+            );
+        })
+    );
 }
 
 QWidget* viewportControls(QWidget* parent) {
@@ -75,7 +93,7 @@ QWidget* viewportControls(QWidget* parent) {
     controls->setObjectName(QStringLiteral("viewportControls"));
     auto* layout = new QHBoxLayout(controls);
     layout->setContentsMargins(8, 3, 8, 3);
-    layout->setSpacing(13);
+    layout->setSpacing(12);
     for (const auto& text : {
              QStringLiteral("<b>Drag</b> Orbit"),
              QStringLiteral("<b>Shift-drag</b> Pan"),
@@ -108,6 +126,7 @@ Workspace::Workspace(
              DockManager::DockAreaCloseButtonClosesTab |
              DockManager::DockAreaDynamicTabsMenuButtonVisibility;
     DockManager::setConfigFlags(flags);
+    configureDockIcons(palette().color(QPalette::PlaceholderText));
     buildDefaultLayout();
     if (savedLayout.isEmpty()) {
         sizeDefaultLayout();
@@ -193,7 +212,6 @@ ads::CDockWidget* Workspace::makeViewport(int number) {
         );
     }
     auto* content = new QWidget;
-    content->setStyleSheet(QStringLiteral("background: #303030;"));
     auto* panel = makePanel(
         viewportId(number), QStringLiteral("Viewport %1").arg(number), content
     );

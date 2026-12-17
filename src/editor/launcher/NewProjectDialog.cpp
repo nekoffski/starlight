@@ -46,6 +46,7 @@ NewProjectDialog::NewProjectDialog(QWidget* parent)
     m_error->hide();
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Cancel, this);
+    buttons->setObjectName(QStringLiteral("projectActions"));
     auto* create = buttons->addButton(
         QStringLiteral("&Create Project"), QDialogButtonBox::AcceptRole
     );
@@ -57,6 +58,10 @@ NewProjectDialog::NewProjectDialog(QWidget* parent)
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 
     auto* content = new QVBoxLayout(this);
+    content->setContentsMargins(16, 16, 16, 16);
+    content->setSpacing(12);
+    form->setSpacing(8);
+    location->setSpacing(8);
     content->addLayout(form);
     content->addWidget(m_error);
     content->addWidget(buttons);

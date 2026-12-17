@@ -4,6 +4,7 @@ Starlight is a C++23 game engine with a rendering sandbox and an optional Qt edi
 
 ## Guides
 
+- Before working on the editor, read and follow the [editor visual guidelines](docs/agents/editor-visuals.md). Check every visible change against the verification list.
 - Read the [C++ style guide](docs/agents/cpp.md) before writing or reviewing C++.
 - Read the [build system guide](docs/agents/build-system.md) before changing CMake or build configuration.
 - Read the [design and maintainability guide](docs/agents/design-guidelines.md) before adding or changing a type, interface, ownership relationship, or dependency.
