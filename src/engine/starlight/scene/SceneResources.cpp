@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <limits>
+#include <set>
 
 #include "starlight/asset/AssetSystem.hh"
 #include "starlight/asset/MaterialBuilder.hh"
@@ -31,6 +32,8 @@ bool SceneResources::validInputs(const SceneResource& resource) {
                        isFinite(item.emissiveRadiance) && item.metallic >= 0 &&
                        item.metallic <= 1 && item.perceptualRoughness >= 0 &&
                        item.perceptualRoughness <= 1;
+            } else if constexpr (std::same_as<T, ModelAssetResource>) {
+                return validPath(item.shader);
             } else {
                 return validPath(item.path) && validPath(item.shader);
             }
@@ -56,7 +59,20 @@ Result<std::vector<Str>> SceneResources::buildOrder(
         }
         return nullptr;
     };
+    std::set<AssetGuid> ids;
+    for (const auto& [key, resource] : existing) {
+        if (const auto* model = std::get_if<ModelAssetResource>(&resource)) {
+            ids.insert(model->guid);
+        }
+    }
     for (const auto& [key, resource] : batch) {
+        if (const auto* model = std::get_if<ModelAssetResource>(&resource);
+            model && not ids.insert(model->guid).second) {
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument,
+                "Duplicate model GUID '{}' at '{}'", model->guid.text(), key
+            );
+        }
         if (key.empty() || existing.contains(key) ||
             not validInputs(resource)) {
             return Error::unexpected(
@@ -136,7 +152,8 @@ Result<SceneResources::CubeAssets> SceneResources::makeCubeAssets(
 }
 
 Result<ModelRef> SceneResources::makeModel(
-    AssetSystem& assets, const SceneResource& resource, Opt<CubeAssets>& cube
+    AssetSystem& assets, const SceneResource& resource, Opt<CubeAssets>& cube,
+    const AssetLookup& lookup
 ) const {
     if (const auto* attachment = std::get_if<AttachmentResource>(&resource)) {
         const auto base = model(attachment->base);
@@ -171,12 +188,21 @@ Result<ModelRef> SceneResources::makeModel(
     }
     const auto* gltf = std::get_if<GltfResource>(&resource);
     const auto* description = std::get_if<CubeResource>(&resource);
-    if (not gltf && not description) {
+    const auto* model = std::get_if<ModelAssetResource>(&resource);
+    if (model && not lookup) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Missing asset lookup for {}",
+            model->guid.text()
+        );
+    }
+    if (not gltf && not description && not model) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument, "Expected a model resource"
         );
     }
-    auto shader = assets.loadShader(gltf ? gltf->shader : description->shader);
+    const auto& shaderPath =
+        model ? model->shader : (gltf ? gltf->shader : description->shader);
+    auto shader = assets.loadShader(shaderPath);
     if (not shader) {
         return Error::unexpected(shader.error());
     }
@@ -189,6 +215,9 @@ Result<ModelRef> SceneResources::makeModel(
     }
     if (auto r = assets.waitForPending(); not r) {
         return Error::unexpected(r.error());
+    }
+    if (model) {
+        return assets.loadModel(lookup, model->guid, *shader);
     }
     if (gltf) {
         return assets.loadModel(gltf->path, *shader);
@@ -245,7 +274,8 @@ Result<Skybox> SceneResources::makePanorama(
 }
 
 Result<void> SceneResources::add(
-    AssetSystem& assets, SceneResourceDescriptions descriptions
+    AssetSystem& assets, SceneResourceDescriptions descriptions,
+    const AssetLookup& lookup
 ) {
     auto order = buildOrder(descriptions, m_descriptions);
     if (not order) {
@@ -268,7 +298,7 @@ Result<void> SceneResources::add(
             }
             staged.m_skyboxes.emplace(key, std::move(*sky));
         } else {
-            auto model = staged.makeModel(assets, description, cube);
+            auto model = staged.makeModel(assets, description, cube, lookup);
             if (not model) {
                 return failure(model.error());
             }

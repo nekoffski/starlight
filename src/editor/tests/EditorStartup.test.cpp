@@ -8,6 +8,8 @@
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QTreeView>
+#include <QTreeWidget>
+#include <kcore/io/FileSystem.hh>
 #include <utility>
 
 #include "EditorSession.hh"
@@ -54,6 +56,11 @@ TEST(EditorStartup, OpeningARecentProjectStartsAFreshSceneSession) {
     RecentProjects recents{settings};
     recents.recordOpened(*created);
 
+    const auto model = kc::Path::join(
+        created->rootDirectory().toStdString(), "assets/robot.glb"
+    );
+    ASSERT_TRUE(kc::FileSystem{}.writeFile(model, "source"));
+
     int initialRows = 0;
     {
         auto project = selectRecentProject(recents);
@@ -61,6 +68,10 @@ TEST(EditorStartup, OpeningARecentProjectStartsAFreshSceneSession) {
         EditorSession editor{std::move(*project), settings};
         auto* window = findProjectWindow(name);
         ASSERT_NE(window, nullptr);
+        auto* browser = window->findChild<QTreeWidget*>("assetTree");
+        ASSERT_NE(browser, nullptr);
+        ASSERT_EQ(browser->topLevelItem(0)->childCount(), 1);
+        EXPECT_EQ(browser->topLevelItem(0)->child(0)->text(0), "robot.glb");
         auto* title = window->findChild<QLabel*>(QStringLiteral("sceneTitle"));
         auto* outliner =
             window->findChild<QTreeView*>(QStringLiteral("sceneEntities"));

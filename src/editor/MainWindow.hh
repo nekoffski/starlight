@@ -11,8 +11,8 @@ namespace sl::editor {
 class MainWindow final : public QMainWindow {
    public:
     explicit MainWindow(
-        SceneSession& session, QSettings& settings, const QString& projectName,
-        const QString& sceneTitle,
+        SceneSession& session, ProjectAssets& assets, QSettings& settings,
+        const QString& projectName, const QString& sceneTitle,
         Workspace::ViewportFactory createPrimaryViewport = {}
     );
 

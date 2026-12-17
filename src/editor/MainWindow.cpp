@@ -25,12 +25,13 @@ const auto workspaceLayoutKey = QStringLiteral("workspace/layout");
 }  // namespace
 
 MainWindow::MainWindow(
-    SceneSession& session, QSettings& settings, const QString& projectName,
-    const QString& sceneTitle, Workspace::ViewportFactory createPrimaryViewport
+    SceneSession& session, ProjectAssets& assets, QSettings& settings,
+    const QString& projectName, const QString& sceneTitle,
+    Workspace::ViewportFactory createPrimaryViewport
 )
     : m_settings(settings),
       m_workspace(new Workspace(
-          session, m_settings.value(workspaceLayoutKey).toMap(),
+          session, assets, m_settings.value(workspaceLayoutKey).toMap(),
           std::move(createPrimaryViewport), this
       )) {
     setWindowTitle(QStringLiteral("%1 — %2").arg(
@@ -56,7 +57,7 @@ MainWindow::MainWindow(
     const auto iconColor = palette().color(QPalette::Text);
     panelsButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     panelsButton->setIconSize(QSize{16, 16});
-    panelsButton->setIcon(workspaceIcon(iconColor, [](QPainter& painter) {
+    panelsButton->setIcon(WorkspaceIcon::draw(iconColor, [](QPainter& painter) {
         painter.drawRoundedRect(QRectF(1.5, 2.5, 13, 11), 1, 1);
         painter.drawLine(10, 3, 10, 13);
         painter.drawLine(10, 8, 14, 8);
@@ -66,7 +67,7 @@ MainWindow::MainWindow(
     auto* resetButton =
         new QPushButton(QStringLiteral("Reset Layout"), commandBar);
     resetButton->setIconSize(QSize{16, 16});
-    resetButton->setIcon(workspaceIcon(iconColor, [](QPainter& painter) {
+    resetButton->setIcon(WorkspaceIcon::draw(iconColor, [](QPainter& painter) {
         painter.drawArc(QRectF(2.5, 2.5, 11, 11), 150 * 16, -295 * 16);
         painter.drawPolyline(QPolygonF{{3, 2}, {3, 6}, {7, 6}});
     }));

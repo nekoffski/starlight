@@ -8,11 +8,13 @@ add_executable(starlight-editor-workspace-tests
     "RecentProjects.test.cpp"
     # -- project
     "Project.test.cpp"
+    "ProjectAssets.test.cpp"
     # -- scene
     "SceneSession.test.cpp"
     # -- viewport
     "ViewportCamera.test.cpp"
     # -- workspace
+    "AssetsWidget.test.cpp"
     "Workspace.test.cpp"
 )
 target_link_libraries(starlight-editor-workspace-tests PRIVATE

@@ -5,10 +5,15 @@ Use C++23 and follow the conventions of the subsystem you are editing. Match an 
 ## Formatting and files
 
 - Use the repository's [`.clang-format`](../../.clang-format) and format the files you change. Keep braces on control-flow bodies. `make fmt-check` checks tracked C++ files. Check new, untracked files with `clang-format --dry-run --Werror <file>`.
-- Separate distinct steps within a function with a single blank line. Keep statements that serve the same purpose together, such as configuring one widget or handling one result.
+- Separate distinct steps within a function with a single blank line. Keep statements that serve the same purpose together. In a widget constructor, group each control's setup together and separate the layout, control groups, signal connections and initial refresh. Check these boundaries after formatting because clang-format cannot infer them.
 - Use `.hh` for Starlight headers, `.cpp` for implementations, and `.test.cpp` for GoogleTest sources. Name files centered on a type after that type, as in `Scene.hh` and `Scene.cpp`. Register new compiled sources in the owning CMake target.
-- Use `#pragma once`. Put the matching header first in its `.cpp`, then follow the file's include grouping. Give headers their own dependencies and forward-declare a type when a declaration only needs an incomplete type.
+- Use `#pragma once`. Put the matching header first in its `.cpp`, then follow the file's include grouping. Give headers their own dependencies and forward-declare a type when a declaration only needs an incomplete type. Include dependencies used directly by the implementation in the `.cpp`. For example, a function that creates a `QMap` should include `<QMap>` even if a widget header happens to expose it.
 - Keep engine code in `sl`, demo code in `sl::sandbox`, and editor code in `sl::editor`. Use an unnamed namespace for file-local constants and free helpers with no natural owning type.
+
+## Filesystem access
+
+- Use [`kc::Path` and `kc::FileSystem`](../../external/kcore/include/kcore/io/FileSystem.hh) for paths and filesystem operations in production code and tests. Convert framework strings at the boundary. Keep raw filesystem APIs, including `std::filesystem` and file streams, out of Starlight code.
+- Check wrapper results and preserve the operation's guarantees. For example, use `kc::FileMode::createNew` when a write must fail if the file exists. If a capability is missing, address it through kcore.
 
 ## Expressions and control flow
 

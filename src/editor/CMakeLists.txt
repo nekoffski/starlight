@@ -10,10 +10,13 @@ add_library(starlight-editor-widgets STATIC
     "launcher/RecentProjects.cpp"
     # -- project
     "project/Project.cpp"
+    "project/ProjectAssets.cpp"
     # -- workspace
+    "EditorTheme.cpp"
     "MainWindow.cpp"
     "Workspace.cpp"
     # -- panels
+    "panels/AssetsWidget.cpp"
     "panels/InspectorWidget.cpp"
     "panels/OutlinerWidget.cpp"
     # -- scene
@@ -39,7 +42,6 @@ set_property(TARGET starlight-editor-widgets PROPERTY AUTOMOC ON)
 add_executable(starlight-editor
     # -- app
     "main.cpp"
-    "EditorTheme.cpp"
 )
 target_link_libraries(starlight-editor PRIVATE starlight-editor-widgets)
 

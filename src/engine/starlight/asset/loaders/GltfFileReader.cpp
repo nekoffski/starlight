@@ -69,6 +69,14 @@ Result<GltfFileBytes> GltfFileReader::readDocument() {
 Result<GltfFileBytes> GltfFileReader::readSidecar(
     fastgltf::URIView uri, u64 minimumSize
 ) {
+    const auto relative = sidecarPath(uri);
+    if (not relative) {
+        return Error::unexpected(relative.error());
+    }
+    return read(kc::Path::join(m_document.parent(), *relative), minimumSize);
+}
+
+Result<kc::Path> GltfFileReader::sidecarPath(fastgltf::URIView uri) const {
     if (not isJson()) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument, "GLB requires embedded resources"
@@ -78,7 +86,23 @@ Result<GltfFileBytes> GltfFileReader::readSidecar(
     if (not relative) {
         return Error::unexpected(relative.error());
     }
-    return read(kc::Path::join(m_document.parent(), *relative), minimumSize);
+
+    const kc::FileSystem filesystem;
+    for (auto parent = relative->parent(); not parent.str().empty();
+         parent = parent.parent()) {
+        const auto info =
+            filesystem.info(kc::Path::join(m_document.parent(), parent));
+        if (not info) {
+            return Error::unexpected(info.error());
+        }
+        if (info->type != kc::FileInfo::Type::directory) {
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument,
+                "Invalid directory in glTF path '{}'", relative->str()
+            );
+        }
+    }
+    return relative;
 }
 
 Result<GltfFileBytes> GltfFileReader::read(

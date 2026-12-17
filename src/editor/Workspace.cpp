@@ -20,6 +20,7 @@
 #include <utility>
 
 #include "WorkspaceIcon.hh"
+#include "panels/AssetsWidget.hh"
 #include "panels/InspectorWidget.hh"
 #include "panels/OutlinerWidget.hh"
 
@@ -29,6 +30,7 @@ namespace {
 constexpr int layoutVersion = 1;
 const auto outlinerId = QStringLiteral("outliner");
 const auto inspectorId = QStringLiteral("inspector");
+const auto assetsId = QStringLiteral("assets");
 const auto consoleId = QStringLiteral("console");
 const auto viewportPrefix = QStringLiteral("viewport-");
 const auto dockStateKey = QStringLiteral("dockState");
@@ -39,47 +41,49 @@ QString viewportId(int number) {
 }
 
 QIcon panelIcon(const QString& id) {
-    return workspaceIcon(
-        QGuiApplication::palette().color(QPalette::Text),
-        [&](QPainter& painter) {
-            if (id == outlinerId) {
-                painter.drawLine(2, 3, 2, 13);
-                for (int y : {3, 8, 13}) {
-                    painter.drawLine(2, y, 5, y);
-                    painter.drawRoundedRect(QRectF(6, y - 1.5, 8, 3), 1, 1);
-                }
-            } else if (id == inspectorId) {
-                for (int y : {3, 8, 13}) {
-                    const int x = y == 8 ? 10 : 6;
-                    painter.drawLine(2, y, x - 2, y);
-                    painter.drawLine(x + 2, y, 14, y);
-                    painter.drawEllipse(QPoint(x, y), 2, 2);
-                }
-            } else if (id == consoleId) {
-                painter.drawPolyline(QPolygonF{{2, 4}, {6, 8}, {2, 12}});
-                painter.drawLine(8, 12, 14, 12);
-            } else {
-                painter.drawPolygon(
-                    QPolygonF{{1, 10}, {8, 6}, {15, 10}, {8, 14}}
-                );
-                painter.drawLine(8, 2, 8, 10);
-                painter.drawLine(4, 8, 12, 12);
-                painter.drawLine(12, 8, 4, 12);
+    const auto color = QGuiApplication::palette().color(QPalette::Text);
+    if (id == assetsId) {
+        return WorkspaceIcon::folder(color);
+    }
+
+    return WorkspaceIcon::draw(color, [&](QPainter& painter) {
+        if (id == outlinerId) {
+            painter.drawLine(2, 3, 2, 13);
+            for (int y : {3, 8, 13}) {
+                painter.drawLine(2, y, 5, y);
+                painter.drawRoundedRect(QRectF(6, y - 1.5, 8, 3), 1, 1);
             }
+        } else if (id == inspectorId) {
+            for (int y : {3, 8, 13}) {
+                const int x = y == 8 ? 10 : 6;
+                painter.drawLine(2, y, x - 2, y);
+                painter.drawLine(x + 2, y, 14, y);
+                painter.drawEllipse(QPoint(x, y), 2, 2);
+            }
+        } else if (id == consoleId) {
+            painter.drawPolyline(QPolygonF{{2, 4}, {6, 8}, {2, 12}});
+            painter.drawLine(8, 12, 14, 12);
+        } else {
+            painter.drawPolygon(QPolygonF{{1, 10}, {8, 6}, {15, 10}, {8, 14}});
+            painter.drawLine(8, 2, 8, 10);
+            painter.drawLine(4, 8, 12, 12);
+            painter.drawLine(12, 8, 4, 12);
         }
-    );
+    });
 }
 
 void configureDockIcons(const QColor& color) {
     auto& icons = ads::CDockManager::iconProvider();
     icons.registerCustomIcon(
-        ads::DockAreaCloseIcon, workspaceIcon(color, [](QPainter& painter) {
+        ads::DockAreaCloseIcon,
+        WorkspaceIcon::draw(color, [](QPainter& painter) {
             painter.drawLine(4, 4, 12, 12);
             painter.drawLine(4, 12, 12, 4);
         })
     );
     icons.registerCustomIcon(
-        ads::DockAreaUndockIcon, workspaceIcon(color, [](QPainter& painter) {
+        ads::DockAreaUndockIcon,
+        WorkspaceIcon::draw(color, [](QPainter& painter) {
             painter.drawRect(QRectF(6, 3, 7, 7));
             painter.drawPolyline(
                 QPolygonF{{4, 6}, {3, 6}, {3, 13}, {10, 13}, {10, 12}}
@@ -110,11 +114,13 @@ QWidget* viewportControls(QWidget* parent) {
 }  // namespace
 
 Workspace::Workspace(
-    SceneSession& session, const QVariantMap& savedLayout,
-    ViewportFactory createPrimaryViewport, QWidget* parent
+    SceneSession& session, ProjectAssets& assets,
+    const QVariantMap& savedLayout, ViewportFactory createPrimaryViewport,
+    QWidget* parent
 )
     : QWidget(parent),
       m_session(session),
+      m_assets(assets),
       m_createPrimaryViewport(std::move(createPrimaryViewport)) {
     auto* hostLayout = new QVBoxLayout(this);
     hostLayout->setContentsMargins(0, 0, 0, 0);
@@ -161,7 +167,12 @@ void Workspace::buildDefaultLayout() {
         m_docks->addDockWidget(ads::LeftDockWidgetArea, makeViewport(1));
     auto* right = m_docks->addDockWidget(ads::RightDockWidgetArea, outliner);
     m_docks->addDockWidget(ads::BottomDockWidgetArea, inspector, right);
-    m_docks->addDockWidget(ads::BottomDockWidgetArea, console, center);
+    auto* bottom =
+        m_docks->addDockWidget(ads::BottomDockWidgetArea, console, center);
+    auto* assets = makePanel(
+        assetsId, QStringLiteral("Assets"), new AssetsWidget(m_assets)
+    );
+    m_docks->addDockWidget(ads::CenterDockWidgetArea, assets, bottom);
 }
 
 void Workspace::sizeDefaultLayout() {
@@ -248,7 +259,9 @@ void Workspace::addViewport() {
 }
 
 void Workspace::addPanelActions(QMenu& menu) const {
-    const std::array ids{outlinerId, inspectorId, consoleId, viewportId(1)};
+    const std::array ids{
+        outlinerId, inspectorId, consoleId, assetsId, viewportId(1)
+    };
     for (const auto& id : ids) {
         menu.addAction(m_docks->findDockWidget(id)->toggleViewAction());
     }

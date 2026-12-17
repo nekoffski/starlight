@@ -115,7 +115,7 @@ const ComponentRule rules[] = {
 
 Result<void> SceneComponentPersistence::restoreEntities(
     Scene& scene, AssetSystem& assets, SceneResourceDescriptions resources,
-    const SceneArray& entities
+    const SceneArray& entities, const AssetLookup& lookup
 ) {
     ResourceBindings pending{resources, {}};
     for (size_t i = 0; i < entities.size(); ++i) {
@@ -148,7 +148,8 @@ Result<void> SceneComponentPersistence::restoreEntities(
             return status;
         }
     }
-    if (auto r = scene.addResources(assets, std::move(resources)); not r) {
+    if (auto r = scene.addResources(assets, std::move(resources), lookup);
+        not r) {
         return r;
     }
     for (const auto& binding : pending.models) {

@@ -4,6 +4,7 @@
 #include <variant>
 #include <vector>
 
+#include "starlight/asset/AssetGuid.hh"
 #include "starlight/asset/Model.hh"
 #include "starlight/renderer/sky/Background.hh"
 
@@ -18,6 +19,11 @@ struct Skybox {
     GeometryRef fullscreenTriangle;
 
     Result<SkyboxBackground> snapshot() const;
+};
+
+struct ModelAssetResource {
+    AssetGuid guid;
+    Str shader;
 };
 
 struct GltfResource {
@@ -48,7 +54,8 @@ struct PanoramaResource {
 };
 
 using SceneResource = std::variant<
-    GltfResource, CubeResource, AttachmentResource, PanoramaResource>;
+    GltfResource, ModelAssetResource, CubeResource, AttachmentResource,
+    PanoramaResource>;
 using SceneResourceDescriptions = std::map<Str, SceneResource>;
 
 // Retains the inputs and published assets together, including inactive
@@ -74,7 +81,7 @@ class SceneResources {
     static Result<CubeAssets> makeCubeAssets(AssetSystem& assets);
     Result<ModelRef> makeModel(
         AssetSystem& assets, const SceneResource& resource,
-        Opt<CubeAssets>& cube
+        Opt<CubeAssets>& cube, const AssetLookup& lookup
     ) const;
     static Result<Skybox> makePanorama(
         AssetSystem& assets, const PanoramaResource& source
@@ -82,7 +89,8 @@ class SceneResources {
 
     friend class Scene;
     Result<void> add(
-        AssetSystem& assets, SceneResourceDescriptions descriptions
+        AssetSystem& assets, SceneResourceDescriptions descriptions,
+        const AssetLookup& lookup
     );
     SceneResourceDescriptions m_descriptions;
     std::map<Str, ModelRef> m_models;

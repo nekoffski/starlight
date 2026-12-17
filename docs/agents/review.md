@@ -2,6 +2,12 @@
 
 Review the changed code against the agreed behavior and trace a representative call from its entry point to the result. For a proposal, use `spec.md` and the approved `plan.md` as the review baseline. Follow the [C++ style guide](cpp.md), [design guidelines](design-guidelines.md), and [engine invariants](engine-invariants.md) for the areas touched.
 
+## Review coverage
+
+1. List the files in scope with `git status --short --untracked-files=all`. Inspect the staged and unstaged changes and read new files in full. A standard Git diff omits untracked files.
+2. Read the formatted source against the applicable guides. Check logical spacing, direct includes, use of the [kcore filesystem wrappers](cpp.md#filesystem-access) and unexplained constants by hand. For editor changes, compare new controls and icons with the [editor visual guidelines](editor-visuals.md), the theme and nearby panels before checking rendered output.
+3. Before marking a task reviewed, reconcile the files inspected with the list from step 1. Report any gaps separately from build, test and formatting results.
+
 ## Modern C++ and correctness
 
 - Use the supported C++23 language and library features where they make the contract clearer or prevent mistakes. Look for opportunities to express ownership with RAII and value semantics, model distinct states with types, and make invalid states harder to represent. Preserve the project's `Result<T>` and `Error::unexpected` convention for recoverable failures.
@@ -19,6 +25,6 @@ Review the changed code against the agreed behavior and trace a representative c
 
 - Apply the [C++ test guidelines](cpp.md#tests-and-verification). For each new test, identify the production guarantee or regression it covers. Flag redundant cases, assertions that only verify test setup, inconsistent suite or case names, and test-only production paths. Check the relevant failure and lifecycle cases as well as the normal call path.
 - For an added or changed test dependency, identify who owns the behavior under test. Review both the code and the [CMake target wiring](build-system.md#test-target-ownership). Repeat this check on review fixes that introduce a dependency before marking the finding resolved.
-- Put findings in order of impact. For each, cite the affected file and location, explain the concrete failure or maintenance cost, and suggest a focused correction. Distinguish findings that violate an agreed contract or boundary from optional refinements. Report checks, results, and remaining gaps even when there are no findings.
+- Put findings in order of impact. For each, cite the affected file and location, explain the concrete failure or maintenance cost, and suggest a focused correction. When calling something a rule violation, identify the applicable instruction and check that it covers the file and behavior under review. Label design suggestions separately. Report checks, results, and remaining gaps even when there are no findings.
 
 An independent reviewer receives the intended behavior, approved design if there is one, diff, and checks already run. The review pass is read-only. The implementation agent resolves in-scope findings, and the operator decides acceptance.

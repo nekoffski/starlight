@@ -19,6 +19,7 @@
 
 #include "EmbeddedImageFixture.hh"
 #include "starlight/asset/MaterialBuilder.hh"
+#include "starlight/asset/loaders/GltfFiles.hh"
 #include "starlight/asset/loaders/GltfLoader.hh"
 #include "starlight/asset/loaders/ImageLoader.hh"
 #include "starlight/geometry/GeometryDataBuilder.hh"
@@ -1293,6 +1294,74 @@ TEST_F(Assets, RejectsInvalidScenesWithContextAndPreservesSavedState) {
     }
 }
 
+TEST_F(GlbModels, ResolvesSharedGuidAfterRelocationAndRejectsBadReferences) {
+    writeGlb(document());
+    const kc::FileSystem files;
+    const kc::Path root{directory.string()};
+    auto path = kc::Path::join(root, "model.glb");
+    const auto id = AssetGuid::parse("a842fbce753c4db9b098675ef341bc32");
+    ASSERT_TRUE(id);
+    int calls = 0;
+    const AssetLookup lookup = [&](const AssetGuid& guid) -> Result<kc::Path> {
+        ++calls;
+        if (guid != *id) {
+            return Error::unexpected(
+                kc::ErrorCode::fileNotFound, "Unknown asset {}", guid.text()
+            );
+        }
+        return path;
+    };
+
+    Scene scene;
+    ModelAssetResource source{*id, "shader.bin"};
+    ASSERT_TRUE(scene.addResources(*assets, {{"car", source}}, lookup));
+    const auto model = scene.resources().model("car");
+    ASSERT_TRUE(model);
+    ASSERT_TRUE(scene.addModel(*model));
+    ASSERT_TRUE(scene.addModel(*model));
+    EXPECT_FALSE(scene.addResources(*assets, {{"duplicate", source}}, lookup));
+    EXPECT_EQ(calls, 1);
+
+    SceneSerializer serializer{*assets, lookup};
+    const auto output = kc::Path::join(root, "result.scene");
+    ASSERT_TRUE(serializer.save(scene, output));
+    const auto bytes = files.readFile(output);
+    ASSERT_TRUE(bytes);
+    auto json = kc::Json::parse(*bytes);
+    EXPECT_EQ(json["resources"]["car"]["guid"], id->text());
+    EXPECT_FALSE(json.dump().contains("model.glb"));
+
+    const auto moved = kc::Path::join(root, "moved.glb");
+    ASSERT_TRUE(files.rename(path, moved));
+    path = moved;
+    EXPECT_FALSE(SceneSerializer{*assets}.load(output));
+    auto loaded = serializer.load(output);
+    ASSERT_TRUE(loaded) << loaded.error().message();
+    EXPECT_EQ(calls, 2);
+    auto entities = (*loaded)->entitiesWith<ModelComponent>();
+    ASSERT_EQ(entities.size(), 2u);
+    EXPECT_EQ(
+        entities[0].get<ModelComponent>().model,
+        entities[1].get<ModelComponent>().model
+    );
+
+    const auto other = AssetGuid::parse("b842fbce753c4db9b098675ef341bc32");
+    ASSERT_TRUE(other);
+    EXPECT_FALSE(scene.addResources(
+        *assets, {{"missing", ModelAssetResource{*other, "shader.bin"}}}, lookup
+    ));
+    EXPECT_EQ(*scene.resources().model("car"), *model);
+    EXPECT_FALSE(scene.resources().model("missing"));
+
+    json["resources"]["car"]["path"] = "model.glb";
+    ASSERT_TRUE(files.writeFile(output, json.dump()));
+    EXPECT_FALSE(serializer.load(output));
+    json["resources"]["car"].erase("path");
+    json["resources"]["car"]["guid"] = "bad";
+    ASSERT_TRUE(files.writeFile(output, json.dump()));
+    EXPECT_FALSE(serializer.load(output));
+}
+
 TEST_F(GlbModels, PublishesAndRestoresSharedSceneResources) {
     writeGlb(document());
     Scene scene;
@@ -1771,6 +1840,23 @@ class GltfSidecars : public GlbModels {
     }
 };
 
+TEST_F(GltfSidecars, CollectsEverySourceOnceAndRejectsTraversal) {
+    const auto path = kc::Path::join(directory.string(), modelPath);
+    auto doc = separateDocument();
+    doc["images"].push_back(doc["images"][0]);
+    writeDocument(doc);
+    EXPECT_FALSE(GltfFiles::collect(path));
+    writeSidecars();
+    const auto files = GltfFiles::collect(path);
+    ASSERT_TRUE(files) << files.error().message();
+    EXPECT_EQ(files->size(), 4u);
+    EXPECT_TRUE(files->contains("geometry/mesh%20.bin"));
+    EXPECT_TRUE(files->contains("images/base % ♻.png"));
+    doc["images"][2]["uri"] = "%2e%2e/escape";
+    writeDocument(doc);
+    EXPECT_FALSE(GltfFiles::collect(path));
+}
+
 TEST_F(GltfSidecars, MatchesGlbWhenLoadedFromNestedDirectory) {
     writeTexturedGlb(texturedDocument());
     writeDocument(separateDocument());
@@ -1918,6 +2004,38 @@ TEST_F(GltfSidecars, EnforcesCombinedSourceByteBudgetBeforeUploading) {
         model.error().message().find("64 MiB source byte limit"), Str::npos
     );
     EXPECT_EQ(device.bufferAttempts, 0);
+}
+
+TEST_F(GlbModels, LoadsGuidWithBundledShaderAndRetriesFailedUpload) {
+    const kc::FileSystem files;
+    const auto root = kc::Path::join(directory.string(), "content");
+    ASSERT_TRUE(files.createDirectory(root));
+    writeTexturedGlb(texturedDocument());
+    const auto id = AssetGuid::parse("a842fbce753c4db9b098675ef341bc32");
+    ASSERT_TRUE(id);
+
+    const auto path = kc::Path::join(root, "model.glb");
+    ASSERT_TRUE(
+        files.rename(kc::Path::join(directory.string(), "model.glb"), path)
+    );
+    const AssetLookup lookup = [&](const AssetGuid& guid) -> Result<kc::Path> {
+        EXPECT_EQ(guid, *id);
+        return path;
+    };
+    const auto shader = assets->loadShader("shader.bin");
+    ASSERT_TRUE(shader);
+    publish();
+    EXPECT_FALSE(assets->loadModel({}, *id, *shader));
+    device.failTextureCreation = true;
+    const auto failure = assets->loadModel(lookup, *id, *shader);
+    ASSERT_FALSE(failure);
+    EXPECT_EQ(failure.error().code(), ErrorCode::deviceOperationFailed);
+    EXPECT_TRUE(failure.error().message().contains(id->text()));
+    device.failTextureCreation = false;
+    const auto model = assets->loadModel(lookup, *id, *shader);
+    ASSERT_TRUE(model) << model.error().message();
+    EXPECT_EQ((*model)->nodes()[1].mesh, (*model)->nodes()[2].mesh);
+    EXPECT_EQ(device.textures.size(), 3u);
 }
 
 TEST_F(GlbModels, RetiresResourcesWhenAuthoredMaterialUploadsFail) {

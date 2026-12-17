@@ -15,6 +15,7 @@ class GltfFileReader {
 
     bool isJson() const { return m_document.endsWith(".gltf"); }
     Result<GltfFileBytes> readDocument();
+    Result<kc::Path> sidecarPath(fastgltf::URIView uri) const;
     Result<GltfFileBytes> readSidecar(
         fastgltf::URIView uri, u64 minimumSize = 1
     );

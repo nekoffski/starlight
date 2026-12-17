@@ -4,6 +4,7 @@
 #include <memory>
 
 #include "project/Project.hh"
+#include "project/ProjectAssets.hh"
 #include "scene/SceneSession.hh"
 #include "scene/StarterScene.hh"
 
@@ -27,6 +28,7 @@ class EditorSession final {
     QString initializeStarterScene(const kc::Path& assetDirectory);
 
     Project m_project;
+    ProjectAssets m_assets;
     std::unique_ptr<Application> m_engine;
     SceneSession m_scene;
     Opt<StarterPresentation> m_presentation;

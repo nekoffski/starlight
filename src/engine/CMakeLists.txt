@@ -4,11 +4,13 @@ add_library(starlight STATIC
     "starlight/app/Application.cpp"
     # -- asset
     "starlight/asset/AssetSystem.cpp"
+    "starlight/asset/AssetGuid.cpp"
     "starlight/asset/Material.cpp"
     "starlight/asset/MaterialBuilder.cpp"
     "starlight/asset/Geometry.cpp"
     "starlight/asset/Shader.cpp"
     "starlight/asset/Sampler.cpp"
+    "starlight/asset/loaders/GltfDocument.cpp"
     "starlight/asset/loaders/GltfFileReader.cpp"
     "starlight/asset/loaders/GltfLoader.cpp"
     "starlight/asset/loaders/HdrPanoramaLoader.cpp"

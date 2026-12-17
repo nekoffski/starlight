@@ -12,6 +12,8 @@
 #include <QTreeWidget>
 #include <algorithm>
 
+#include "EditorTheme.hh"
+#include "project/ProjectAssets.hh"
 #include "scene/SceneSession.hh"
 
 namespace sl::editor {
@@ -19,14 +21,15 @@ namespace {
 
 TEST(WorkspaceLayout, OpensPanelsAroundOneViewport) {
     SceneSession session;
-    Workspace workspace{session, {}};
+    ProjectAssets assets{kc::Path{}};
+    Workspace workspace{session, assets, {}};
     workspace.resize(1200, 760);
     workspace.show();
     QApplication::processEvents();
 
     auto* docks = workspace.findChild<ads::CDockManager*>();
     ASSERT_NE(docks, nullptr);
-    EXPECT_EQ(docks->dockWidgetsMap().size(), 4);
+    EXPECT_EQ(docks->dockWidgetsMap().size(), 5);
     auto* outliner = docks->findDockWidget(QStringLiteral("outliner"));
     auto* inspector = docks->findDockWidget(QStringLiteral("inspector"));
     auto* console = docks->findDockWidget(QStringLiteral("console"));
@@ -34,6 +37,12 @@ TEST(WorkspaceLayout, OpensPanelsAroundOneViewport) {
     ASSERT_NE(outliner, nullptr);
     ASSERT_NE(inspector, nullptr);
     ASSERT_NE(console, nullptr);
+    auto* browser = docks->findDockWidget(QStringLiteral("assets"));
+    ASSERT_NE(browser, nullptr);
+    EXPECT_EQ(browser->dockAreaWidget(), console->dockAreaWidget());
+    QMenu panels;
+    workspace.addPanelActions(panels);
+    EXPECT_TRUE(panels.actions().contains(browser->toggleViewAction()));
     ASSERT_NE(view, nullptr);
 
     EXPECT_LT(
@@ -50,16 +59,45 @@ TEST(WorkspaceLayout, OpensPanelsAroundOneViewport) {
     );
     EXPECT_LT(
         view->mapTo(&workspace, QPoint{}).y(),
-        console->mapTo(&workspace, QPoint{}).y()
+        browser->mapTo(&workspace, QPoint{}).y()
     );
     EXPECT_GT(view->width(), outliner->width());
     EXPECT_GT(view->width(), inspector->width());
-    EXPECT_GT(view->height(), console->height());
+    EXPECT_GT(view->height(), browser->height());
+}
+
+TEST(WorkspaceLayout, RestoresLayoutSavedWithoutAssetsPanel) {
+    SceneSession session;
+    ProjectAssets assets{kc::Path{}};
+    Workspace previous{session, assets, {}};
+    previous.resize(1200, 760);
+    previous.show();
+    previous.addViewport();
+    QApplication::processEvents();
+    auto* docks = previous.findChild<ads::CDockManager*>();
+    ASSERT_NE(docks, nullptr);
+    auto* browser = docks->findDockWidget("assets");
+    ASSERT_NE(browser, nullptr);
+    docks->removeDockWidget(browser);
+    browser->deleteLater();
+    Workspace restored{session, assets, previous.saveLayout()};
+    restored.resize(900, 600);
+    restored.show();
+    QApplication::processEvents();
+    auto* manager = restored.findChild<ads::CDockManager*>();
+    ASSERT_NE(manager, nullptr);
+    EXPECT_NE(manager->findDockWidget("viewport-2"), nullptr);
+    auto* panel = manager->findDockWidget("assets");
+    ASSERT_NE(panel, nullptr);
+    panel->toggleView(true);
+    QApplication::processEvents();
+    EXPECT_TRUE(panel->isVisible());
 }
 
 TEST(WorkspaceLayout, RestoresSplitAndFloatingViewports) {
     SceneSession session;
-    Workspace workspace{session, {}};
+    ProjectAssets assets{kc::Path{}};
+    Workspace workspace{session, assets, {}};
     workspace.resize(1200, 760);
     workspace.show();
     QApplication::processEvents();
@@ -75,7 +113,7 @@ TEST(WorkspaceLayout, RestoresSplitAndFloatingViewports) {
     QApplication::processEvents();
     ASSERT_TRUE(third->isInFloatingContainer());
 
-    Workspace restored{session, workspace.saveLayout()};
+    Workspace restored{session, assets, workspace.saveLayout()};
     restored.resize(1200, 760);
     restored.show();
     QApplication::processEvents();
@@ -103,14 +141,16 @@ TEST(WorkspaceLayout, RestoresSplitAndFloatingViewports) {
     restored.resetLayout();
     auto* resetDocks = restored.findChild<ads::CDockManager*>();
     ASSERT_NE(resetDocks, nullptr);
-    EXPECT_EQ(resetDocks->dockWidgetsMap().size(), 4);
+    EXPECT_EQ(resetDocks->dockWidgetsMap().size(), 5);
     EXPECT_TRUE(resetDocks->floatingWidgets().isEmpty());
 }
 
 TEST(WorkspaceLayout, ResetsWhenSavedDockStateIsInvalid) {
     SceneSession session;
+    ProjectAssets assets{kc::Path{}};
     Workspace workspace{
         session,
+        assets,
         {
             {QStringLiteral("dockState"), QByteArray{"invalid state"}},
             {QStringLiteral("viewports"),
@@ -119,13 +159,14 @@ TEST(WorkspaceLayout, ResetsWhenSavedDockStateIsInvalid) {
     };
     auto* docks = workspace.findChild<ads::CDockManager*>();
     ASSERT_NE(docks, nullptr);
-    EXPECT_EQ(docks->dockWidgetsMap().size(), 4);
+    EXPECT_EQ(docks->dockWidgetsMap().size(), 5);
     EXPECT_EQ(docks->findDockWidget(QStringLiteral("viewport-2")), nullptr);
 }
 
 TEST(WorkspaceAuthoring, EditsTheSelectedEntityAcrossLayoutReset) {
     SceneSession session;
-    Workspace workspace{session, {}};
+    ProjectAssets assets{kc::Path{}};
+    Workspace workspace{session, assets, {}};
     auto* create =
         workspace.findChild<QPushButton*>(QStringLiteral("addEntity"));
     ASSERT_NE(create, nullptr);
@@ -182,6 +223,8 @@ TEST(WorkspaceAuthoring, EditsTheSelectedEntityAcrossLayoutReset) {
 
 int main(int argc, char** argv) {
     testing::InitGoogleTest(&argc, argv);
+    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     QApplication app(argc, argv);
+    sl::editor::applyEditorTheme(app);
     return RUN_ALL_TESTS();
 }

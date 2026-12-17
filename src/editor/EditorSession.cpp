@@ -44,8 +44,12 @@ EditorSession::EditorSession(
     Project project, QSettings& settings, const Config& config
 )
     : m_project(std::move(project)),
+      m_assets(
+          kc::Path::join(m_project.rootDirectory().toStdString(), "assets")
+      ),
       m_engine(createEngine(config)),
       m_scene(config.renderer) {
+    m_assets.refresh();
     QString startupError;
     if (m_engine) {
         startupError = initializeStarterScene(config.paths.assets);
@@ -78,7 +82,7 @@ EditorSession::EditorSession(
     const auto sceneTitle = m_presentation ? QStringLiteral("Sunset Trail")
                                            : QStringLiteral("Untitled Scene");
     m_window = std::make_unique<MainWindow>(
-        m_scene, settings, m_project.name(), sceneTitle,
+        m_scene, m_assets, settings, m_project.name(), sceneTitle,
         std::move(createPerspective)
     );
     if (not startupError.isEmpty()) {

@@ -16,6 +16,16 @@ SceneResourceDescriptions SceneResourceFields::read(const SceneField& field) {
             } else {
                 result.emplace(key, PanoramaResource{path, shader});
             }
+        } else if (kind == "modelAsset") {
+            item.only({"kind", "guid", "shader"});
+            auto guid = AssetGuid::parse(item["guid"].text());
+            if (not guid) {
+                item["guid"].fail(guid.error().message());
+            } else {
+                result.emplace(
+                    key, ModelAssetResource{*guid, item["shader"].text()}
+                );
+            }
         } else if (kind == "cube") {
             item.only(
                 {"kind", "name", "shader", "baseColor", "perceptualRoughness",
@@ -82,6 +92,12 @@ SceneObject SceneResourceFields::write(
                             {"mesh", item.mesh},
                             {"localToParent",
                              SceneField::encode(item.localToParent)}
+                        };
+                    } else if constexpr (std::same_as<T, ModelAssetResource>) {
+                        return {
+                            {"kind", "modelAsset"},
+                            {"guid", item.guid.text()},
+                            {"shader", item.shader}
                         };
                     } else if constexpr (std::same_as<T, GltfResource>) {
                         return {

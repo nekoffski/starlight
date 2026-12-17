@@ -4,6 +4,7 @@
 #include <unordered_map>
 #include <variant>
 
+#include "AssetGuid.hh"
 #include "AssetStore.hh"
 #include "EnvironmentMap.hh"
 #include "Geometry.hh"
@@ -32,6 +33,11 @@ class AssetSystem : public kc::NonCopyable, public kc::NonMovable {
     );
     Result<ModelRef> loadModel(
         const kc::Path& path, const ShaderRef& metallicRoughnessShader
+    );
+
+    Result<ModelRef> loadModel(
+        const AssetLookup& lookup, const AssetGuid& guid,
+        const ShaderRef& shader
     );
 
     bool isOnEngineThread() const;

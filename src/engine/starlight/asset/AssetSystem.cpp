@@ -231,17 +231,46 @@ Result<GeometryRef> AssetSystem::createGeometry(const GeometryData& data) {
 Result<ModelRef> AssetSystem::loadModel(
     const kc::Path& path, const MaterialRef& material
 ) {
-    return loadGltfModel(path, material);
+    return loadGltfModel(kc::Path::join(m_assetPath, path), material);
 }
 
 Result<ModelRef> AssetSystem::loadModel(
     const kc::Path& path, const ShaderRef& metallicRoughnessShader
 ) {
-    return loadGltfModel(path, metallicRoughnessShader);
+    return loadGltfModel(
+        kc::Path::join(m_assetPath, path), metallicRoughnessShader
+    );
+}
+
+Result<ModelRef> AssetSystem::loadModel(
+    const AssetLookup& lookup, const AssetGuid& guid, const ShaderRef& shader
+) {
+    checkThread();
+    if (not lookup) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Missing asset lookup for {}",
+            guid.text()
+        );
+    }
+    const auto file = lookup(guid);
+    if (not file) {
+        return Error::unexpected(
+            file.error().code(), "Cannot resolve model '{}': {}", guid.text(),
+            file.error().message()
+        );
+    }
+    auto result = loadGltfModel(*file, shader);
+    if (not result) {
+        return Error::unexpected(
+            result.error().code(), "Model '{}' at '{}': {}", guid.text(),
+            file->str(), result.error().message()
+        );
+    }
+    return result;
 }
 
 Result<ModelRef> AssetSystem::loadGltfModel(
-    const kc::Path& path, const ModelMaterialSource& material
+    const kc::Path& fullPath, const ModelMaterialSource& material
 ) {
     checkThread();
     if (m_closed) {
@@ -267,7 +296,6 @@ Result<ModelRef> AssetSystem::loadGltfModel(
         }
     }
 
-    const auto fullPath = kc::Path::join(m_assetPath, path);
     const auto materialMode = materialOverride ? GltfMaterialMode::override
                                                : GltfMaterialMode::authored;
     auto model = GltfLoader::load(fullPath, materialMode);

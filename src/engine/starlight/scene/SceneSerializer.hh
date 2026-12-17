@@ -15,7 +15,9 @@ struct SceneValue;
 // ready.
 class SceneSerializer {
    public:
-    explicit SceneSerializer(AssetSystem& assets) : m_assets(assets) {}
+    // Captures borrowed by the lookup must remain valid while loading.
+    explicit SceneSerializer(AssetSystem& assets, AssetLookup lookup = {})
+        : m_assets(assets), m_lookup(std::move(lookup)) {}
     Result<std::unique_ptr<Scene>> load(const kc::Path& path) const;
     Result<void> save(const Scene& scene, const kc::Path& path) const;
 
@@ -29,5 +31,6 @@ class SceneSerializer {
     );
 
     AssetSystem& m_assets;
+    AssetLookup m_lookup;
 };
 }  // namespace sl

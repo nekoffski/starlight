@@ -18,7 +18,8 @@ class Scene : public kc::NonCopyable, public kc::NonMovable {
 
     // Publish the entire batch together once all dependencies are ready.
     Result<void> addResources(
-        AssetSystem& assets, SceneResourceDescriptions descriptions
+        AssetSystem& assets, SceneResourceDescriptions descriptions,
+        const AssetLookup& lookup = {}
     );
     const SceneResources& resources() const;
 

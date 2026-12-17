@@ -33,6 +33,8 @@ Use Qt logical pixels and the system UI font. Size rows from font metrics where 
 
 Use the roles in [EditorTheme.cpp](../../src/editor/EditorTheme.cpp). Read palette brushes in delegates and item models. Keep shared colors and scoped style selectors in the theme, and layout geometry in the owning widget. Reuse an existing role before introducing a new shade.
 
+Before adding an icon, check [WorkspaceIcon.hh](../../src/editor/WorkspaceIcon.hh) and panels that display the same object. When two panels use the same glyph, share its drawing code and take its color from the palette or a named theme value. If an older panel defines that color locally, move the shared value into the theme when adding the second use.
+
 | Role | Color | Use |
 | --- | --- | --- |
 | Shadow / Base | `#171717` / `#212121` | Dividers / recessed lists, fields and bars |

@@ -11,12 +11,13 @@
 #include <QVBoxLayout>
 #include <algorithm>
 
+#include "WorkspaceIcon.hh"
 #include "scene/SceneSession.hh"
 
 namespace sl::editor {
 namespace {
 
-enum class EntityIcon { empty, model, light };
+enum class EntityIcon { empty, light };
 
 QIcon makeEntityIcon(EntityIcon kind) {
     QPixmap glyph(32, 32);
@@ -28,16 +29,6 @@ QIcon makeEntityIcon(EntityIcon kind) {
         case EntityIcon::empty:
             painter.setPen(QPen(QColor{0xc8c8c8}, 1.25));
             painter.drawRoundedRect(QRectF{4, 4, 8, 8}, 1, 1);
-            break;
-        case EntityIcon::model:
-            painter.setPen(QPen(QColor{0xffad55}, 1.15));
-            painter.drawPolygon(
-                QPolygonF{
-                    {8, 2}, {13.5, 5}, {13.5, 11}, {8, 14}, {2.5, 11}, {2.5, 5}
-                }
-            );
-            painter.drawPolyline(QPolygonF{{2.5, 5}, {8, 8}, {13.5, 5}});
-            painter.drawLine(QPointF{8, 8}, QPointF{8, 14});
             break;
         case EntityIcon::light:
             painter.setPen(
@@ -58,7 +49,7 @@ QIcon makeEntityIcon(EntityIcon kind) {
 
 QIcon entityIcon(EntityView entity) {
     if (entity.read<ModelComponent>()) {
-        return makeEntityIcon(EntityIcon::model);
+        return WorkspaceIcon::model();
     }
     if (entity.read<PointLightComponent>() ||
         entity.read<DirectionalLightComponent>()) {

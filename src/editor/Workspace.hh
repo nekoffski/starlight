@@ -14,13 +14,15 @@ class CDockWidget;
 namespace sl::editor {
 
 class SceneSession;
+class ProjectAssets;
 
 class Workspace final : public QWidget {
    public:
     using ViewportFactory = std::function<QWidget*(QWidget*)>;
 
     explicit Workspace(
-        SceneSession& session, const QVariantMap& savedLayout,
+        SceneSession& session, ProjectAssets& assets,
+        const QVariantMap& savedLayout,
         ViewportFactory createPrimaryViewport = {}, QWidget* parent = nullptr
     );
 
@@ -39,6 +41,7 @@ class Workspace final : public QWidget {
     bool restoreLayout(const QVariantMap& savedLayout);
 
     SceneSession& m_session;
+    ProjectAssets& m_assets;
     ViewportFactory m_createPrimaryViewport;
     ads::CDockManager* m_docks{};
 };
