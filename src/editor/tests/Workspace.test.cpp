@@ -3,18 +3,35 @@
 #include <DockManager.h>
 #include <gtest/gtest.h>
 
+#include <QAction>
 #include <QApplication>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QIcon>
+#include <QItemSelectionModel>
+#include <QKeyEvent>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMenu>
 #include <QPushButton>
+#include <QScopeGuard>
+#include <QTemporaryDir>
+#include <QTimer>
 #include <QToolButton>
 #include <QTreeView>
 #include <QTreeWidget>
 #include <algorithm>
+#include <kcore/io/FileSystem.hh>
 
 #include "EditorTheme.hh"
+#include "ModelFixture.hh"
+#include "ShaderFixture.hh"
+#include "TestAssetRenderer.hh"
+#include "panels/ModelPickerDialog.hh"
 #include "project/ProjectAssets.hh"
 #include "scene/SceneSession.hh"
+#include "starlight/asset/AssetSystem.hh"
+#include "starlight/scene/RenderRequestBuilder.hh"
 
 namespace sl::editor {
 namespace {
@@ -161,6 +178,313 @@ TEST(WorkspaceLayout, ResetsWhenSavedDockStateIsInvalid) {
     ASSERT_NE(docks, nullptr);
     EXPECT_EQ(docks->dockWidgetsMap().size(), 5);
     EXPECT_EQ(docks->findDockWidget(QStringLiteral("viewport-2")), nullptr);
+}
+
+TEST(
+    WorkspaceAuthoring,
+    ModelPickerKeepsControlsVisibleWithLongNamesAndNarrowSize
+) {
+    QTemporaryDir directory;
+    ASSERT_TRUE(directory.isValid());
+    const kc::Path root{directory.path().toStdString()};
+    const auto name = Str(85, 'x') + "-model.glb";
+    ASSERT_TRUE(
+        kc::FileSystem{}.writeFile(kc::Path::join(root, name), "source")
+    );
+    ProjectAssets catalog{root};
+    catalog.refresh();
+    const auto model = catalog.findByPath(name);
+    ASSERT_TRUE(model);
+    ModelPickerDialog picker{catalog, ModelSource{model->guid}};
+    picker.resize(285, 265);
+    picker.show();
+    QApplication::processEvents();
+    auto* tree = picker.findChild<QTreeWidget*>("modelChoices");
+    auto* actions = picker.findChild<QDialogButtonBox*>("modelPickerActions");
+    ASSERT_TRUE(tree && actions);
+    ASSERT_EQ(tree->topLevelItemCount(), 2);
+    ASSERT_GT(tree->topLevelItem(1)->childCount(), 0);
+    auto* row = tree->topLevelItem(1)->child(0);
+    EXPECT_EQ(picker.selectedSource(), ModelSource{model->guid});
+    EXPECT_EQ(row->toolTip(0), QString::fromStdString(name));
+    EXPECT_TRUE(tree->viewport()->rect().contains(tree->visualItemRect(row)));
+    for (auto* button : actions->buttons()) {
+        EXPECT_TRUE(picker.rect().contains(
+            QRect{button->mapTo(&picker, QPoint{}), button->size()}
+        ));
+    }
+    EXPECT_FALSE(picker.grab().isNull());
+    tree->setCurrentItem(tree->topLevelItem(1));
+    EXPECT_FALSE(actions->button(QDialogButtonBox::Ok)->isEnabled());
+    QKeyEvent escape{QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier};
+    QApplication::sendEvent(&picker, &escape);
+    EXPECT_EQ(picker.result(), QDialog::Rejected);
+}
+
+TEST(WorkspaceAuthoring, PicksModelsAndObservesCatalogChanges) {
+    QTemporaryDir directory;
+    ASSERT_TRUE(directory.isValid());
+    const kc::Path root{directory.path().toStdString()};
+    Config config;
+    config.paths.assets = root;
+    const kc::FileSystem files;
+    const auto shader = kc::Path::join(root, test::testModelShader);
+    ASSERT_TRUE(test::ShaderFixture::write(shader));
+    const auto projectRoot = kc::Path::join(root, "project");
+    ASSERT_TRUE(files.createDirectory(projectRoot));
+    const auto projectModel = kc::Path::join(projectRoot, "Cube.glb");
+    ASSERT_TRUE(test::ModelFixture::write(projectModel));
+    ProjectAssets catalog{projectRoot};
+    catalog.refresh();
+    const auto entry = catalog.findByPath("Cube.glb");
+    ASSERT_TRUE(entry);
+    test::TestAssetRenderer renderer;
+    AssetSystem assets{config, renderer.proxy()};
+    SceneSession session{
+        {},
+        SceneModelLoading{
+            assets,
+            [&catalog](const AssetGuid& guid) { return catalog.resolve(guid); },
+            test::testModelShader
+        }
+    };
+    Workspace workspace{session, catalog, {}};
+    workspace.resize(1200, 760);
+    workspace.show();
+    QApplication::processEvents();
+    auto* addEntity = workspace.findChild<QPushButton*>("addEntity");
+    ASSERT_NE(addEntity, nullptr);
+    addEntity->click();
+    ASSERT_TRUE(session.selectedEntity());
+    const auto target = *session.selectedEntity();
+    auto* outliner = workspace.findChild<QTreeView*>("sceneEntities");
+    ASSERT_NE(outliner, nullptr);
+    const auto originalIcon = outliner->model()
+                                  ->index(0, 0)
+                                  .data(Qt::DecorationRole)
+                                  .value<QIcon>()
+                                  .pixmap(16, 16)
+                                  .toImage();
+    auto* addComponent = workspace.findChild<QToolButton*>("addComponent");
+    ASSERT_NE(addComponent, nullptr);
+    const auto actions = addComponent->menu()->actions();
+    const auto modelAction =
+        std::ranges::find_if(actions, [](const QAction* action) {
+            return action->text() == QStringLiteral("Model…");
+        });
+    ASSERT_NE(modelAction, actions.end());
+    ASSERT_TRUE((*modelAction)->isEnabled());
+
+    QTimer::singleShot(0, &workspace, [] {
+        auto* dialog =
+            qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        ASSERT_NE(dialog, nullptr);
+        dialog->reject();
+    });
+    (*modelAction)->trigger();
+    EXPECT_FALSE(target.read<ModelComponent>());
+
+    const auto selectProject = [&] {
+        auto* dialog =
+            qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        ASSERT_NE(dialog, nullptr);
+        const auto closeDialog = qScopeGuard([dialog] {
+            if (dialog->isVisible()) {
+                dialog->reject();
+            }
+        });
+        auto* choices = dialog->findChild<QTreeWidget*>("modelChoices");
+        ASSERT_NE(choices, nullptr);
+        ASSERT_EQ(choices->topLevelItemCount(), 2);
+        ASSERT_GT(choices->topLevelItem(0)->childCount(), 0);
+        ASSERT_GT(choices->topLevelItem(1)->childCount(), 0);
+        EXPECT_EQ(choices->topLevelItem(0)->child(0)->text(0), "Cube");
+        EXPECT_EQ(choices->topLevelItem(1)->child(0)->text(0), "Cube.glb");
+        choices->setCurrentItem(choices->topLevelItem(1)->child(0));
+        QKeyEvent key{QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier};
+        QApplication::sendEvent(choices, &key);
+    };
+    QTimer::singleShot(0, &workspace, selectProject);
+    (*modelAction)->trigger();
+    ASSERT_EQ(session.modelSource(target), ModelSource{entry->guid});
+    const auto attachedIcon = outliner->model()
+                                  ->index(0, 0)
+                                  .data(Qt::DecorationRole)
+                                  .value<QIcon>()
+                                  .pixmap(16, 16)
+                                  .toImage();
+    EXPECT_NE(attachedIcon, originalIcon);
+    EXPECT_FALSE(outliner->selectionModel()->selectedRows().empty());
+    EXPECT_FALSE((*modelAction)->isEnabled());
+    auto* components = workspace.findChild<QTreeWidget*>("sceneComponents");
+    ASSERT_NE(components, nullptr);
+    ASSERT_EQ(components->topLevelItemCount(), 2);
+    ASSERT_GT(components->topLevelItem(1)->childCount(), 0);
+    const auto* sourceRow = components->topLevelItem(1)->child(0);
+    EXPECT_EQ(sourceRow->text(1), "Cube.glb");
+    const auto longName = Str(65, 'x') + "-renamed.glb";
+    const auto renamed = kc::Path::join(projectRoot, longName);
+    ASSERT_TRUE(files.rename(projectModel, renamed));
+    ASSERT_TRUE(files.rename(projectModel + ".meta", renamed + ".meta"));
+    catalog.refresh();
+    EXPECT_EQ(sourceRow->text(1), QString::fromStdString(longName));
+    EXPECT_EQ(sourceRow->toolTip(1), QString::fromStdString(longName));
+    QApplication::processEvents();
+
+    // Commit Transform edits through the themed Inspector before replacement.
+    ASSERT_TRUE(target.read<ModelComponent>());
+    ASSERT_GT(target.get<ModelComponent>().model->nodes().size(), 1u);
+    const auto nodeTransform =
+        target.get<ModelComponent>().model->nodes()[1].localToParent;
+    const auto edit = [&](const char* name, const QString& value) {
+        auto* field = workspace.findChild<QLineEdit*>(name);
+        ASSERT_NE(field, nullptr);
+        field->setFocus();
+        field->setText(value);
+        QKeyEvent key{QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier};
+        QApplication::sendEvent(field, &key);
+    };
+    edit("positionX", "0.25");
+    edit("rotationZ", "35");
+    edit("scaleY", "1.5");
+    const auto edited = session.transformValues(target);
+    ASSERT_TRUE(edited);
+    EXPECT_FLOAT_EQ(edited->position.x, 0.25f);
+    EXPECT_FLOAT_EQ(edited->rotationDegrees.z, 35.0f);
+    EXPECT_FLOAT_EQ(edited->scale.y, 1.5f);
+    EXPECT_EQ(
+        target.get<ModelComponent>().model->nodes()[1].localToParent,
+        nodeTransform
+    );
+    const auto request =
+        RenderRequestBuilder{}.setScene(session.scene()).build();
+    ASSERT_TRUE(request);
+    EXPECT_FALSE(request->scene.drawGroups.empty());
+
+    auto* change = workspace.findChild<QPushButton*>("changeModel");
+    ASSERT_NE(change, nullptr);
+    QTimer::singleShot(0, &workspace, [] {
+        auto* dialog =
+            qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        ASSERT_NE(dialog, nullptr);
+        const auto closeDialog = qScopeGuard([dialog] {
+            if (dialog->isVisible()) {
+                dialog->reject();
+            }
+        });
+        auto* choices = dialog->findChild<QTreeWidget*>("modelChoices");
+        ASSERT_NE(choices, nullptr);
+        ASSERT_GT(choices->topLevelItemCount(), 0);
+        ASSERT_GT(choices->topLevelItem(0)->childCount(), 1);
+        choices->setCurrentItem(choices->topLevelItem(0)->child(1));
+        auto* buttons = dialog->findChild<QDialogButtonBox*>();
+        ASSERT_NE(buttons, nullptr);
+        auto* choose = buttons->button(QDialogButtonBox::Ok);
+        ASSERT_NE(choose, nullptr);
+        choose->click();
+    });
+    change->click();
+    EXPECT_EQ(session.modelSource(target), ModelSource{PrimitiveShape::sphere});
+    EXPECT_EQ(session.transformValues(target), edited);
+    EXPECT_EQ(session.selectedEntity(), target);
+    ASSERT_EQ(components->topLevelItemCount(), 2);
+    ASSERT_GT(components->topLevelItem(1)->childCount(), 0);
+    EXPECT_EQ(
+        components->topLevelItem(1)->child(0)->text(1), "Built-in / Sphere"
+    );
+    workspace.resetLayout();
+    EXPECT_EQ(session.selectedEntity(), target);
+    EXPECT_EQ(session.modelSource(target), ModelSource{PrimitiveShape::sphere});
+}
+
+TEST(WorkspaceAuthoring, EditsTransformFieldsAndRejectsInvalidInput) {
+    SceneSession session;
+    ProjectAssets assets{kc::Path{}};
+    Workspace workspace{session, assets, {}};
+    workspace.resize(900, 600);
+    workspace.show();
+    QApplication::processEvents();
+    ASSERT_TRUE(session.addEntity());
+    ASSERT_TRUE(session.addComponent(ComponentKind::transform));
+    ASSERT_TRUE(session.selectedEntity());
+    const auto first = *session.selectedEntity();
+    auto* componentMenu = workspace.findChild<QToolButton*>("addComponent");
+    ASSERT_NE(componentMenu, nullptr);
+    const auto available = componentMenu->menu()->actions();
+    const auto disabledModel =
+        std::ranges::find_if(available, [](const QAction* action) {
+            return action->text().startsWith("Model");
+        });
+    ASSERT_NE(disabledModel, available.end());
+    EXPECT_FALSE((*disabledModel)->isEnabled());
+    EXPECT_TRUE(
+        (*disabledModel)->text().contains("Rendering backend unavailable")
+    );
+    auto* x = workspace.findChild<QLineEdit*>("positionX");
+    auto* y = workspace.findChild<QLineEdit*>("positionY");
+    auto* scale = workspace.findChild<QLineEdit*>("scaleX");
+    ASSERT_TRUE(x && y && scale);
+    workspace.activateWindow();
+    QApplication::processEvents();
+    x->setFocus();
+    QApplication::processEvents();
+    ASSERT_EQ(QApplication::focusWidget(), x);
+    x->selectAll();
+    QKeyEvent type{
+        QEvent::KeyPress, Qt::Key_1, Qt::NoModifier, QStringLiteral("1.234567")
+    };
+    QApplication::sendEvent(x, &type);
+    ASSERT_EQ(x->text(), "1.234567");
+    QKeyEvent tab{QEvent::KeyPress, Qt::Key_Tab, Qt::NoModifier};
+    QApplication::sendEvent(x, &tab);
+    QApplication::processEvents();
+    EXPECT_EQ(QApplication::focusWidget(), y)
+        << (QApplication::focusWidget()
+                ? QApplication::focusWidget()->objectName().toStdString()
+                : "no focus");
+    const auto located = session.transformValues(first);
+    ASSERT_TRUE(located);
+    EXPECT_FLOAT_EQ(located->position.x, 1.234567f);
+    QKeyEvent enter{QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier};
+    scale->setFocus();
+    scale->setText("-2");
+    QApplication::sendEvent(scale, &enter);
+    const auto scaled = session.transformValues(first);
+    ASSERT_TRUE(scaled);
+    EXPECT_FLOAT_EQ(scaled->scale.x, -2.0f);
+    const auto matrix = first.get<Transform>().entityToWorld;
+    scale->setText("0");
+    QApplication::sendEvent(scale, &enter);
+    EXPECT_EQ(scale->text(), "-2");
+    QApplication::processEvents();
+    EXPECT_EQ(first.get<Transform>().entityToWorld, matrix);
+    const auto errors = workspace.findChildren<QLabel*>();
+    EXPECT_TRUE(std::ranges::any_of(errors, [](const QLabel* label) {
+        return label->isVisible() && label->text().contains("must be nonzero");
+    }));
+    x->setText("nan");
+    QApplication::sendEvent(x, &enter);
+    EXPECT_EQ(first.get<Transform>().entityToWorld, matrix);
+    EXPECT_EQ(session.transformValues(first), scaled);
+
+    ASSERT_TRUE(session.addEntity());
+    ASSERT_TRUE(session.addComponent(ComponentKind::transform));
+    ASSERT_TRUE(session.selectEntity(first));
+    workspace.resetLayout();
+    QApplication::processEvents();
+    auto* restored = workspace.findChild<QLineEdit*>("scaleX");
+    ASSERT_NE(restored, nullptr);
+    EXPECT_EQ(restored->text(), "-2");
+    EXPECT_EQ(first.get<Transform>().entityToWorld, matrix);
+    EXPECT_FALSE(workspace.grab().isNull());
+    auto* components = workspace.findChild<QTreeWidget*>("sceneComponents");
+    ASSERT_NE(components, nullptr);
+    EXPECT_GT(restored->width(), 20);
+    EXPECT_TRUE(components->viewport()->rect().contains(
+        QRect{
+            restored->mapTo(components->viewport(), QPoint{}), restored->size()
+        }
+    ));
 }
 
 TEST(WorkspaceAuthoring, EditsTheSelectedEntityAcrossLayoutReset) {

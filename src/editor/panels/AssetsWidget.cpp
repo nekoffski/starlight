@@ -13,13 +13,14 @@
 #include <QStringList>
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
+#include <QTreeWidgetItemIterator>
 #include <QVBoxLayout>
 #include <QVariant>
 #include <kcore/io/FileSystem.hh>
 
 #include "WorkspaceIcon.hh"
+#include "models/ModelSource.hh"
 #include "project/ProjectAssets.hh"
-#include "starlight/asset/AssetGuid.hh"
 
 namespace sl::editor {
 namespace {
@@ -30,7 +31,7 @@ constexpr int folderIndent = 16;
 
 struct AssetsWidget::Selection {
     Str folder;
-    Opt<AssetGuid> model;
+    Opt<ModelSource> model;
 };
 
 AssetsWidget::AssetsWidget(ProjectAssets& assets, QWidget* parent)
@@ -63,6 +64,7 @@ AssetsWidget::AssetsWidget(ProjectAssets& assets, QWidget* parent)
     m_tree->setTextElideMode(Qt::ElideMiddle);
     m_tree->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_tree->setIndentation(folderIndent);
+    m_tree->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Ignored);
     layout->addWidget(m_tree, 1);
 
     m_errors->setObjectName(QStringLiteral("assetErrors"));
@@ -75,10 +77,9 @@ AssetsWidget::AssetsWidget(ProjectAssets& assets, QWidget* parent)
     layout->addWidget(m_errors, 1);
 
     connect(add, &QPushButton::clicked, this, &AssetsWidget::importModel);
-    connect(refresh, &QPushButton::clicked, this, [this] {
-        const auto selected = selection();
-        m_assets.refresh();
-        rebuildTree(selected);
+    connect(refresh, &QPushButton::clicked, &m_assets, &ProjectAssets::refresh);
+    connect(&m_assets, &ProjectAssets::catalogChanged, this, [this] {
+        rebuildTree(selection());
         showErrors();
     });
 
@@ -128,13 +129,31 @@ void AssetsWidget::rebuildTree(const Selection& selected) {
         const kc::Path path{entry.path};
         auto* row = addRow(
             path, modelIcon,
-            {.folder = path.parent().str(), .model = entry.guid}
+            {.folder = path.parent().str(), .model = ModelSource{entry.guid}}
         );
-        if (selected.model == entry.guid) {
+        if (selected.model == ModelSource{entry.guid}) {
             current = row;
         }
     }
 
+    auto* builtins = new QTreeWidgetItem(m_tree, {QStringLiteral("Built-in")});
+    builtins->setIcon(0, folderIcon);
+    for (const auto& builtin : builtinModels) {
+        const ModelSource source = builtin.shape;
+        auto* row = new QTreeWidgetItem(
+            builtins, {QString::fromStdString(Str{builtin.label})}
+        );
+        row->setData(
+            0, Qt::UserRole, QVariant::fromValue(Selection{.model = source})
+        );
+        row->setIcon(0, modelIcon);
+        row->setToolTip(0, QStringLiteral("Built-in / ") + row->text(0));
+        if (selected.model == source) {
+            current = row;
+        }
+    }
+
+    builtins->setExpanded(true);
     root->setExpanded(true);
     m_tree->setCurrentItem(current);
     m_tree->scrollToItem(current);
@@ -167,12 +186,18 @@ void AssetsWidget::importModel() {
     const auto imported =
         m_assets.importModel(source.toStdString(), selected.folder);
     if (not imported) {
-        rebuildTree(selected);
         showErrors(QString::fromStdString(imported.error().message()));
         return;
     }
 
-    rebuildTree({.model = *imported});
+    for (QTreeWidgetItemIterator row(m_tree); *row; ++row) {
+        const auto value = (*row)->data(0, Qt::UserRole).value<Selection>();
+        if (value.model == ModelSource{*imported}) {
+            m_tree->setCurrentItem(*row);
+            m_tree->scrollToItem(*row);
+            break;
+        }
+    }
     showErrors();
     m_tree->setFocus();
 }

@@ -4,6 +4,7 @@ find_package(qtadvanceddocking-qt6 CONFIG REQUIRED)
 add_library(starlight-editor-widgets STATIC
     # -- session
     "EditorSession.cpp"
+    "EditorRenderResources.cpp"
     # -- launcher
     "launcher/LauncherDialog.cpp"
     "launcher/NewProjectDialog.cpp"
@@ -11,6 +12,7 @@ add_library(starlight-editor-widgets STATIC
     # -- project
     "project/Project.cpp"
     "project/ProjectAssets.cpp"
+    "project/ProjectAssets.hh"
     # -- workspace
     "EditorTheme.cpp"
     "MainWindow.cpp"
@@ -18,11 +20,13 @@ add_library(starlight-editor-widgets STATIC
     # -- panels
     "panels/AssetsWidget.cpp"
     "panels/InspectorWidget.cpp"
+    "panels/ModelPickerDialog.cpp"
     "panels/OutlinerWidget.cpp"
     # -- scene
+    "scene/SceneModelResources.cpp"
     "scene/SceneSession.cpp"
     "scene/SceneSession.hh"
-    "scene/StarterScene.cpp"
+    "scene/TransformValues.cpp"
     # -- viewport
     "viewport/ViewportCamera.cpp"
 )

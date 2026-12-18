@@ -11,6 +11,7 @@
 #include "starlight/asset/Texture.hh"
 #include "starlight/core/Core.hh"
 #include "starlight/core/Error.hh"
+#include "starlight/geometry/PrimitiveShape.hh"
 #include "starlight/math/Math.hh"
 #include "starlight/renderer/sky/Background.hh"
 
@@ -38,13 +39,16 @@ struct GltfResource {
     Str shader;
 };
 
-struct CubeResource {
+struct PrimitiveResource {
+    PrimitiveShape shape{PrimitiveShape::cube};
     Str name;
     Str shader;
     Vec4f baseColor{1.0f};
     f32 perceptualRoughness{1.0f};
     f32 metallic{};
     Vec3f emissiveRadiance{};
+
+    bool operator==(const PrimitiveResource&) const = default;
 };
 
 struct AttachmentResource {
@@ -61,7 +65,7 @@ struct PanoramaResource {
 };
 
 using SceneResource = std::variant<
-    GltfResource, ModelAssetResource, CubeResource, AttachmentResource,
+    GltfResource, ModelAssetResource, PrimitiveResource, AttachmentResource,
     PanoramaResource>;
 using SceneResourceDescriptions = std::map<Str, SceneResource>;
 
@@ -73,6 +77,7 @@ class SceneResources {
         return m_descriptions;
     }
     Result<ModelRef> model(const Str& key) const;
+    Opt<ModelRef> findModel(const AssetGuid& guid) const;
     Result<Skybox> skybox(const Str& key) const;
     Result<Str> keyFor(const ModelRef& model) const;
     Result<Str> keyFor(const Skybox& skybox) const;
@@ -85,6 +90,7 @@ class SceneResources {
         const SceneResourceDescriptions& descriptions
     ) const;
     Result<void> add(SceneResourceBatch&& batch);
+    bool removeUnreferencedModel(const Str& key);
 
     SceneResourceDescriptions m_descriptions;
     std::map<Str, ModelRef> m_models;
@@ -97,6 +103,10 @@ class SceneResourceBatch {
    public:
     SceneResourceBatch(SceneResourceBatch&&) = default;
     SceneResourceBatch& operator=(SceneResourceBatch&&) = default;
+
+    Result<ModelRef> model(const Str& key) const {
+        return m_resources.model(key);
+    }
 
    private:
     friend class SceneResources;

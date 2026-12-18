@@ -35,8 +35,11 @@ bool SceneResourceLoader::validInputs(const SceneResource& resource) {
             using T = std::remove_cvref_t<decltype(item)>;
             if constexpr (std::same_as<T, AttachmentResource>) {
                 return not item.parent.empty() && isFinite(item.localToParent);
-            } else if constexpr (std::same_as<T, CubeResource>) {
-                return validPath(item.shader) && isFinite(item.baseColor) &&
+            } else if constexpr (std::same_as<T, PrimitiveResource>) {
+                const bool supportedShape =
+                    ProceduralGeometry::supportsPrimitive(item.shape);
+                return supportedShape && validPath(item.shader) &&
+                       isFinite(item.baseColor) &&
                        isFinite(item.emissiveRadiance) && item.metallic >= 0 &&
                        item.metallic <= 1 && item.perceptualRoughness >= 0 &&
                        item.perceptualRoughness <= 1;
@@ -77,8 +80,10 @@ Result<std::vector<Str>> SceneResourceLoader::buildOrder(
                 std::get_if<AttachmentResource>(&resource)) {
             const auto* mesh = find(attachment->mesh);
             const auto* base = find(attachment->base);
+            const auto* primitive =
+                mesh ? std::get_if<PrimitiveResource>(mesh) : nullptr;
             const bool validMesh =
-                mesh && std::holds_alternative<CubeResource>(*mesh);
+                primitive && primitive->shape == PrimitiveShape::cube;
             const bool validBase =
                 base && not std::holds_alternative<PanoramaResource>(*base);
             if (not validMesh || not validBase) {
@@ -115,18 +120,14 @@ Result<std::vector<Str>> SceneResourceLoader::buildOrder(
     return order;
 }
 
-struct SceneResourceLoader::CubeAssets {
-    GeometryRef geometry;
+struct SceneResourceLoader::PrimitiveAssets {
+    std::map<PrimitiveShape, GeometryRef> geometry;
     TextureRef white;
     SamplerRef sampler;
 };
 
-Result<SceneResourceLoader::CubeAssets>
-SceneResourceLoader::makeCubeAssets() const {
-    auto geometry = m_assets.createGeometry(ProceduralGeometry::cube());
-    if (not geometry) {
-        return Error::unexpected(geometry.error());
-    }
+Result<SceneResourceLoader::PrimitiveAssets>
+SceneResourceLoader::makePrimitiveAssets() const {
     auto white = m_assets.createTexture(
         {.width = 1,
          .height = 1,
@@ -140,11 +141,31 @@ SceneResourceLoader::makeCubeAssets() const {
     if (not sampler) {
         return Error::unexpected(sampler.error());
     }
-    return CubeAssets{*geometry, *white, *sampler};
+    return PrimitiveAssets{.white = *white, .sampler = *sampler};
+}
+
+Result<GeometryRef> SceneResourceLoader::getOrCreatePrimitiveGeometry(
+    PrimitiveAssets& assets, PrimitiveShape shape
+) const {
+    if (const auto existing = assets.geometry.find(shape);
+        existing != assets.geometry.end()) {
+        return existing->second;
+    }
+
+    const auto geometry = ProceduralGeometry::primitive(shape);
+    if (not geometry) {
+        return Error::unexpected(geometry.error());
+    }
+    auto uploaded = m_assets.createGeometry(*geometry);
+    if (not uploaded) {
+        return Error::unexpected(uploaded.error());
+    }
+    assets.geometry.emplace(shape, *uploaded);
+    return *uploaded;
 }
 
 Result<ModelRef> SceneResourceLoader::makeModel(
-    const SceneResource& resource, Opt<CubeAssets>& cube,
+    const SceneResource& resource, Opt<PrimitiveAssets>& primitives,
     SceneResourceBatch& batch, const SceneResources& existing
 ) const {
     if (const auto* attachment = std::get_if<AttachmentResource>(&resource)) {
@@ -182,7 +203,7 @@ Result<ModelRef> SceneResourceLoader::makeModel(
     }
 
     const auto* gltf = std::get_if<GltfResource>(&resource);
-    const auto* description = std::get_if<CubeResource>(&resource);
+    const auto* description = std::get_if<PrimitiveResource>(&resource);
     const auto* model = std::get_if<ModelAssetResource>(&resource);
     if (model && not m_lookup) {
         return Error::unexpected(
@@ -202,12 +223,21 @@ Result<ModelRef> SceneResourceLoader::makeModel(
     if (not shader) {
         return Error::unexpected(shader.error());
     }
-    if (description && not cube) {
-        auto shared = makeCubeAssets();
-        if (not shared) {
-            return Error::unexpected(shared.error());
+    Opt<GeometryRef> geometry;
+    if (description) {
+        if (not primitives) {
+            auto shared = makePrimitiveAssets();
+            if (not shared) {
+                return Error::unexpected(shared.error());
+            }
+            primitives = std::move(*shared);
         }
-        cube = std::move(*shared);
+        auto uploaded =
+            getOrCreatePrimitiveGeometry(*primitives, description->shape);
+        if (not uploaded) {
+            return Error::unexpected(uploaded.error());
+        }
+        geometry = std::move(*uploaded);
     }
     if (auto r = m_assets.waitForPending(); not r) {
         return Error::unexpected(r.error());
@@ -227,14 +257,14 @@ Result<ModelRef> SceneResourceLoader::makeModel(
     auto material =
         MaterialBuilder{}
             .withShader(*shader)
-            .withBaseColorTexture(cube->white, cube->sampler)
+            .withBaseColorTexture(primitives->white, primitives->sampler)
             .withBaseColor(description->baseColor)
             .addParameter(Str{MetallicRoughnessParameters::blockName}, surface)
             .build();
     if (not material) {
         return Error::unexpected(material.error());
     }
-    return Model::fromGeometry(cube->geometry, *material, description->name);
+    return Model::fromGeometry(*geometry, *material, description->name);
 }
 
 Result<Skybox> SceneResourceLoader::makePanorama(
@@ -303,8 +333,13 @@ Result<SceneResourceBatch> SceneResourceLoader::load(
         return Error::unexpected(order.error());
     }
 
+    // Drain queued releases from previous edits before allocating new assets.
+    if (auto ready = m_assets.waitForPending(); not ready) {
+        return Error::unexpected(ready.error());
+    }
+
     SceneResourceBatch batch;
-    Opt<CubeAssets> cube;
+    Opt<PrimitiveAssets> primitives;
     for (const auto& key : *order) {
         const auto& description = descriptions.at(key);
         const auto failure = [&](const Error& e) {
@@ -320,7 +355,7 @@ Result<SceneResourceBatch> SceneResourceLoader::load(
             }
             batch.m_resources.m_skyboxes.emplace(key, std::move(*sky));
         } else {
-            auto model = makeModel(description, cube, batch, existing);
+            auto model = makeModel(description, primitives, batch, existing);
             if (not model) {
                 return failure(model.error());
             }

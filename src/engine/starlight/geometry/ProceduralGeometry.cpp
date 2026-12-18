@@ -10,6 +10,32 @@
 
 namespace sl {
 
+ProceduralGeometry::PrimitiveGenerator ProceduralGeometry::generatorFor(
+    PrimitiveShape shape
+) {
+    switch (shape) {
+        case PrimitiveShape::cube:
+            return &ProceduralGeometry::cube;
+        case PrimitiveShape::sphere:
+            return &ProceduralGeometry::sphere;
+    }
+    return nullptr;
+}
+
+bool ProceduralGeometry::supportsPrimitive(PrimitiveShape shape) {
+    return generatorFor(shape) != nullptr;
+}
+
+Result<GeometryData> ProceduralGeometry::primitive(PrimitiveShape shape) {
+    const auto generate = generatorFor(shape);
+    if (not generate) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Unknown primitive shape"
+        );
+    }
+    return generate();
+}
+
 GeometryData ProceduralGeometry::cube() {
     struct Face {
         Vec3f normal;

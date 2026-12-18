@@ -23,16 +23,19 @@ class SceneResourceLoader {
     ) const;
 
    private:
-    struct CubeAssets;
+    struct PrimitiveAssets;
 
     static bool validInputs(const SceneResource& resource);
     static Result<std::vector<Str>> buildOrder(
         const SceneResourceDescriptions& batch,
         const SceneResourceDescriptions& existing
     );
-    Result<CubeAssets> makeCubeAssets() const;
+    Result<PrimitiveAssets> makePrimitiveAssets() const;
+    Result<GeometryRef> getOrCreatePrimitiveGeometry(
+        PrimitiveAssets& assets, PrimitiveShape shape
+    ) const;
     Result<ModelRef> makeModel(
-        const SceneResource& resource, Opt<CubeAssets>& cube,
+        const SceneResource& resource, Opt<PrimitiveAssets>& primitives,
         SceneResourceBatch& batch, const SceneResources& existing
     ) const;
     static Result<ModelRef> resolveDependency(

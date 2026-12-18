@@ -62,6 +62,29 @@ Result<ModelRef> SceneResources::model(const Str& key) const {
     return it->second;
 }
 
+Opt<ModelRef> SceneResources::findModel(const AssetGuid& guid) const {
+    for (const auto& [key, description] : m_descriptions) {
+        const auto* asset = std::get_if<ModelAssetResource>(&description);
+        if (asset && asset->guid == guid) {
+            return m_models.at(key);
+        }
+    }
+    return {};
+}
+
+bool SceneResources::removeUnreferencedModel(const Str& key) {
+    for (const auto& [name, description] : m_descriptions) {
+        const auto* attachment = std::get_if<AttachmentResource>(&description);
+        if (attachment &&
+            (attachment->base == key || attachment->mesh == key)) {
+            return false;
+        }
+    }
+    m_models.erase(key);
+    m_descriptions.erase(key);
+    return true;
+}
+
 Result<Skybox> SceneResources::skybox(const Str& key) const {
     auto it = m_skyboxes.find(key);
     if (it == m_skyboxes.end()) {

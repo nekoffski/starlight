@@ -21,6 +21,9 @@ class Scene : public kc::NonCopyable, public kc::NonMovable {
     Result<void> addResources(SceneResourceBatch batch);
     const SceneResources& resources() const;
 
+    // Returns false if an entity or attachment still references this resource.
+    Result<bool> removeUnusedModelResource(const Str& key);
+
     Result<Entity> createEntity() { return m_registry->createEntity(); }
 
     template <details::Component... Types>

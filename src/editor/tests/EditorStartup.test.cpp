@@ -13,8 +13,11 @@
 #include <utility>
 
 #include "EditorSession.hh"
+#include "ShaderFixture.hh"
+#include "TestAssetRenderer.hh"
 #include "launcher/LauncherDialog.hh"
 #include "launcher/RecentProjects.hh"
+#include "starlight/asset/AssetSystem.hh"
 
 namespace sl::editor {
 namespace {
@@ -44,6 +47,44 @@ QWidget* findProjectWindow(const QString& name) {
     return nullptr;
 }
 
+TEST(EditorStartup, BuildsRenderPathFromShadersAlone) {
+    QTemporaryDir directory;
+    ASSERT_TRUE(directory.isValid());
+    Config config;
+    config.paths.assets = kc::Path{directory.path().toStdString()};
+    for (const Str path :
+         {test::testModelShader, "shaders/postprocess/tone_mapping.metallib",
+          "shaders/shadow_caster.metallib",
+          "shaders/metallic_roughness_shadowed.metallib"}) {
+        ASSERT_TRUE(
+            test::ShaderFixture::write(
+                kc::Path::join(config.paths.assets, path)
+            )
+        );
+    }
+
+    test::TestAssetRenderer renderer;
+    AssetSystem assets{config, renderer.proxy()};
+    {
+        const auto resources =
+            EditorRenderResources::create(assets, test::testModelShader);
+        ASSERT_TRUE(resources) << resources.error().message();
+        EXPECT_TRUE(resources->path());
+        EXPECT_EQ(renderer.shaderCount(), 4u);
+        EXPECT_EQ(renderer.primitiveCount(), 1u);
+        ASSERT_TRUE(assets.waitForPending());
+        EXPECT_EQ(renderer.shaderCount(), 4u);
+        EXPECT_EQ(renderer.primitiveCount(), 1u);
+    }
+    ASSERT_TRUE(assets.waitForPending());
+    EXPECT_EQ(renderer.shaderCount(), 0u);
+    EXPECT_EQ(renderer.primitiveCount(), 0u);
+    const auto missing =
+        EditorRenderResources::create(assets, "shaders/missing.metallib");
+    ASSERT_FALSE(missing);
+    EXPECT_EQ(missing.error().code(), kc::ErrorCode::fileNotFound);
+}
+
 TEST(EditorStartup, OpeningARecentProjectStartsAFreshSceneSession) {
     QTemporaryDir directory;
     ASSERT_TRUE(directory.isValid());
@@ -61,7 +102,6 @@ TEST(EditorStartup, OpeningARecentProjectStartsAFreshSceneSession) {
     );
     ASSERT_TRUE(kc::FileSystem{}.writeFile(model, "source"));
 
-    int initialRows = 0;
     {
         auto project = selectRecentProject(recents);
         ASSERT_TRUE(project);
@@ -80,18 +120,14 @@ TEST(EditorStartup, OpeningARecentProjectStartsAFreshSceneSession) {
         ASSERT_NE(title, nullptr);
         ASSERT_NE(outliner, nullptr);
         ASSERT_NE(add, nullptr);
-        const auto cocoa =
-            QApplication::platformName() == QStringLiteral("cocoa");
-        EXPECT_EQ(
-            title->text(), cocoa ? QStringLiteral("Sunset Trail")
-                                 : QStringLiteral("Untitled Scene")
-        );
-        initialRows = outliner->model()->rowCount();
-        if (cocoa) {
-            EXPECT_GT(initialRows, 0);
-        }
+        EXPECT_EQ(title->text(), QStringLiteral("Untitled Scene"));
+        EXPECT_EQ(outliner->model()->rowCount(), 0);
+        EXPECT_TRUE(outliner->selectionModel()->selectedRows().empty());
+        auto* heading = window->findChild<QLabel*>("selectedEntityName");
+        ASSERT_NE(heading, nullptr);
+        EXPECT_EQ(heading->text(), "No entity selected");
         add->click();
-        EXPECT_EQ(outliner->model()->rowCount(), initialRows + 1);
+        EXPECT_EQ(outliner->model()->rowCount(), 1);
         EXPECT_TRUE(window->close());
     }
 
@@ -103,7 +139,7 @@ TEST(EditorStartup, OpeningARecentProjectStartsAFreshSceneSession) {
     auto* outliner =
         window->findChild<QTreeView*>(QStringLiteral("sceneEntities"));
     ASSERT_NE(outliner, nullptr);
-    EXPECT_EQ(outliner->model()->rowCount(), initialRows);
+    EXPECT_EQ(outliner->model()->rowCount(), 0);
     EXPECT_TRUE(window->close());
 }
 

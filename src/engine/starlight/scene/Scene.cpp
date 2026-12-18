@@ -46,6 +46,24 @@ const SceneResources& Scene::resources() const {
     return m_resources;
 }
 
+Result<bool> Scene::removeUnusedModelResource(const Str& key) {
+    if (auto result = m_registry->checkWrite(); not result) {
+        return Error::unexpected(result.error());
+    }
+    const auto model = m_resources.model(key);
+    if (not model) {
+        return Error::unexpected(model.error());
+    }
+
+    for (const auto& entity : entitiesWith<ModelComponent>()) {
+        if (entity.get<ModelComponent>().model == *model) {
+            return false;
+        }
+    }
+
+    return m_resources.removeUnreferencedModel(key);
+}
+
 Result<void> Scene::setSkybox(const Skybox& skybox) {
     if (const auto r = m_registry->checkWrite(); not r) {
         return r;

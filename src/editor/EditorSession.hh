@@ -3,10 +3,10 @@
 #include <QTimer>
 #include <memory>
 
+#include "EditorRenderResources.hh"
 #include "project/Project.hh"
 #include "project/ProjectAssets.hh"
 #include "scene/SceneSession.hh"
-#include "scene/StarterScene.hh"
 
 class QSettings;
 
@@ -25,13 +25,13 @@ class EditorSession final {
 
    private:
     EditorSession(Project project, QSettings& settings, const Config& config);
-    QString initializeStarterScene(const kc::Path& assetDirectory);
+    QString initializeRendering(const kc::Path& assetDirectory);
 
     Project m_project;
     ProjectAssets m_assets;
     std::unique_ptr<Application> m_engine;
     SceneSession m_scene;
-    Opt<StarterPresentation> m_presentation;
+    Opt<EditorRenderResources> m_renderResources;
     QTimer m_frameTimer;
     std::unique_ptr<MainWindow> m_window;
 };

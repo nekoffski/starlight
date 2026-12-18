@@ -48,13 +48,17 @@ TEST_F(AssetsWidgetTest, RefreshFollowsSelectionAndDisplaysRecoverableErrors) {
     auto* refresh = panel.findChild<QPushButton*>("refreshAssets");
     auto* errors = panel.findChild<QPlainTextEdit*>();
     ASSERT_TRUE(tree && refresh && errors);
+    ASSERT_EQ(tree->topLevelItemCount(), 2);
     ASSERT_EQ(tree->topLevelItem(0)->childCount(), 0);
+    ASSERT_EQ(tree->topLevelItem(1)->text(0), "Built-in");
+    ASSERT_EQ(tree->topLevelItem(1)->childCount(), 2);
     EXPECT_FALSE(errors->isVisible());
 
     const Str name = Str(90, 'x') + "-house.glb";
     ASSERT_TRUE(files.writeFile(kc::Path::join(root, name), "source"));
-    press(*refresh, Qt::Key_Space);
+    assets.refresh();
     press(*tree, Qt::Key_Down);
+    ASSERT_NE(tree->currentItem(), nullptr);
     ASSERT_EQ(tree->currentItem()->text(0), QString::fromStdString(name));
     EXPECT_EQ(
         tree->currentItem()->toolTip(0),
@@ -125,6 +129,25 @@ TEST_F(AssetsWidgetTest, ImportsIntoSelectedFolderAndHonorsCancellation) {
     EXPECT_TRUE(assets.findByPath("props/chair/chair.gltf"));
     EXPECT_EQ(tree->currentItem()->text(0), "chair.gltf");
     EXPECT_TRUE(tree->currentItem()->parent()->isExpanded());
+    const auto second = kc::Path::join(root, "desk.gltf");
+    ASSERT_TRUE(files.writeFile(second, R"({"asset":{"version":"2.0"}})"));
+    ASSERT_EQ(tree->topLevelItemCount(), 2);
+    ASSERT_GT(tree->topLevelItem(1)->childCount(), 0);
+    tree->setCurrentItem(tree->topLevelItem(1)->child(0));
+    assets.refresh();
+    ASSERT_NE(tree->currentItem(), nullptr);
+    EXPECT_EQ(tree->currentItem()->text(0), "Cube");
+    QTimer::singleShot(0, &panel, [&] {
+        auto* dialog =
+            qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+        ASSERT_NE(dialog, nullptr);
+        dialog->selectFile(QString::fromStdString(second.str()));
+        static_cast<QDialog*>(dialog)->accept();
+    });
+    press(*add, Qt::Key_Space);
+    EXPECT_TRUE(assets.findByPath("desk/desk.gltf"));
+    ASSERT_NE(tree->currentItem(), nullptr);
+    EXPECT_EQ(tree->currentItem()->text(0), "desk.gltf");
 }
 }  // namespace
 }  // namespace sl::editor

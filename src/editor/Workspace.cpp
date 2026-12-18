@@ -155,7 +155,8 @@ void Workspace::buildDefaultLayout() {
         outlinerId, QStringLiteral("Outliner"), new OutlinerWidget(m_session)
     );
     auto* inspector = makePanel(
-        inspectorId, QStringLiteral("Inspector"), new InspectorWidget(m_session)
+        inspectorId, QStringLiteral("Inspector"),
+        new InspectorWidget(m_session, m_assets)
     );
     auto* messages = new QPlainTextEdit;
     messages->setObjectName(QStringLiteral("editorConsole"));

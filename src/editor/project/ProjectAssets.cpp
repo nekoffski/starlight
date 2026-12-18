@@ -157,14 +157,14 @@ Result<void> requireMissing(const kc::Path& path) {
 }
 }  // namespace
 
-void ProjectAssets::refresh() {
-    ProjectAssets next{m_root};
+ProjectAssets::Index ProjectAssets::scanAndCreateMissingMetadata() const {
+    Index next;
     std::map<AssetGuid, std::vector<Str>> claims;
     std::vector<Str> missing;
     const auto record = [&](const Str& relative,
                             const Result<AssetGuid>& guid) {
         if (not guid) {
-            next.m_issues.push_back(
+            next.issues.push_back(
                 std::format("{}.meta: {}", relative, guid.error().message())
             );
         } else {
@@ -176,7 +176,7 @@ void ProjectAssets::refresh() {
     const auto scan = [&](auto& self, const kc::Path& folder) -> void {
         const auto entries = files.listEntries(folder);
         if (not entries) {
-            next.m_issues.emplace_back(entries.error().message());
+            next.issues.emplace_back(entries.error().message());
             return;
         }
 
@@ -184,9 +184,9 @@ void ProjectAssets::refresh() {
             const auto relative = path.lexicallyRelative(m_root).str();
             const auto status = files.info(path);
             if (not status) {
-                next.m_issues.emplace_back(status.error().message());
+                next.issues.emplace_back(status.error().message());
             } else if (status->type == FileType::directory) {
-                next.m_folders.push_back(relative);
+                next.folders.push_back(relative);
                 self(self, path);
             } else if (status->type == FileType::regular && modelFile(path)) {
                 const auto meta = path + ".meta";
@@ -204,7 +204,7 @@ void ProjectAssets::refresh() {
     if (validFolder(m_root, {})) {
         scan(scan, m_root);
     } else {
-        next.m_issues.push_back("Cannot open assets folder " + m_root.str());
+        next.issues.push_back("Cannot open assets folder " + m_root.str());
     }
 
     // Finish enumeration before creating siblings in the scanned directories.
@@ -216,39 +216,53 @@ void ProjectAssets::refresh() {
 
     for (const auto& [guid, paths] : claims) {
         if (paths.size() == 1) {
-            next.m_entries.push_back({guid, paths.front()});
+            next.entries.push_back({guid, paths.front()});
         } else {
             for (const auto& path : paths) {
-                next.m_issues.push_back(
-                    path + ": duplicate GUID " + guid.text()
-                );
+                next.issues.push_back(path + ": duplicate GUID " + guid.text());
             }
         }
     }
 
-    std::ranges::sort(next.m_folders);
-    std::ranges::sort(next.m_entries, {}, &ProjectAsset::path);
-    for (size_t i = 0; i < next.m_entries.size(); ++i) {
-        next.m_byGuid.emplace(next.m_entries[i].guid, i);
+    std::ranges::sort(next.folders);
+    std::ranges::sort(next.entries, {}, &ProjectAsset::path);
+    for (size_t i = 0; i < next.entries.size(); ++i) {
+        next.byGuid.emplace(next.entries[i].guid, i);
     }
-    *this = std::move(next);
+    return next;
 }
 
-Opt<ProjectAsset> ProjectAssets::findByGuid(const AssetGuid& guid) const {
-    auto it = m_byGuid.find(guid);
-    if (it == m_byGuid.end()) {
+void ProjectAssets::publish(Index index) {
+    m_index = std::move(index);
+    emit catalogChanged();
+}
+
+void ProjectAssets::refresh() { publish(scanAndCreateMissingMetadata()); }
+
+Opt<ProjectAsset> ProjectAssets::Index::findByGuid(
+    const AssetGuid& guid
+) const {
+    auto it = byGuid.find(guid);
+    if (it == byGuid.end()) {
         return {};
     }
-    return m_entries[it->second];
+    return entries[it->second];
 }
 
-Opt<ProjectAsset> ProjectAssets::findByPath(const Str& path) const {
-    auto it =
-        std::ranges::lower_bound(m_entries, path, {}, &ProjectAsset::path);
-    if (it == m_entries.end() || it->path != path) {
+Opt<ProjectAsset> ProjectAssets::Index::findByPath(const Str& path) const {
+    auto it = std::ranges::lower_bound(entries, path, {}, &ProjectAsset::path);
+    if (it == entries.end() || it->path != path) {
         return {};
     }
     return *it;
+}
+
+Opt<ProjectAsset> ProjectAssets::findByGuid(const AssetGuid& guid) const {
+    return m_index.findByGuid(guid);
+}
+
+Opt<ProjectAsset> ProjectAssets::findByPath(const Str& path) const {
+    return m_index.findByPath(path);
 }
 
 Result<kc::Path> ProjectAssets::resolve(const AssetGuid& guid) const {
@@ -294,8 +308,10 @@ Result<AssetGuid> ProjectAssets::importModel(
 
     const auto relative = source.normalized().lexicallyRelative(m_root);
     if (not relative.str().empty() && insideRoot(relative)) {
-        refresh();
-        if (auto entry = findByPath(relative.str())) {
+        auto next = scanAndCreateMissingMetadata();
+        const auto entry = next.findByPath(relative.str());
+        publish(std::move(next));
+        if (entry) {
             return entry->guid;
         }
         return Error::unexpected(
@@ -337,6 +353,7 @@ Result<AssetGuid> ProjectAssets::importModel(
                 );
             }
         }
+        refresh();
         return Error::unexpected(
             error.code(), "{}{}", error.message(), failures
         );
@@ -386,8 +403,8 @@ Result<AssetGuid> ProjectAssets::importModel(
     }
     created.push_back(meta);
 
-    refresh();
-    const auto entry = findByGuid(*guid);
+    auto next = scanAndCreateMissingMetadata();
+    const auto entry = next.findByGuid(*guid);
     if (not entry || entry->path != path.lexicallyRelative(m_root).str()) {
         auto failure = rollback(
             Error{
@@ -395,9 +412,9 @@ Result<AssetGuid> ProjectAssets::importModel(
                 path.str()
             }
         );
-        refresh();
         return failure;
     }
+    publish(std::move(next));
     return guid;
 }
 }  // namespace sl::editor

@@ -23,6 +23,28 @@ target_link_libraries(starlight-editor-workspace-tests PRIVATE
     GTest::gtest
 )
 
+if(APPLE)
+    target_sources(starlight-editor-workspace-tests PRIVATE
+        # -- viewport
+        "ModelViewport.test.mm"
+    )
+    target_compile_definitions(starlight-editor-workspace-tests PRIVATE
+        SL_EDITOR_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/assets"
+    )
+    target_compile_options(starlight-editor-workspace-tests PRIVATE
+        $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>
+    )
+    target_link_libraries(starlight-editor-workspace-tests PRIVATE
+        "${QUARTZ_CORE_FRAMEWORK}"
+        "${METAL_FRAMEWORK}"
+    )
+    set_target_properties(starlight-editor-workspace-tests PROPERTIES
+        OBJCXX_STANDARD 23
+        OBJCXX_STANDARD_REQUIRED TRUE
+        OBJCXX_EXTENSIONS OFF
+    )
+endif()
+
 add_test(NAME starlight-editor-workspace COMMAND starlight-editor-workspace-tests)
 set_property(TEST starlight-editor-workspace PROPERTY ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 if(SL_QT_ROOT)

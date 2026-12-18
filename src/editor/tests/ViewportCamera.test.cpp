@@ -2,10 +2,28 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <limits>
 
 namespace sl::editor {
 namespace {
+
+TEST(ViewportCamera, InitiallyFramesAUnitCubeAtTheOrigin) {
+    ViewportCamera viewport;
+    const auto matrices = viewport.camera().matrices(1.25f);
+    ASSERT_TRUE(matrices);
+    const auto worldToClip = matrices->viewToClip * matrices->worldToView;
+    for (f32 x : {-0.5f, 0.5f}) {
+        for (f32 y : {-0.5f, 0.5f}) {
+            for (f32 z : {-0.5f, 0.5f}) {
+                const auto clip = worldToClip * Vec4f{x, y, z, 1.0f};
+                ASSERT_GT(clip.w, 0.0f);
+                EXPECT_LT(std::abs(clip.x / clip.w), 1.0f);
+                EXPECT_LT(std::abs(clip.y / clip.w), 1.0f);
+            }
+        }
+    }
+}
 
 TEST(ViewportCamera, OrbitPanAndZoomMoveTheViewAndPreserveProjection) {
     ViewportCamera viewport;

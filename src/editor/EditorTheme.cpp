@@ -46,14 +46,14 @@ void applyEditorTheme(QApplication& app) {
         QListWidget#recentProjects::item:selected { background: palette(highlight); }
         QLineEdit#projectName, QLineEdit#projectLocation { padding: 5px 8px; }
         QPushButton#newProject, QPushButton#openProject, QPushButton#browseProjectLocation,
-        QDialogButtonBox#projectActions QPushButton {
+        QDialogButtonBox#projectActions QPushButton, QDialogButtonBox#modelPickerActions QPushButton {
             background: palette(button); border: 1px solid transparent; padding: 5px 12px; border-radius: 3px;
         }
         QPushButton#newProject:hover, QPushButton#openProject:hover, QPushButton#browseProjectLocation:hover,
-        QDialogButtonBox#projectActions QPushButton:hover { background: #595959; }
-        QDialogButtonBox#projectActions QPushButton:default,
+        QDialogButtonBox#projectActions QPushButton:hover, QDialogButtonBox#modelPickerActions QPushButton:hover { background: #595959; }
+        QDialogButtonBox#projectActions QPushButton:default, QDialogButtonBox#modelPickerActions QPushButton:default,
         QPushButton#newProject:pressed, QPushButton#openProject:pressed, QPushButton#browseProjectLocation:pressed,
-        QDialogButtonBox#projectActions QPushButton:pressed { background: palette(highlight); color: palette(highlighted-text); }
+        QDialogButtonBox#projectActions QPushButton:pressed, QDialogButtonBox#modelPickerActions QPushButton:pressed { background: palette(highlight); color: palette(highlighted-text); }
         QFrame#editorCommandBar { background: palette(base); border-bottom: 1px solid palette(shadow); }
         QLabel#sceneTitle { font-weight: 600; padding: 3px 8px; }
         QLabel#entityCount { color: palette(placeholder-text); }
@@ -82,13 +82,19 @@ void applyEditorTheme(QApplication& app) {
         QToolButton#addComponent:disabled { background: palette(mid); color: #909090; }
         QToolButton#panelMenu:pressed, QPushButton#resetWorkspace:pressed,
         QToolButton#addComponent:pressed, QWidget#assetsPanel QPushButton:pressed, QPushButton#addEntity:pressed { background: palette(highlight); }
-        QTreeWidget#assetTree, QTreeView#sceneEntities, QTreeWidget#sceneComponents { border: 1px solid transparent; }
-        QTreeWidget#assetTree::item, QTreeView#sceneEntities::item { min-height: 22px; padding: 0 8px; }
-        QTreeWidget#assetTree::item:hover:!selected, QTreeView#sceneEntities::item:hover:!selected { background: palette(mid); }
-        QTreeWidget#assetTree::item:selected, QTreeView#sceneEntities::item:selected { background: palette(highlight); color: palette(highlighted-text); }
+        QTreeWidget#modelChoices, QTreeWidget#assetTree, QTreeView#sceneEntities, QTreeWidget#sceneComponents { border: 1px solid transparent; }
+        QTreeWidget#modelChoices::item, QTreeWidget#assetTree::item, QTreeView#sceneEntities::item { min-height: 22px; padding: 0 8px; }
+        QTreeWidget#modelChoices::item:hover:!selected, QTreeWidget#assetTree::item:hover:!selected, QTreeView#sceneEntities::item:hover:!selected { background: palette(mid); }
+        QTreeWidget#modelChoices::item:selected, QTreeWidget#assetTree::item:selected, QTreeView#sceneEntities::item:selected { background: palette(highlight); color: palette(highlighted-text); }
         QLabel#selectedEntityName { font-weight: 600; padding: 4px 0; }
         QTreeWidget#sceneComponents { background: palette(window); }
         QTreeWidget#sceneComponents::item { padding: 4px; }
+        QLineEdit[transformField="true"] { background: palette(base); border: 1px solid palette(shadow); border-radius: 3px; padding: 3px 4px; }
+        QLineEdit[transformField="true"]:focus { border: 1px solid #82b4ef; }
+        QPushButton#changeModel { background: palette(button); border: 1px solid transparent; border-radius: 3px; padding: 3px 8px; }
+        QPushButton#changeModel:hover { background: #595959; }
+        QPushButton#changeModel:focus { border: 1px solid #82b4ef; }
+        QDialogButtonBox#modelPickerActions QPushButton:disabled { background: palette(mid); color: #909090; }
         QFrame#viewportControls { background: palette(base); border-top: 1px solid palette(shadow); }
         QLabel[viewportHint="true"] { color: palette(placeholder-text); font-size: 11px; }
         QPlainTextEdit#editorConsole { background: palette(base); color: palette(placeholder-text); }
@@ -96,6 +102,7 @@ void applyEditorTheme(QApplication& app) {
         QDialogButtonBox#projectActions QPushButton:focus, QLineEdit#projectName:focus, QLineEdit#projectLocation:focus,
         QListWidget#recentProjects:focus, QTreeView#sceneEntities:focus, QTreeWidget#sceneComponents:focus,
         QToolButton#addComponent:focus, QPushButton#addEntity:focus, QToolButton#panelMenu:focus,
+        QTreeWidget#modelChoices:focus, QDialogButtonBox#modelPickerActions QPushButton:focus,
         QTreeWidget#assetTree:focus, QWidget#assetsPanel QPushButton:focus,
         QPushButton#resetWorkspace:focus { border: 1px solid #82b4ef; }
         QMenu { background: palette(base); border: 1px solid palette(shadow); padding: 4px; }

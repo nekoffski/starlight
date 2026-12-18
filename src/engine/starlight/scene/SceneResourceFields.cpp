@@ -1,6 +1,27 @@
 #include "SceneResourceFields.hh"
 
+#include <algorithm>
+#include <array>
+#include <concepts>
+#include <string_view>
+#include <type_traits>
+
+#include "starlight/core/Core.hh"
+
 namespace sl::details {
+namespace {
+
+struct PrimitiveKind {
+    PrimitiveShape shape;
+    std::string_view kind;
+};
+
+constexpr std::array primitiveKinds{
+    PrimitiveKind{PrimitiveShape::cube, "cube"},
+    PrimitiveKind{PrimitiveShape::sphere, "sphere"},
+};
+
+}  // namespace
 
 SceneResourceDescriptions SceneResourceFields::read(const SceneField& field) {
     SceneResourceDescriptions result;
@@ -26,14 +47,19 @@ SceneResourceDescriptions SceneResourceFields::read(const SceneField& field) {
                     key, ModelAssetResource{*guid, item["shader"].text()}
                 );
             }
-        } else if (kind == "cube") {
+        } else if (
+            const auto primitive =
+                std::ranges::find(primitiveKinds, kind, &PrimitiveKind::kind);
+            primitive != primitiveKinds.end()
+        ) {
             item.only(
                 {"kind", "name", "shader", "baseColor", "perceptualRoughness",
                  "metallic", "emissiveRadiance"}
             );
             result.emplace(
                 key,
-                CubeResource{
+                PrimitiveResource{
+                    .shape = primitive->shape,
                     .name = item["name"].text(),
                     .shader = item["shader"].text(),
                     .baseColor = item["baseColor"].vec4(),
@@ -72,9 +98,16 @@ SceneObject SceneResourceFields::write(
             std::visit(
                 [](const auto& item) -> SceneObject {
                     using T = std::remove_cvref_t<decltype(item)>;
-                    if constexpr (std::same_as<T, CubeResource>) {
+                    if constexpr (std::same_as<T, PrimitiveResource>) {
+                        const auto primitive = std::ranges::find(
+                            primitiveKinds, item.shape, &PrimitiveKind::shape
+                        );
+                        log::expect(
+                            primitive != primitiveKinds.end(),
+                            "Missing primitive resource kind"
+                        );
                         return {
-                            {"kind", "cube"},
+                            {"kind", Str{primitive->kind}},
                             {"name", item.name},
                             {"shader", item.shader},
                             {"baseColor", SceneField::encode(item.baseColor)},

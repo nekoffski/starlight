@@ -4,6 +4,7 @@
 
 #include <kcore/Random.hh>
 #include <kcore/io/FileSystem.hh>
+#include <vector>
 
 namespace sl::editor {
 namespace {
@@ -21,6 +22,22 @@ class ProjectAssetsTest : public testing::Test {
     }
     void TearDown() override { EXPECT_TRUE(files.removeAll(root)); }
 };
+
+TEST_F(
+    ProjectAssetsTest, PublishesCatalogChangesAfterCommittedRefreshAndImport
+) {
+    std::vector<size_t> entryCounts;
+    QObject::connect(&project, &ProjectAssets::catalogChanged, &project, [&] {
+        entryCounts.push_back(project.entries().size());
+    });
+    ASSERT_TRUE(files.writeFile(path("one.glb"), "source"));
+    project.refresh();
+    EXPECT_EQ(entryCounts, (std::vector<size_t>{1}));
+
+    ASSERT_TRUE(files.writeFile(path("two.glb"), "source"));
+    ASSERT_TRUE(project.importModel(path("two.glb"), ""));
+    EXPECT_EQ(entryCounts, (std::vector<size_t>{1, 2}));
+}
 
 TEST_F(ProjectAssetsTest, DiscoversWithoutDecodingAndPreservesIdentity) {
     ASSERT_TRUE(files.writeFile(path("a.glb"), "invalid"));
@@ -148,7 +165,18 @@ TEST_F(ProjectAssetsTest, RollsBackWhenDependencyOccupiesMetadataPath) {
     ASSERT_TRUE(files.writeFile(path("a.gltf.meta"), "image"));
 
     ProjectAssets destination{path("nested")};
-    EXPECT_FALSE(destination.importModel(model, ""));
+    int notifications = 0;
+    QObject::connect(
+        &destination, &ProjectAssets::catalogChanged, &destination, [&] {
+            ++notifications;
+            EXPECT_TRUE(destination.entries().empty());
+            EXPECT_FALSE(files.exists(path("nested/a")));
+        }
+    );
+    const auto rejected = destination.importModel(model, "");
+    ASSERT_FALSE(rejected);
+    EXPECT_EQ(rejected.error().code(), kc::ErrorCode::fileSystemError);
+    EXPECT_EQ(notifications, 1);
     EXPECT_FALSE(files.exists(path("nested/a")));
     EXPECT_TRUE(destination.entries().empty());
 }

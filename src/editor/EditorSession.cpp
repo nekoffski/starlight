@@ -16,6 +16,7 @@ namespace sl::editor {
 namespace {
 
 constexpr int frameIntervalMs = 33;
+const Str modelShaderPath = "shaders/metallic_roughness.metallib";
 
 Config editorConfig() {
     Config config;
@@ -35,6 +36,19 @@ std::unique_ptr<Application> createEngine(const Config& config) {
     return {};
 }
 
+Opt<SceneModelLoading> makeSceneModelLoading(
+    Application* engine, ProjectAssets& catalog
+) {
+    if (not engine) {
+        return {};
+    }
+    return SceneModelLoading{
+        engine->assets(),
+        [&catalog](const AssetGuid& guid) { return catalog.resolve(guid); },
+        modelShaderPath
+    };
+}
+
 }  // namespace
 
 EditorSession::EditorSession(Project project, QSettings& settings)
@@ -48,11 +62,13 @@ EditorSession::EditorSession(
           kc::Path::join(m_project.rootDirectory().toStdString(), "assets")
       ),
       m_engine(createEngine(config)),
-      m_scene(config.renderer) {
+      m_scene(
+          config.renderer, makeSceneModelLoading(m_engine.get(), m_assets)
+      ) {
     m_assets.refresh();
     QString startupError;
     if (m_engine) {
-        startupError = initializeStarterScene(config.paths.assets);
+        startupError = initializeRendering(config.paths.assets);
         QObject::connect(
             &m_frameTimer, &QTimer::timeout, &m_frameTimer, [this] {
                 if (const auto update = m_engine->assets().update();
@@ -69,7 +85,7 @@ EditorSession::EditorSession(
         createPerspective = [this](QWidget* parent) {
             auto* view = new ViewportWidget(
                 *m_engine, m_scene.scene(),
-                m_presentation ? m_presentation->path : nullptr, parent
+                m_renderResources ? m_renderResources->path() : nullptr, parent
             );
             QObject::connect(
                 &m_frameTimer, &QTimer::timeout, view,
@@ -79,11 +95,9 @@ EditorSession::EditorSession(
         };
     }
 #endif
-    const auto sceneTitle = m_presentation ? QStringLiteral("Sunset Trail")
-                                           : QStringLiteral("Untitled Scene");
     m_window = std::make_unique<MainWindow>(
-        m_scene, m_assets, settings, m_project.name(), sceneTitle,
-        std::move(createPerspective)
+        m_scene, m_assets, settings, m_project.name(),
+        QStringLiteral("Untitled Scene"), std::move(createPerspective)
     );
     if (not startupError.isEmpty()) {
         m_window->statusBar()->showMessage(startupError);
@@ -97,16 +111,17 @@ EditorSession::EditorSession(
 
 EditorSession::~EditorSession() { m_frameTimer.stop(); }
 
-QString EditorSession::initializeStarterScene(const kc::Path& assetDirectory) {
-    auto loaded = loadStarterScene(m_engine->assets(), m_scene);
+QString EditorSession::initializeRendering(const kc::Path& assetDirectory) {
+    auto loaded =
+        EditorRenderResources::create(m_engine->assets(), modelShaderPath);
     if (loaded) {
-        m_presentation = std::move(*loaded);
+        m_renderResources.emplace(std::move(*loaded));
         return {};
     }
     const auto error =
         QStringLiteral(
-            "Could not fully load the starter scene. Check the assets "
-            "and compiled shaders at %1. %2"
+            "Could not initialize the editor render path. Check the "
+            "compiled shaders at %1. %2"
         )
             .arg(
                 QString::fromStdString(assetDirectory.str()),

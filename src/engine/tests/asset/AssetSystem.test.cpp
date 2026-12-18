@@ -16,6 +16,7 @@
 #include <new>
 #include <thread>
 #include <type_traits>
+#include <variant>
 
 #include "EmbeddedImageFixture.hh"
 #include "starlight/asset/MaterialBuilder.hh"
@@ -23,6 +24,7 @@
 #include "starlight/asset/loaders/GltfLoader.hh"
 #include "starlight/asset/loaders/ImageLoader.hh"
 #include "starlight/geometry/GeometryDataBuilder.hh"
+#include "starlight/geometry/ProceduralGeometry.hh"
 #include "starlight/geometry/Vertex.hh"
 #include "starlight/renderer/RenderExecutor.hh"
 #include "starlight/renderer/Renderer.hh"
@@ -148,6 +150,7 @@ class TestDevice : public RenderDevice {
     u32 bufferAttempts{0};
     u32 failBufferAttempt{0};
     bool failTextureCreation{false};
+    size_t textureLimit{std::numeric_limits<size_t>::max()};
     bool failSamplerCreation{false};
 
     Result<ShaderHandle> createShader(const ShaderDescription& data) override {
@@ -182,6 +185,11 @@ class TestDevice : public RenderDevice {
             return Error::unexpected(
                 ErrorCode::deviceOperationFailed,
                 "Injected texture creation failure"
+            );
+        }
+        if (textures.size() >= textureLimit) {
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument, "Texture table is full"
             );
         }
         if (data.width == 0) {
@@ -1135,7 +1143,13 @@ TEST_F(Assets, SavesLiveSceneAcrossAssetSystemLifetimes) {
         ASSERT_TRUE(empty);
         EXPECT_TRUE((*empty)->entitiesWith<>().empty());
         auto batch = SceneResourceLoader{*assets}.load(
-            {{"shared", CubeResource{"cube", "shader.bin"}}}, scene.resources()
+            {{"shared",
+              PrimitiveResource{
+                  .shape = PrimitiveShape::cube,
+                  .name = "cube",
+                  .shader = "shader.bin"
+              }}},
+            scene.resources()
         );
         ASSERT_TRUE(batch) << batch.error().message();
         ASSERT_TRUE(scene.addResources(std::move(*batch)));
@@ -1320,6 +1334,9 @@ TEST_F(GlbModels, ResolvesSharedGuidAfterRelocationAndRejectsBadReferences) {
     SceneResourceLoader loader{*assets, lookup};
     auto batch = loader.load({{"car", source}}, scene.resources());
     ASSERT_TRUE(batch) << batch.error().message();
+    const auto staged = batch->model("car");
+    ASSERT_TRUE(staged);
+    EXPECT_FALSE(scene.resources().findModel(*id));
     auto duplicate = loader.load({{"duplicate", source}}, scene.resources());
     ASSERT_TRUE(duplicate);
     ASSERT_TRUE(scene.addResources(std::move(*batch)));
@@ -1331,6 +1348,8 @@ TEST_F(GlbModels, ResolvesSharedGuidAfterRelocationAndRejectsBadReferences) {
 
     const auto model = scene.resources().model("car");
     ASSERT_TRUE(model);
+    EXPECT_EQ(scene.resources().findModel(*id), *model);
+    EXPECT_EQ(*staged, *model);
     ASSERT_TRUE(scene.addModel(*model));
     ASSERT_TRUE(scene.addModel(*model));
     EXPECT_FALSE(loader.load({{"duplicate", source}}, scene.resources()));
@@ -1386,7 +1405,12 @@ TEST_F(GlbModels, PublishesAndRestoresSharedSceneResources) {
             {"attachment",
              AttachmentResource{"source", "group", "lens", "extra"}},
             {"source", GltfResource{"model.glb", "shader.bin"}},
-            {"lens", CubeResource{"lens", "shader.bin"}},
+            {"lens",
+             PrimitiveResource{
+                 .shape = PrimitiveShape::cube,
+                 .name = "lens",
+                 .shader = "shader.bin"
+             }},
         },
         scene.resources()
     );
@@ -1434,20 +1458,113 @@ TEST_F(GlbModels, PublishesAndRestoresSharedSceneResources) {
     EXPECT_EQ(resources.model("attachment"), *model);
 }
 
+TEST_F(Assets, LoadsAndSerializesPrimitiveShapesWithSharedMaterialInputs) {
+    Scene scene;
+    const PrimitiveResource cube{
+        .shape = PrimitiveShape::cube, .name = "cube", .shader = "shader.bin"
+    };
+    const PrimitiveResource sphere{
+        .shape = PrimitiveShape::sphere,
+        .name = "sphere",
+        .shader = "shader.bin"
+    };
+    SceneResourceLoader loader{*assets};
+    auto batch = loader.load(
+        {{"cube", cube}, {"sphere", sphere}, {"sphere2", sphere}},
+        scene.resources()
+    );
+    ASSERT_TRUE(batch) << batch.error().message();
+    ASSERT_TRUE(scene.addResources(std::move(*batch)));
+    const auto cubeModel = scene.resources().model("cube");
+    const auto sphereModel = scene.resources().model("sphere");
+    const auto sphere2Model = scene.resources().model("sphere2");
+    ASSERT_TRUE(cubeModel && sphereModel && sphere2Model);
+    for (const auto& model : {*cubeModel, *sphereModel, *sphere2Model}) {
+        ASSERT_FALSE(model->nodes().empty());
+        ASSERT_TRUE(model->nodes().front().mesh);
+        ASSERT_FALSE(model->nodes().front().mesh->parts().empty());
+    }
+    const auto& cubePart = (*cubeModel)->nodes().front().mesh->parts().front();
+    const auto& spherePart =
+        (*sphereModel)->nodes().front().mesh->parts().front();
+    const auto& sphere2Part =
+        (*sphere2Model)->nodes().front().mesh->parts().front();
+    const auto cubeHandle = cubePart.geometry.handle();
+    const auto sphereHandle = spherePart.geometry.handle();
+    const auto sphere2Handle = sphere2Part.geometry.handle();
+    ASSERT_TRUE(cubeHandle && sphereHandle && sphere2Handle);
+    EXPECT_NE(*cubeHandle, *sphereHandle);
+    EXPECT_EQ(*sphereHandle, *sphere2Handle);
+    EXPECT_EQ(
+        cubePart.material->parameters().resources.textures,
+        spherePart.material->parameters().resources.textures
+    );
+    EXPECT_EQ(device.textures.size(), 1u);
+    const auto sphereGeometry = ProceduralGeometry::sphere();
+    EXPECT_TRUE(std::ranges::any_of(device.buffers, [&](const auto& entry) {
+        return entry.second.bytes == sphereGeometry.vertexData;
+    }));
+    const auto badAttachment = loader.load(
+        {{"attachment", AttachmentResource{"cube", "cube", "sphere", "extra"}}},
+        scene.resources()
+    );
+    ASSERT_FALSE(badAttachment);
+    EXPECT_EQ(badAttachment.error().code(), kc::ErrorCode::invalidArgument);
+    EXPECT_FALSE(scene.resources().descriptions().contains("attachment"));
+
+    auto invalid = sphere;
+    invalid.shape = static_cast<PrimitiveShape>(-1);
+    const auto invalidShape =
+        loader.load({{"invalid", invalid}}, scene.resources());
+    ASSERT_FALSE(invalidShape);
+    EXPECT_EQ(invalidShape.error().code(), kc::ErrorCode::invalidArgument);
+    EXPECT_FALSE(scene.resources().descriptions().contains("invalid"));
+
+    ASSERT_TRUE(scene.addModel(*sphereModel));
+    const auto path =
+        kc::Path::join(kc::Path{directory.string()}, "shapes.scene");
+    SceneSerializer serializer{*assets};
+    ASSERT_TRUE(serializer.save(scene, path));
+    const auto bytes = kc::FileSystem{}.readFile(path);
+    ASSERT_TRUE(bytes);
+    const auto json = kc::Json::parse(*bytes);
+    EXPECT_EQ(json["resources"]["cube"]["kind"], "cube");
+    EXPECT_EQ(json["resources"]["sphere"]["kind"], "sphere");
+    const auto restored = serializer.load(path);
+    ASSERT_TRUE(restored) << restored.error().message();
+    const auto& descriptions = (*restored)->resources().descriptions();
+    const auto entry = descriptions.find("sphere");
+    ASSERT_NE(entry, descriptions.end());
+    const auto* primitive = std::get_if<PrimitiveResource>(&entry->second);
+    ASSERT_NE(primitive, nullptr);
+    EXPECT_EQ(*primitive, sphere);
+}
+
 TEST_F(Assets, RejectsInvalidGraphBeforeUploadingAndRollsBackFailedUploads) {
     Scene scene;
     SceneResourceLoader loader{*assets};
     const auto cycle = loader.load(
         {{"a", AttachmentResource{"b", "node", "cube", "extra"}},
          {"b", AttachmentResource{"a", "node", "cube", "extra"}},
-         {"cube", CubeResource{"cube", "shader.bin"}}},
+         {"cube",
+          PrimitiveResource{
+              .shape = PrimitiveShape::cube,
+              .name = "cube",
+              .shader = "shader.bin"
+          }}},
         scene.resources()
     );
     ASSERT_FALSE(cycle);
     EXPECT_EQ(cycle.error().code(), kc::ErrorCode::invalidArgument);
 
     const auto badPath = loader.load(
-        {{"cube", CubeResource{"cube", "../shader.bin"}}}, scene.resources()
+        {{"cube",
+          PrimitiveResource{
+              .shape = PrimitiveShape::cube,
+              .name = "cube",
+              .shader = "../shader.bin"
+          }}},
+        scene.resources()
     );
     ASSERT_FALSE(badPath);
     EXPECT_EQ(badPath.error().code(), kc::ErrorCode::invalidArgument);
@@ -1455,7 +1572,13 @@ TEST_F(Assets, RejectsInvalidGraphBeforeUploadingAndRollsBackFailedUploads) {
 
     device.failVertexBuffer = true;
     const auto failedUpload = loader.load(
-        {{"cube", CubeResource{"cube", "shader.bin"}}}, scene.resources()
+        {{"cube",
+          PrimitiveResource{
+              .shape = PrimitiveShape::cube,
+              .name = "cube",
+              .shader = "shader.bin"
+          }}},
+        scene.resources()
     );
     ASSERT_FALSE(failedUpload);
     EXPECT_EQ(failedUpload.error().code(), kc::ErrorCode::invalidArgument);
@@ -1463,12 +1586,26 @@ TEST_F(Assets, RejectsInvalidGraphBeforeUploadingAndRollsBackFailedUploads) {
     const auto absent = scene.resources().model("cube");
     ASSERT_FALSE(absent);
     EXPECT_EQ(absent.error().code(), kc::ErrorCode::invalidArgument);
+    device.failVertexBuffer = false;
+    auto retry = loader.load(
+        {{"sphere",
+          PrimitiveResource{
+              .shape = PrimitiveShape::sphere,
+              .name = "sphere",
+              .shader = "shader.bin"
+          }}},
+        scene.resources()
+    );
+    ASSERT_TRUE(retry) << retry.error().message();
+    ASSERT_TRUE(scene.addResources(std::move(*retry)));
 }
 
 TEST_F(Assets, PublishesPreparedBatchesWithoutReplacingExistingResources) {
     Scene scene;
     SceneResourceLoader loader{*assets};
-    const auto cube = CubeResource{"cube", "shader.bin"};
+    const auto cube = PrimitiveResource{
+        .shape = PrimitiveShape::cube, .name = "cube", .shader = "shader.bin"
+    };
     auto first = loader.load({{"cube", cube}}, scene.resources());
     auto second = loader.load({{"other", cube}}, scene.resources());
     auto conflicting =
@@ -1494,11 +1631,61 @@ TEST_F(Assets, PublishesPreparedBatchesWithoutReplacingExistingResources) {
     EXPECT_FALSE(scene.resources().model("unpublished"));
 }
 
+TEST_F(Assets, RetiresUnusedModelResourcesAndReusesTextureCapacity) {
+    device.textureLimit = 1;
+    Scene scene;
+    SceneResourceLoader loader{*assets};
+    const auto entity = scene.createEntity();
+    ASSERT_TRUE(entity);
+    const PrimitiveResource sphere{
+        .shape = PrimitiveShape::sphere,
+        .name = "sphere",
+        .shader = "shader.bin"
+    };
+    for (int replacement = 0; replacement < 4; ++replacement) {
+        const auto key = std::to_string(replacement);
+        {
+            auto batch = loader.load({{key, sphere}}, scene.resources());
+            ASSERT_TRUE(batch) << batch.error().message();
+            const auto model = batch->model(key);
+            ASSERT_TRUE(model);
+            EXPECT_FALSE(scene.resources().model(key));
+            ASSERT_TRUE(scene.addResources(std::move(*batch)));
+            ASSERT_TRUE(entity->add<ModelComponent>(*model));
+            // Even entities without a Transform own their attached model.
+            const auto inUse = scene.removeUnusedModelResource(key);
+            ASSERT_TRUE(inUse);
+            EXPECT_FALSE(*inUse);
+            ASSERT_TRUE(entity->remove<ModelComponent>());
+            const auto retired = scene.removeUnusedModelResource(key);
+            ASSERT_TRUE(retired);
+            EXPECT_TRUE(*retired);
+            EXPECT_FALSE(scene.resources().model(key));
+            EXPECT_TRUE(scene.resources().descriptions().empty());
+        }
+        // The next load drains releases before requesting new resources.
+    }
+    ASSERT_TRUE(assets->waitForPending());
+    EXPECT_TRUE(device.textures.empty());
+    EXPECT_TRUE(device.buffers.empty());
+    const auto absent = scene.removeUnusedModelResource("absent");
+    ASSERT_FALSE(absent);
+    EXPECT_EQ(absent.error().code(), kc::ErrorCode::invalidArgument);
+    const auto path =
+        kc::Path::join(kc::Path{directory.string()}, "retired.scene");
+    ASSERT_TRUE(SceneSerializer{*assets}.save(scene, path));
+    const auto bytes = kc::FileSystem{}.readFile(path);
+    ASSERT_TRUE(bytes);
+    EXPECT_TRUE(kc::Json::parse(*bytes)["resources"].empty());
+}
+
 TEST_F(Assets, PublishesAttachmentsOnlyWithTheirLoadedDependencies) {
     Scene scene;
     Scene other;
     SceneResourceLoader loader{*assets};
-    const auto cube = CubeResource{"cube", "shader.bin"};
+    const auto cube = PrimitiveResource{
+        .shape = PrimitiveShape::cube, .name = "cube", .shader = "shader.bin"
+    };
     auto originals =
         loader.load({{"base", cube}, {"mesh", cube}}, scene.resources());
     auto replacements =
@@ -1529,6 +1716,17 @@ TEST_F(Assets, PublishesAttachmentsOnlyWithTheirLoadedDependencies) {
     ASSERT_EQ((*attached)->nodes().size(), 2u);
     EXPECT_EQ((*attached)->nodes()[0].mesh, (*base)->nodes()[0].mesh);
     EXPECT_EQ((*attached)->nodes()[1].mesh, (*mesh)->nodes()[0].mesh);
+    for (const Str key : {"base", "mesh"}) {
+        const auto retained = scene.removeUnusedModelResource(key);
+        ASSERT_TRUE(retained);
+        EXPECT_FALSE(*retained);
+    }
+    const auto removed = scene.removeUnusedModelResource("attachment");
+    ASSERT_TRUE(removed);
+    EXPECT_TRUE(*removed);
+    const auto removedMesh = scene.removeUnusedModelResource("mesh");
+    ASSERT_TRUE(removedMesh);
+    EXPECT_TRUE(*removedMesh);
 }
 
 TEST_F(Assets, RetainsInactivePanoramaAcrossSceneRoundTrip) {

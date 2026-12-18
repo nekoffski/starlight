@@ -1,0 +1,267 @@
+#import <Metal/Metal.h>
+#import <QuartzCore/CAMetalLayer.h>
+
+#include <gtest/gtest.h>
+
+#include <QTemporaryDir>
+#include <algorithm>
+#include <array>
+#include <cstdlib>
+#include <cstring>
+#include <kcore/io/FileSystem.hh>
+#include <memory>
+#include <vector>
+
+#include "EditorRenderResources.hh"
+#include "ModelFixture.hh"
+#include "ShaderFixture.hh"
+#include "project/ProjectAssets.hh"
+#include "scene/SceneSession.hh"
+#include "starlight/app/Application.hh"
+#include "starlight/platform/metal/MetalRenderSurfaceProvider.hh"
+#include "viewport/ViewportCamera.hh"
+
+@interface ModelReadbackLayer : CAMetalLayer
+@property(atomic, strong) id<CAMetalDrawable> capturedDrawable;
+@end
+
+@implementation ModelReadbackLayer
+- (id<CAMetalDrawable>)nextDrawable {
+    id<CAMetalDrawable> drawable = [super nextDrawable];
+    self.capturedDrawable = drawable;
+    return drawable;
+}
+@end
+
+namespace sl::editor {
+namespace {
+
+constexpr Vec2u extent{128, 128};
+using Pixel = std::array<u8, 4>;
+
+// MetalResourcePool configures the drawable as BGRA8Unorm_sRGB.
+constexpr size_t blueChannel = 0;
+constexpr size_t greenChannel = 1;
+constexpr size_t redChannel = 2;
+constexpr std::array colorChannels{blueChannel, greenChannel, redChannel};
+constexpr int differenceThreshold = 15;
+constexpr int darkThreshold = 12;
+constexpr int redDominanceThreshold = 25;
+
+struct CapturedFrame {
+    std::vector<Pixel> pixels;
+
+    size_t differentPixels(const CapturedFrame& other) const {
+        size_t count = 0;
+        for (size_t i = 0; i < pixels.size(); ++i) {
+            int difference = 0;
+            for (const auto channel : colorChannels) {
+                difference += std::abs(int(pixels[i][channel]) - int(other.pixels[i][channel]));
+            }
+            count += difference > differenceThreshold;
+        }
+        return count;
+    }
+
+    size_t darkPixels() const {
+        return std::ranges::count_if(pixels, [](const Pixel& pixel) {
+            return int(pixel[blueChannel]) + int(pixel[greenChannel]) + int(pixel[redChannel]) <
+                   darkThreshold;
+        });
+    }
+
+    size_t redPixels() const {
+        return std::ranges::count_if(pixels, [](const Pixel& pixel) {
+            const auto red = int(pixel[redChannel]);
+            return red > int(pixel[blueChannel]) + redDominanceThreshold &&
+                   red > int(pixel[greenChannel]) + redDominanceThreshold;
+        });
+    }
+};
+
+class ReadbackSurface final : public MetalRenderSurfaceProvider {
+   public:
+    explicit ReadbackSurface(ModelReadbackLayer* layer) : m_layer(layer) {}
+    CA::MetalLayer* getLayer() override { return (__bridge CA::MetalLayer*)m_layer; }
+
+   private:
+    ModelReadbackLayer* m_layer;
+};
+
+Result<CapturedFrame> drawAndRead(
+    Application& application, const Scene& scene, const ViewportCamera& camera,
+    const EditorRenderResources& resources
+) {
+    auto* layer = [ModelReadbackLayer layer];
+    layer.framebufferOnly = NO;
+    layer.allowsNextDrawableTimeout = YES;
+    layer.drawableSize = CGSizeMake(extent.x, extent.y);
+    auto renderer = application.renderer();
+    const auto surface = renderer.attachSurface(std::make_shared<ReadbackSurface>(layer));
+    if (not surface) {
+        return Error::unexpected(surface.error());
+    }
+    const auto drawn = application.draw(
+        *surface, extent, scene, camera.camera(),
+        {.clearColor = {0.025f, 0.045f, 0.075f, 1.0f}, .path = resources.path()}
+    );
+    // Detachment drains queued frames and waits for GPU completion.
+    const auto detached = renderer.detachSurface(*surface);
+    if (not detached) {
+        return Error::unexpected(detached.error());
+    }
+    if (not drawn) {
+        return Error::unexpected(drawn.error());
+    }
+    if (*drawn != DrawOutcome::accepted) {
+        return Error::unexpected(ErrorCode::deviceOperationFailed, "Editor frame was not accepted");
+    }
+    id<MTLTexture> texture = layer.capturedDrawable.texture;
+    if (not texture) {
+        return Error::unexpected(
+            ErrorCode::renderSurfaceNotDrawable, "No readable Metal drawable was acquired"
+        );
+    }
+    constexpr size_t rowBytes = extent.x * sizeof(Pixel);
+    constexpr size_t byteCount = rowBytes * extent.y;
+    id<MTLDevice> device = texture.device;
+    id<MTLBuffer> buffer = [device newBufferWithLength:byteCount
+                                               options:MTLResourceStorageModeShared];
+    id<MTLCommandQueue> queue = [device newCommandQueue];
+    id<MTLCommandBuffer> commands = [queue commandBuffer];
+    id<MTLBlitCommandEncoder> blit = [commands blitCommandEncoder];
+    if (not buffer || not blit) {
+        return Error::unexpected(
+            ErrorCode::deviceOperationFailed, "Could not allocate Metal readback resources"
+        );
+    }
+    [blit copyFromTexture:texture
+                     sourceSlice:0
+                     sourceLevel:0
+                    sourceOrigin:MTLOriginMake(0, 0, 0)
+                      sourceSize:MTLSizeMake(extent.x, extent.y, 1)
+                        toBuffer:buffer
+               destinationOffset:0
+          destinationBytesPerRow:rowBytes
+        destinationBytesPerImage:byteCount];
+    [blit endEncoding];
+    [commands commit];
+    [commands waitUntilCompleted];
+    if (commands.status != MTLCommandBufferStatusCompleted) {
+        return Error::unexpected(
+            ErrorCode::deviceOperationFailed, "Metal drawable readback failed"
+        );
+    }
+    CapturedFrame frame{.pixels = std::vector<Pixel>(extent.x * extent.y)};
+    std::memcpy(frame.pixels.data(), buffer.contents, byteCount);
+    return frame;
+}
+
+TEST(ModelViewport, RendersAuthoredModelsAndTransformChanges) {
+    constexpr size_t minimumModelPixels = 500;
+    constexpr size_t minimumAppearanceChangePixels = 100;
+    constexpr size_t minimumRedPixels = 50;
+    constexpr size_t minimumTransformChangePixels = 50;
+
+    id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+    if (not device || not[device supportsFamily:MTLGPUFamilyMetal3]) {
+        GTEST_SKIP() << "A Metal 3 device is required";
+    }
+    Config config;
+    config.paths.assets = kc::Path{SL_EDITOR_TEST_ASSET_DIR};
+    const kc::FileSystem files;
+    for (const Str shader :
+         {test::testModelShader, "shaders/shadow_caster.metallib",
+          "shaders/metallic_roughness_shadowed.metallib",
+          "shaders/postprocess/tone_mapping.metallib"}) {
+        if (not files.isFile(kc::Path::join(config.paths.assets, shader))) {
+            GTEST_SKIP() << "Compile the bundled editor shaders";
+        }
+    }
+    QTemporaryDir directory;
+    ASSERT_TRUE(directory.isValid());
+    const kc::Path root{directory.path().toStdString()};
+    ASSERT_TRUE(test::ModelFixture::write(kc::Path::join(root, "binary.glb")));
+    ASSERT_TRUE(test::ModelFixture::write(kc::Path::join(root, "relative/model.gltf")));
+    ProjectAssets catalog{root};
+    catalog.refresh();
+    const auto binary = catalog.findByPath("binary.glb");
+    const auto relative = catalog.findByPath("relative/model.gltf");
+    ASSERT_TRUE(binary && relative);
+
+    Application application{config};
+    const auto resources =
+        EditorRenderResources::create(application.assets(), test::testModelShader);
+    ASSERT_TRUE(resources) << resources.error().message();
+    SceneSession session{
+        config.renderer, SceneModelLoading{
+                             application.assets(),
+                             [&catalog](const AssetGuid& guid) { return catalog.resolve(guid); },
+                             test::testModelShader
+                         }
+    };
+    ViewportCamera camera;
+    const auto empty = drawAndRead(application, session.scene(), camera, *resources);
+    if (not empty && empty.error().code() == ErrorCode::renderSurfaceNotDrawable) {
+        GTEST_SKIP() << empty.error().message();
+    }
+    ASSERT_TRUE(empty) << empty.error().message();
+    EXPECT_EQ(empty->darkPixels(), 0u);
+    ASSERT_TRUE(session.addEntity());
+    ASSERT_TRUE(session.selectedEntity());
+    const auto modelEntity = *session.selectedEntity();
+    ASSERT_TRUE(session.addModel(modelEntity, PrimitiveShape::cube));
+    const auto dark = drawAndRead(application, session.scene(), camera, *resources);
+    ASSERT_TRUE(dark) << dark.error().message();
+    EXPECT_GT(dark->darkPixels(), minimumModelPixels);
+    EXPECT_GT(dark->differentPixels(*empty), minimumModelPixels);
+
+    ASSERT_TRUE(session.addEntity());
+    ASSERT_TRUE(session.selectedEntity());
+    const auto light = *session.selectedEntity();
+    ASSERT_TRUE(session.addComponent(ComponentKind::pointLight));
+    ASSERT_TRUE(session.setTransform(light, {.position = {0.6f, 1.0f, 1.7f}}));
+    const auto lit = drawAndRead(application, session.scene(), camera, *resources);
+    ASSERT_TRUE(lit) << lit.error().message();
+    EXPECT_GT(lit->differentPixels(*dark), minimumAppearanceChangePixels);
+
+    ASSERT_TRUE(session.selectEntity(modelEntity));
+    ASSERT_TRUE(session.setModel(modelEntity, PrimitiveShape::sphere));
+    const auto sphere = drawAndRead(application, session.scene(), camera, *resources);
+    ASSERT_TRUE(sphere) << sphere.error().message();
+    EXPECT_GT(sphere->differentPixels(*empty), minimumModelPixels);
+    EXPECT_GT(sphere->differentPixels(*lit), minimumAppearanceChangePixels);
+
+    ASSERT_TRUE(session.setModel(modelEntity, binary->guid));
+    const auto glb = drawAndRead(application, session.scene(), camera, *resources);
+    ASSERT_TRUE(glb) << glb.error().message();
+    EXPECT_GT(glb->redPixels(), minimumRedPixels);
+    ASSERT_TRUE(session.setModel(modelEntity, relative->guid));
+    const auto gltf = drawAndRead(application, session.scene(), camera, *resources);
+    ASSERT_TRUE(gltf) << gltf.error().message();
+    EXPECT_GT(gltf->redPixels(), minimumRedPixels);
+    const auto& nodes = modelEntity.get<ModelComponent>().model->nodes();
+    ASSERT_EQ(nodes.size(), 2u);
+    const auto local = nodes[1].localToParent;
+    EXPECT_EQ(Vec3f(local[3]), (Vec3f{0.1f, 0.2f, 0}));
+
+    TransformValues values{.position = {0.35f, 0, 0}};
+    ASSERT_TRUE(session.setTransform(modelEntity, values));
+    const auto moved = drawAndRead(application, session.scene(), camera, *resources);
+    ASSERT_TRUE(moved) << moved.error().message();
+    EXPECT_GT(moved->differentPixels(*gltf), minimumTransformChangePixels);
+    values.rotationDegrees.z = 30.0f;
+    ASSERT_TRUE(session.setTransform(modelEntity, values));
+    const auto rotated = drawAndRead(application, session.scene(), camera, *resources);
+    ASSERT_TRUE(rotated) << rotated.error().message();
+    EXPECT_GT(rotated->differentPixels(*moved), minimumTransformChangePixels);
+    values.scale = {0.6f, 1.4f, 1.0f};
+    ASSERT_TRUE(session.setTransform(modelEntity, values));
+    const auto scaled = drawAndRead(application, session.scene(), camera, *resources);
+    ASSERT_TRUE(scaled) << scaled.error().message();
+    EXPECT_GT(scaled->differentPixels(*rotated), minimumTransformChangePixels);
+    EXPECT_EQ(modelEntity.get<ModelComponent>().model->nodes()[1].localToParent, local);
+}
+
+}  // namespace
+}  // namespace sl::editor

@@ -1,0 +1,17 @@
+#pragma once
+
+#include "starlight/core/Error.hh"
+#include "starlight/math/Math.hh"
+
+namespace sl::editor {
+
+struct TransformValues {
+    Vec3f position{0.0f};
+    Vec3f rotationDegrees{0.0f};
+    Vec3f scale{1.0f};
+
+    Result<Mat4f> matrix() const;
+    bool operator==(const TransformValues&) const = default;
+};
+
+}  // namespace sl::editor

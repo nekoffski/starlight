@@ -1,20 +1,28 @@
 #pragma once
 
 #include <QObject>
+#include <functional>
+#include <utility>
 #include <vector>
 
+#include "SceneModelResources.hh"
+#include "TransformValues.hh"
+#include "models/ModelSource.hh"
 #include "starlight/core/Config.hh"
 #include "starlight/scene/Scene.hh"
 
 namespace sl::editor {
 
-enum class ComponentKind { transform, model, pointLight, directionalLight };
+enum class ComponentKind { transform, pointLight, directionalLight };
 
 class SceneSession final : public QObject {
     Q_OBJECT
 
    public:
-    explicit SceneSession(const Config::Renderer& limits = {});
+    explicit SceneSession(
+        const Config::Renderer& limits = {},
+        Opt<SceneModelLoading> modelLoading = {}
+    );
 
     const Scene& scene() const { return m_scene; }
     std::vector<EntityView> entities() const {
@@ -24,26 +32,40 @@ class SceneSession final : public QObject {
 
     Result<void> selectEntity(Opt<EntityView> selection);
     Result<void> addEntity();
-    Result<void> seedStarterScene(ModelRef model);
-    Result<void> addStarterEnvironment(
-        ModelRef platform, const Skybox& skybox,
-        const DiffuseIrradiance& irradiance
-    );
+
     Result<void> canAddComponent(ComponentKind kind) const;
     Result<void> addComponent(ComponentKind kind);
+
+    Result<void> canAddModel() const;
+    Result<void> addModel(EntityView target, const ModelSource& source);
+    Result<void> setModel(EntityView target, const ModelSource& source);
+    Opt<ModelSource> modelSource(EntityView entity) const;
+
+    Opt<TransformValues> transformValues(EntityView entity) const;
+    Result<void> setTransform(EntityView target, const TransformValues& values);
 
    signals:
     void entitiesChanged();
     void selectionChanged();
     void componentsChanged();
+    void transformChanged();
 
    private:
-    Transform nextTransform() const;
+    enum class ModelEdit { add, replace };
+
+    Result<void> assignModel(
+        EntityView target, const ModelSource& source, ModelEdit edit
+    );
+    Result<void> editComponents(
+        Entity entity, Opt<TransformValues> transform,
+        const std::function<void(EntityWriter&)>& edit = {}
+    );
 
     Scene m_scene;
+    std::vector<std::pair<EntityView, TransformValues>> m_transforms;
     Opt<Entity> m_selection;
-    ModelRef m_sample;
     Config::Renderer m_limits;
+    Opt<SceneModelResources> m_modelResources;
     u64 m_nextName{1};
 };
 
