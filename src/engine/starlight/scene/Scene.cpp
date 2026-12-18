@@ -34,14 +34,11 @@ Result<SkyboxBackground> Skybox::snapshot() const {
 
 Scene::~Scene() { m_registry->close(); }
 
-Result<void> Scene::addResources(
-    AssetSystem& assets, SceneResourceDescriptions descriptions,
-    const AssetLookup& lookup
-) {
+Result<void> Scene::addResources(SceneResourceBatch batch) {
     if (auto r = m_registry->checkWrite(); not r) {
         return r;
     }
-    return m_resources.add(assets, std::move(descriptions), lookup);
+    return m_resources.add(std::move(batch));
 }
 
 const SceneResources& Scene::resources() const {

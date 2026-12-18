@@ -2,15 +2,22 @@
 
 #include <map>
 #include <variant>
-#include <vector>
 
 #include "starlight/asset/AssetGuid.hh"
+#include "starlight/asset/Geometry.hh"
 #include "starlight/asset/Model.hh"
+#include "starlight/asset/Sampler.hh"
+#include "starlight/asset/Shader.hh"
+#include "starlight/asset/Texture.hh"
+#include "starlight/core/Core.hh"
+#include "starlight/core/Error.hh"
+#include "starlight/math/Math.hh"
 #include "starlight/renderer/sky/Background.hh"
 
 namespace sl {
 
-class AssetSystem;
+class SceneResourceBatch;
+class SceneResourceLoader;
 
 struct Skybox {
     TextureRef texture;
@@ -71,29 +78,33 @@ class SceneResources {
     Result<Str> keyFor(const Skybox& skybox) const;
 
    private:
-    struct CubeAssets;
-
-    static bool validInputs(const SceneResource& resource);
-    static Result<std::vector<Str>> buildOrder(
-        const SceneResourceDescriptions& batch,
-        const SceneResourceDescriptions& existing
-    );
-    static Result<CubeAssets> makeCubeAssets(AssetSystem& assets);
-    Result<ModelRef> makeModel(
-        AssetSystem& assets, const SceneResource& resource,
-        Opt<CubeAssets>& cube, const AssetLookup& lookup
-    ) const;
-    static Result<Skybox> makePanorama(
-        AssetSystem& assets, const PanoramaResource& source
-    );
-
     friend class Scene;
-    Result<void> add(
-        AssetSystem& assets, SceneResourceDescriptions descriptions,
-        const AssetLookup& lookup
-    );
+    friend class SceneResourceLoader;
+
+    Result<void> validateAdditions(
+        const SceneResourceDescriptions& descriptions
+    ) const;
+    Result<void> add(SceneResourceBatch&& batch);
+
     SceneResourceDescriptions m_descriptions;
     std::map<Str, ModelRef> m_models;
     std::map<Str, Skybox> m_skyboxes;
+};
+
+// A prepared addition. External attachment dependencies retain the models
+// used during loading so publication can verify the destination scene.
+class SceneResourceBatch {
+   public:
+    SceneResourceBatch(SceneResourceBatch&&) = default;
+    SceneResourceBatch& operator=(SceneResourceBatch&&) = default;
+
+   private:
+    friend class SceneResources;
+    friend class SceneResourceLoader;
+
+    SceneResourceBatch() = default;
+
+    SceneResources m_resources;
+    std::map<Str, ModelRef> m_dependencies;
 };
 }  // namespace sl

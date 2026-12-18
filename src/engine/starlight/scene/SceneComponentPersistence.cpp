@@ -114,8 +114,8 @@ const ComponentRule rules[] = {
 }  // namespace
 
 Result<void> SceneComponentPersistence::restoreEntities(
-    Scene& scene, AssetSystem& assets, SceneResourceDescriptions resources,
-    const SceneArray& entities, const AssetLookup& lookup
+    Scene& scene, const SceneResourceLoader& loader,
+    SceneResourceDescriptions resources, const SceneArray& entities
 ) {
     ResourceBindings pending{resources, {}};
     for (size_t i = 0; i < entities.size(); ++i) {
@@ -148,8 +148,11 @@ Result<void> SceneComponentPersistence::restoreEntities(
             return status;
         }
     }
-    if (auto r = scene.addResources(assets, std::move(resources), lookup);
-        not r) {
+    auto batch = loader.load(std::move(resources), scene.resources());
+    if (not batch) {
+        return Error::unexpected(batch.error());
+    }
+    if (auto r = scene.addResources(std::move(*batch)); not r) {
         return r;
     }
     for (const auto& binding : pending.models) {

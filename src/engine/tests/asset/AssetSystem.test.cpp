@@ -32,6 +32,7 @@
 #include "starlight/renderer/primitives/PrimitivePool.hh"
 #include "starlight/scene/RenderRequestBuilder.hh"
 #include "starlight/scene/Scene.hh"
+#include "starlight/scene/SceneResourceLoader.hh"
 #include "starlight/scene/SceneSerializer.hh"
 
 namespace {
@@ -1133,9 +1134,11 @@ TEST_F(Assets, SavesLiveSceneAcrossAssetSystemLifetimes) {
         auto empty = serializer.load(path);
         ASSERT_TRUE(empty);
         EXPECT_TRUE((*empty)->entitiesWith<>().empty());
-        ASSERT_TRUE(scene.addResources(
-            *assets, {{"shared", CubeResource{"cube", "shader.bin"}}}
-        ));
+        auto batch = SceneResourceLoader{*assets}.load(
+            {{"shared", CubeResource{"cube", "shader.bin"}}}, scene.resources()
+        );
+        ASSERT_TRUE(batch) << batch.error().message();
+        ASSERT_TRUE(scene.addResources(std::move(*batch)));
         const auto model = scene.resources().model("shared");
         ASSERT_TRUE(model);
         ASSERT_TRUE(scene.createEntity());
@@ -1314,13 +1317,24 @@ TEST_F(GlbModels, ResolvesSharedGuidAfterRelocationAndRejectsBadReferences) {
 
     Scene scene;
     ModelAssetResource source{*id, "shader.bin"};
-    ASSERT_TRUE(scene.addResources(*assets, {{"car", source}}, lookup));
+    SceneResourceLoader loader{*assets, lookup};
+    auto batch = loader.load({{"car", source}}, scene.resources());
+    ASSERT_TRUE(batch) << batch.error().message();
+    auto duplicate = loader.load({{"duplicate", source}}, scene.resources());
+    ASSERT_TRUE(duplicate);
+    ASSERT_TRUE(scene.addResources(std::move(*batch)));
+
+    const auto rejected = scene.addResources(std::move(*duplicate));
+    ASSERT_FALSE(rejected);
+    EXPECT_EQ(rejected.error().code(), kc::ErrorCode::invalidArgument);
+    EXPECT_FALSE(scene.resources().model("duplicate"));
+
     const auto model = scene.resources().model("car");
     ASSERT_TRUE(model);
     ASSERT_TRUE(scene.addModel(*model));
     ASSERT_TRUE(scene.addModel(*model));
-    EXPECT_FALSE(scene.addResources(*assets, {{"duplicate", source}}, lookup));
-    EXPECT_EQ(calls, 1);
+    EXPECT_FALSE(loader.load({{"duplicate", source}}, scene.resources()));
+    EXPECT_EQ(calls, 2);
 
     SceneSerializer serializer{*assets, lookup};
     const auto output = kc::Path::join(root, "result.scene");
@@ -1337,7 +1351,7 @@ TEST_F(GlbModels, ResolvesSharedGuidAfterRelocationAndRejectsBadReferences) {
     EXPECT_FALSE(SceneSerializer{*assets}.load(output));
     auto loaded = serializer.load(output);
     ASSERT_TRUE(loaded) << loaded.error().message();
-    EXPECT_EQ(calls, 2);
+    EXPECT_EQ(calls, 3);
     auto entities = (*loaded)->entitiesWith<ModelComponent>();
     ASSERT_EQ(entities.size(), 2u);
     EXPECT_EQ(
@@ -1347,8 +1361,9 @@ TEST_F(GlbModels, ResolvesSharedGuidAfterRelocationAndRejectsBadReferences) {
 
     const auto other = AssetGuid::parse("b842fbce753c4db9b098675ef341bc32");
     ASSERT_TRUE(other);
-    EXPECT_FALSE(scene.addResources(
-        *assets, {{"missing", ModelAssetResource{*other, "shader.bin"}}}, lookup
+    EXPECT_FALSE(loader.load(
+        {{"missing", ModelAssetResource{*other, "shader.bin"}}},
+        scene.resources()
     ));
     EXPECT_EQ(*scene.resources().model("car"), *model);
     EXPECT_FALSE(scene.resources().model("missing"));
@@ -1365,15 +1380,18 @@ TEST_F(GlbModels, ResolvesSharedGuidAfterRelocationAndRejectsBadReferences) {
 TEST_F(GlbModels, PublishesAndRestoresSharedSceneResources) {
     writeGlb(document());
     Scene scene;
-    const auto added = scene.addResources(
-        *assets, {
-                     {"attachment",
-                      AttachmentResource{"source", "group", "lens", "extra"}},
-                     {"source", GltfResource{"model.glb", "shader.bin"}},
-                     {"lens", CubeResource{"lens", "shader.bin"}},
-                 }
+    SceneResourceLoader loader{*assets};
+    auto batch = loader.load(
+        {
+            {"attachment",
+             AttachmentResource{"source", "group", "lens", "extra"}},
+            {"source", GltfResource{"model.glb", "shader.bin"}},
+            {"lens", CubeResource{"lens", "shader.bin"}},
+        },
+        scene.resources()
     );
-    ASSERT_TRUE(added) << added.error().message();
+    ASSERT_TRUE(batch) << batch.error().message();
+    ASSERT_TRUE(scene.addResources(std::move(*batch)));
 
     const auto attachment = scene.resources().model("attachment");
     ASSERT_TRUE(attachment);
@@ -1405,9 +1423,9 @@ TEST_F(GlbModels, PublishesAndRestoresSharedSceneResources) {
     EXPECT_EQ(nodes[1].mesh, (*source)->nodes()[1].mesh);
 
     for (const Str parent : {"absent", "part"}) {
-        const auto badParent = restored.addResources(
-            *assets,
-            {{"bad", AttachmentResource{"source", parent, "lens", "extra"}}}
+        const auto badParent = loader.load(
+            {{"bad", AttachmentResource{"source", parent, "lens", "extra"}}},
+            restored.resources()
         );
         ASSERT_FALSE(badParent);
         EXPECT_EQ(badParent.error().code(), kc::ErrorCode::invalidArgument);
@@ -1418,24 +1436,26 @@ TEST_F(GlbModels, PublishesAndRestoresSharedSceneResources) {
 
 TEST_F(Assets, RejectsInvalidGraphBeforeUploadingAndRollsBackFailedUploads) {
     Scene scene;
-    const auto cycle = scene.addResources(
-        *assets, {{"a", AttachmentResource{"b", "node", "cube", "extra"}},
-                  {"b", AttachmentResource{"a", "node", "cube", "extra"}},
-                  {"cube", CubeResource{"cube", "shader.bin"}}}
+    SceneResourceLoader loader{*assets};
+    const auto cycle = loader.load(
+        {{"a", AttachmentResource{"b", "node", "cube", "extra"}},
+         {"b", AttachmentResource{"a", "node", "cube", "extra"}},
+         {"cube", CubeResource{"cube", "shader.bin"}}},
+        scene.resources()
     );
     ASSERT_FALSE(cycle);
     EXPECT_EQ(cycle.error().code(), kc::ErrorCode::invalidArgument);
 
-    const auto badPath = scene.addResources(
-        *assets, {{"cube", CubeResource{"cube", "../shader.bin"}}}
+    const auto badPath = loader.load(
+        {{"cube", CubeResource{"cube", "../shader.bin"}}}, scene.resources()
     );
     ASSERT_FALSE(badPath);
     EXPECT_EQ(badPath.error().code(), kc::ErrorCode::invalidArgument);
     EXPECT_EQ(device.bufferAttempts, 0);
 
     device.failVertexBuffer = true;
-    const auto failedUpload = scene.addResources(
-        *assets, {{"cube", CubeResource{"cube", "shader.bin"}}}
+    const auto failedUpload = loader.load(
+        {{"cube", CubeResource{"cube", "shader.bin"}}}, scene.resources()
     );
     ASSERT_FALSE(failedUpload);
     EXPECT_EQ(failedUpload.error().code(), kc::ErrorCode::invalidArgument);
@@ -1443,6 +1463,72 @@ TEST_F(Assets, RejectsInvalidGraphBeforeUploadingAndRollsBackFailedUploads) {
     const auto absent = scene.resources().model("cube");
     ASSERT_FALSE(absent);
     EXPECT_EQ(absent.error().code(), kc::ErrorCode::invalidArgument);
+}
+
+TEST_F(Assets, PublishesPreparedBatchesWithoutReplacingExistingResources) {
+    Scene scene;
+    SceneResourceLoader loader{*assets};
+    const auto cube = CubeResource{"cube", "shader.bin"};
+    auto first = loader.load({{"cube", cube}}, scene.resources());
+    auto second = loader.load({{"other", cube}}, scene.resources());
+    auto conflicting =
+        loader.load({{"cube", cube}, {"unpublished", cube}}, scene.resources());
+    ASSERT_TRUE(first);
+    ASSERT_TRUE(second);
+    ASSERT_TRUE(conflicting);
+    EXPECT_TRUE(scene.resources().descriptions().empty());
+
+    ASSERT_TRUE(scene.addResources(std::move(*first)));
+    const auto published = scene.resources().model("cube");
+    ASSERT_TRUE(published);
+    ASSERT_TRUE(scene.addResources(std::move(*second)));
+
+    const auto rejected = scene.addResources(std::move(*conflicting));
+    ASSERT_FALSE(rejected);
+    EXPECT_EQ(rejected.error().code(), kc::ErrorCode::invalidArgument);
+    EXPECT_EQ(scene.resources().descriptions().size(), 2u);
+    const auto unchanged = scene.resources().model("cube");
+    ASSERT_TRUE(unchanged);
+    EXPECT_EQ(*unchanged, *published);
+    EXPECT_TRUE(scene.resources().model("other"));
+    EXPECT_FALSE(scene.resources().model("unpublished"));
+}
+
+TEST_F(Assets, PublishesAttachmentsOnlyWithTheirLoadedDependencies) {
+    Scene scene;
+    Scene other;
+    SceneResourceLoader loader{*assets};
+    const auto cube = CubeResource{"cube", "shader.bin"};
+    auto originals =
+        loader.load({{"base", cube}, {"mesh", cube}}, scene.resources());
+    auto replacements =
+        loader.load({{"base", cube}, {"mesh", cube}}, other.resources());
+    ASSERT_TRUE(originals);
+    ASSERT_TRUE(replacements);
+    ASSERT_TRUE(scene.addResources(std::move(*originals)));
+    ASSERT_TRUE(other.addResources(std::move(*replacements)));
+
+    const auto descriptions = SceneResourceDescriptions{
+        {"attachment", AttachmentResource{"base", "cube", "mesh", "extra"}}
+    };
+    auto wrongScene = loader.load(descriptions, scene.resources());
+    ASSERT_TRUE(wrongScene) << wrongScene.error().message();
+    const auto rejected = other.addResources(std::move(*wrongScene));
+    ASSERT_FALSE(rejected);
+    EXPECT_EQ(rejected.error().code(), kc::ErrorCode::invalidArgument);
+    EXPECT_EQ(other.resources().descriptions().size(), 2u);
+    EXPECT_FALSE(other.resources().model("attachment"));
+
+    auto batch = loader.load(descriptions, scene.resources());
+    ASSERT_TRUE(batch);
+    ASSERT_TRUE(scene.addResources(std::move(*batch)));
+    const auto attached = scene.resources().model("attachment");
+    const auto base = scene.resources().model("base");
+    const auto mesh = scene.resources().model("mesh");
+    ASSERT_TRUE(attached && base && mesh);
+    ASSERT_EQ((*attached)->nodes().size(), 2u);
+    EXPECT_EQ((*attached)->nodes()[0].mesh, (*base)->nodes()[0].mesh);
+    EXPECT_EQ((*attached)->nodes()[1].mesh, (*mesh)->nodes()[0].mesh);
 }
 
 TEST_F(Assets, RetainsInactivePanoramaAcrossSceneRoundTrip) {
@@ -1453,10 +1539,11 @@ TEST_F(Assets, RetainsInactivePanoramaAcrossSceneRoundTrip) {
     panorama.close();
 
     Scene scene;
-    const auto added = scene.addResources(
-        *assets, {{"sky", PanoramaResource{"sky.hdr", "shader.bin"}}}
+    auto batch = SceneResourceLoader{*assets}.load(
+        {{"sky", PanoramaResource{"sky.hdr", "shader.bin"}}}, scene.resources()
     );
-    ASSERT_TRUE(added) << added.error().message();
+    ASSERT_TRUE(batch) << batch.error().message();
+    ASSERT_TRUE(scene.addResources(std::move(*batch)));
     const auto sky = scene.resources().skybox("sky");
     ASSERT_TRUE(sky);
     ASSERT_TRUE(scene.setSkybox(*sky));

@@ -71,6 +71,7 @@ add_library(starlight STATIC
     "starlight/scene/SceneComponentPersistence.cpp"
     "starlight/scene/SceneResourceFields.cpp"
     "starlight/scene/files/SceneField.cpp"
+    "starlight/scene/SceneResourceLoader.cpp"
     "starlight/scene/SceneResources.cpp"
     "starlight/scene/files/JsonSceneFile.cpp"
     "starlight/scene/files/SceneFileFormat.cpp"

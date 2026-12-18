@@ -16,11 +16,9 @@ class Scene : public kc::NonCopyable, public kc::NonMovable {
    public:
     ~Scene();
 
-    // Publish the entire batch together once all dependencies are ready.
-    Result<void> addResources(
-        AssetSystem& assets, SceneResourceDescriptions descriptions,
-        const AssetLookup& lookup = {}
-    );
+    // Publish a ready batch together. Existing entries and attachment
+    // dependencies must agree with the scene.
+    Result<void> addResources(SceneResourceBatch batch);
     const SceneResources& resources() const;
 
     Result<Entity> createEntity() { return m_registry->createEntity(); }

@@ -3,6 +3,7 @@
 #include <kcore/Concepts.hh>
 
 #include "Scene.hh"
+#include "SceneResourceLoader.hh"
 #include "files/SceneValue.hh"
 
 namespace sl::details {
@@ -10,8 +11,8 @@ namespace sl::details {
 class SceneComponentPersistence : public kc::StaticClass {
    public:
     static Result<void> restoreEntities(
-        Scene& scene, AssetSystem& assets, SceneResourceDescriptions resources,
-        const SceneArray& entities, const AssetLookup& lookup
+        Scene& scene, const SceneResourceLoader& loader,
+        SceneResourceDescriptions resources, const SceneArray& entities
     );
     static Result<SceneArray> captureEntities(const Scene& scene);
 };

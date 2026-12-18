@@ -1,8 +1,10 @@
 #pragma once
 
 #include <kcore/io/FileSystem.hh>
+#include <utility>
 
 #include "Scene.hh"
+#include "SceneResourceLoader.hh"
 
 namespace sl {
 
@@ -17,7 +19,7 @@ class SceneSerializer {
    public:
     // Captures borrowed by the lookup must remain valid while loading.
     explicit SceneSerializer(AssetSystem& assets, AssetLookup lookup = {})
-        : m_assets(assets), m_lookup(std::move(lookup)) {}
+        : m_assets(assets), m_loader(assets, std::move(lookup)) {}
     Result<std::unique_ptr<Scene>> load(const kc::Path& path) const;
     Result<void> save(const Scene& scene, const kc::Path& path) const;
 
@@ -31,6 +33,6 @@ class SceneSerializer {
     );
 
     AssetSystem& m_assets;
-    AssetLookup m_lookup;
+    SceneResourceLoader m_loader;
 };
 }  // namespace sl

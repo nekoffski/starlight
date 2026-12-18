@@ -58,7 +58,7 @@ Result<std::unique_ptr<Scene>> SceneSerializer::restore(
     }
     auto scene = std::make_unique<Scene>();
     if (auto r = SceneComponentPersistence::restoreEntities(
-            *scene, m_assets, std::move(resources), entities, m_lookup
+            *scene, m_loader, std::move(resources), entities
         );
         not r) {
         return Error::unexpected(r.error());
