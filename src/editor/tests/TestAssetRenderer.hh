@@ -37,6 +37,8 @@ class TestAssetRenderer final {
     void failNextPrimitive() { m_failPrimitive = true; }
     u32 textureCount() const { return m_textures; }
     u32 primitiveCount() const { return m_primitives; }
+    void failNextSampler() { m_failSampler = true; }
+    u32 samplerCount() const { return m_samplers; }
     u32 shaderCount() const { return m_shaders; }
 
    private:
@@ -73,9 +75,18 @@ class TestAssetRenderer final {
     }
     void complete(RendererDestroyTexture&) { --m_textures; }
     void complete(RendererCreateSampler& command) {
+        if (m_failSampler.exchange(false)) {
+            command.completion.set_value(
+                Error::unexpected(
+                    ErrorCode::deviceOperationFailed, "Injected sampler failure"
+                )
+            );
+            return;
+        }
+        ++m_samplers;
         command.completion.set_value(SamplerHandle{++m_nextHandle});
     }
-    void complete(RendererDestroySampler&) {}
+    void complete(RendererDestroySampler&) { --m_samplers; }
     void complete(RendererFlushPendingFrames& command) {
         command.completion.set_value();
     }
@@ -101,6 +112,8 @@ class TestAssetRenderer final {
     const u32 m_textureLimit;
     std::shared_ptr<Queue> m_queue{std::make_shared<Queue>()};
     std::atomic<bool> m_failPrimitive{false};
+    std::atomic<bool> m_failSampler{false};
+    std::atomic<u32> m_samplers{0};
     std::atomic<u32> m_shaders{0};
     std::atomic<u32> m_textures{0};
     std::atomic<u32> m_primitives{0};

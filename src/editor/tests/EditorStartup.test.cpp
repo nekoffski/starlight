@@ -70,6 +70,7 @@ TEST(EditorStartup, BuildsRenderPathFromShadersAlone) {
             EditorRenderResources::create(assets, test::testModelShader);
         ASSERT_TRUE(resources) << resources.error().message();
         EXPECT_TRUE(resources->path());
+        EXPECT_EQ(renderer.samplerCount(), 1u);
         EXPECT_EQ(renderer.shaderCount(), 4u);
         EXPECT_EQ(renderer.primitiveCount(), 1u);
         ASSERT_TRUE(assets.waitForPending());
@@ -77,6 +78,17 @@ TEST(EditorStartup, BuildsRenderPathFromShadersAlone) {
         EXPECT_EQ(renderer.primitiveCount(), 1u);
     }
     ASSERT_TRUE(assets.waitForPending());
+    EXPECT_EQ(renderer.shaderCount(), 0u);
+    EXPECT_EQ(renderer.primitiveCount(), 0u);
+    EXPECT_EQ(renderer.samplerCount(), 0u);
+
+    renderer.failNextSampler();
+    const auto failed =
+        EditorRenderResources::create(assets, test::testModelShader);
+    ASSERT_FALSE(failed);
+    EXPECT_EQ(failed.error().code(), ErrorCode::deviceOperationFailed);
+    ASSERT_TRUE(assets.waitForPending());
+    EXPECT_EQ(renderer.samplerCount(), 0u);
     EXPECT_EQ(renderer.shaderCount(), 0u);
     EXPECT_EQ(renderer.primitiveCount(), 0u);
     const auto missing =

@@ -10,10 +10,11 @@ namespace sl::editor {
 
 EditorRenderResources::EditorRenderResources(
     std::array<ShaderRef, 4> shaders, GeometryRef fullscreenTriangle,
-    std::shared_ptr<const RenderPath> path
+    SamplerRef pointSampler, std::shared_ptr<const RenderPath> path
 )
     : m_shaders(std::move(shaders)),
       m_fullscreenTriangle(std::move(fullscreenTriangle)),
+      m_pointSampler(std::move(pointSampler)),
       m_path(std::move(path)) {}
 
 Result<EditorRenderResources> EditorRenderResources::create(
@@ -44,6 +45,14 @@ Result<EditorRenderResources> EditorRenderResources::create(
         return Error::unexpected(triangle.error());
     }
 
+    auto sampler = assets.createSampler(
+        {.filter = TextureFilter::nearest,
+         .addressMode = TextureAddressMode::clampToEdge}
+    );
+    if (not sampler) {
+        return Error::unexpected(sampler.error());
+    }
+
     if (const auto ready = assets.waitForPending(); not ready) {
         return Error::unexpected(ready.error());
     }
@@ -69,6 +78,11 @@ Result<EditorRenderResources> EditorRenderResources::create(
         return Error::unexpected(shadowHandle.error());
     }
 
+    const auto samplerHandle = sampler->handle();
+    if (not samplerHandle) {
+        return Error::unexpected(samplerHandle.error());
+    }
+
     ForwardRenderPathBuilder path;
     path.useToneMapping({
                             .shader = *toneHandle,
@@ -82,6 +96,7 @@ Result<EditorRenderResources> EditorRenderResources::create(
                   {.supportsRigidDepth = true, .receiver = *shadowHandle}}},
             .coverage = {.shadowDistance = 11.0f, .casterReach = 5.0f},
             .resolution = 2048,
+            .point = ForwardPointShadowSettings{.sampler = *samplerHandle},
         });
     auto builtPath = path.build();
     if (not builtPath) {
@@ -92,6 +107,7 @@ Result<EditorRenderResources> EditorRenderResources::create(
         {std::move(*shader), std::move(*toneShader), std::move(*depthShader),
          std::move(*shadowShader)},
         std::move(*triangle),
+        std::move(*sampler),
         std::make_shared<const ForwardRenderPath>(std::move(*builtPath)),
     };
 }

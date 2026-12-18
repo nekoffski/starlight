@@ -15,10 +15,98 @@
 #include "TestAssetRenderer.hh"
 #include "project/ProjectAssets.hh"
 #include "starlight/asset/AssetSystem.hh"
+#include "starlight/renderer/lighting/ForwardLighting.hh"
+#include "starlight/scene/RenderRequestBuilder.hh"
 #include "starlight/scene/SceneSerializer.hh"
 
 namespace sl::editor {
 namespace {
+
+TEST(SceneSession, PreservesAuthoredDirectionsAndImmutableRequests) {
+    SceneSession session;
+    ASSERT_TRUE(session.addEntity());
+    const auto entity = *session.selectedEntity();
+    const auto missing = session.setDirectionalLight(entity, {});
+    ASSERT_FALSE(missing);
+    EXPECT_EQ(missing.error().code(), kc::ErrorCode::invalidArgument);
+    ASSERT_TRUE(session.addComponent(ComponentKind::directionalLight));
+    auto values = *session.directionalLightValues(entity);
+    EXPECT_EQ(values.elevationDegrees(), 90);
+    EXPECT_EQ(values.azimuthDegrees(), 0);
+    ASSERT_TRUE(values.setAnglesDegrees(0, 0));
+    EXPECT_EQ(values.directionTo(), Vec3f(0, 0, 1));
+    ASSERT_TRUE(values.setAnglesDegrees(-270, -90));
+    EXPECT_EQ(values.directionTo(), Vec3f(0, -1, 0));
+    ASSERT_TRUE(session.setDirectionalLight(entity, values));
+    ASSERT_TRUE(session.addEntity());
+    EXPECT_FALSE(session.setDirectionalLight(entity, {}));
+    ASSERT_TRUE(session.selectEntity(entity));
+    values = *session.directionalLightValues(entity);
+    EXPECT_EQ(values.azimuthDegrees(), 90);
+    ASSERT_TRUE(values.setAnglesDegrees(values.azimuthDegrees(), 0));
+    EXPECT_NEAR(glm::distance(values.directionTo(), Vec3f(1, 0, 0)), 0, 1e-6);
+    EXPECT_FALSE(values.setAnglesDegrees(1, 91));
+
+    const Vec3f source{1, 2, -3};
+    auto original = DirectionalLightValues::fromLight({.directionTo = source});
+    ASSERT_TRUE(session.setDirectionalLight(entity, original));
+    const auto before =
+        RenderRequestBuilder{}.setScene(session.scene()).build();
+    ASSERT_TRUE(before);
+    ASSERT_EQ(before->scene.directionalLights.size(), 1u);
+    ASSERT_TRUE(session.setDirectionalLight(entity, values));
+    original.intensity = 3;
+    ASSERT_TRUE(session.setDirectionalLight(entity, original));
+    const auto after = RenderRequestBuilder{}.setScene(session.scene()).build();
+    ASSERT_TRUE(after);
+    ASSERT_EQ(after->scene.directionalLights.size(), 1u);
+    EXPECT_EQ(after->scene.directionalLights.front()->directionTo, source);
+    EXPECT_EQ(after->scene.directionalLights.front()->intensity, 3);
+    EXPECT_EQ(before->scene.directionalLights.front()->intensity, 1);
+    original.intensity = -1;
+    EXPECT_FALSE(session.setDirectionalLight(entity, original));
+    EXPECT_EQ(session.directionalLightValues(entity)->intensity, 3);
+}
+
+TEST(SceneSession, ValidatesShadowProjectionBeforePublishingPointOrTransform) {
+    SceneSession session;
+    ASSERT_TRUE(session.addEntity());
+    const auto entity = *session.selectedEntity();
+    EXPECT_FALSE(session.setPointLight(entity, {}));
+    ASSERT_TRUE(session.addComponent(ComponentKind::pointLight));
+    auto light = entity.get<PointLightComponent>();
+    light.range = ForwardPointShadowSettings{}.nearPlane;
+    ASSERT_TRUE(session.setPointLight(entity, light));
+    const auto before =
+        RenderRequestBuilder{}.setScene(session.scene()).build();
+    ASSERT_TRUE(before);
+    light.castsShadows = true;
+    const auto rejected = session.setPointLight(entity, light);
+    ASSERT_FALSE(rejected);
+    EXPECT_EQ(rejected.error().code(), kc::ErrorCode::invalidArgument);
+    EXPECT_FALSE(entity.get<PointLightComponent>().castsShadows);
+    light.range = 2;
+    ASSERT_TRUE(session.setPointLight(entity, light));
+    light.range = 0.01f;
+    EXPECT_FALSE(session.setPointLight(entity, light));
+    EXPECT_EQ(entity.get<PointLightComponent>().range, 2);
+    TransformValues values;
+    values.position.x = std::numeric_limits<f32>::max();
+    EXPECT_FALSE(session.setTransform(entity, values));
+    EXPECT_EQ(session.transformValues(entity), TransformValues{});
+    EXPECT_EQ(entity.get<Transform>().entityToWorld, Mat4f(1));
+    values.position = {1, 2, 3};
+    ASSERT_TRUE(session.setTransform(entity, values));
+    const auto after = RenderRequestBuilder{}.setScene(session.scene()).build();
+    ASSERT_TRUE(after);
+    ASSERT_EQ(after->scene.pointLights.size(), 1u);
+    ASSERT_EQ(before->scene.pointLights.size(), 1u);
+    EXPECT_EQ(after->scene.pointLights.front().position, values.position);
+    EXPECT_TRUE(after->scene.pointLights.front().castsShadows);
+    EXPECT_FALSE(before->scene.pointLights.front().castsShadows);
+    ASSERT_TRUE(session.addEntity());
+    EXPECT_FALSE(session.setPointLight(entity, {}));
+}
 
 TEST(SceneSession, StartsEmptyAndAddsIdentityTransforms) {
     SceneSession session;

@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 
+#include <QCheckBox>
 #include <QTemporaryDir>
 #include <algorithm>
 #include <array>
@@ -15,6 +16,7 @@
 #include "EditorRenderResources.hh"
 #include "ModelFixture.hh"
 #include "ShaderFixture.hh"
+#include "panels/InspectorWidget.hh"
 #include "project/ProjectAssets.hh"
 #include "scene/SceneSession.hh"
 #include "starlight/app/Application.hh"
@@ -261,6 +263,62 @@ TEST(ModelViewport, RendersAuthoredModelsAndTransformChanges) {
     ASSERT_TRUE(scaled) << scaled.error().message();
     EXPECT_GT(scaled->differentPixels(*rotated), minimumTransformChangePixels);
     EXPECT_EQ(modelEntity.get<ModelComponent>().model->nodes()[1].localToParent, local);
+
+    // Imported triangles cast shadows. Offset the light to the left so the
+    // shadow falls to the right of the triangle on the white receiver.
+    ASSERT_TRUE(session.setTransform(modelEntity, {.scale = {0.55f, 0.55f, 0.55f}}));
+    ASSERT_TRUE(session.addEntity());
+    const auto receiver = *session.selectedEntity();
+    ASSERT_TRUE(session.addModel(receiver, PrimitiveShape::cube));
+    ASSERT_TRUE(session.setTransform(receiver, {.position = {0, 0, -0.9f}, .scale = {4, 4, 0.1f}}));
+    ASSERT_TRUE(session.selectEntity(light));
+    ASSERT_TRUE(session.setTransform(light, {.position = {-1.6f, 0, 2}}));
+    auto point = light.get<PointLightComponent>();
+    point.intensity = 18;
+    point.range = 8;
+    ASSERT_TRUE(session.setPointLight(light, point));
+    const auto off = drawAndRead(application, session.scene(), camera, *resources);
+    ASSERT_TRUE(off);
+    InspectorWidget inspector(session, catalog);
+    auto* shadows = inspector.findChild<QCheckBox*>("castsShadows");
+    ASSERT_NE(shadows, nullptr);
+    shadows->click();
+    const auto on = drawAndRead(application, session.scene(), camera, *resources);
+    ASSERT_TRUE(on);
+    shadows->click();
+    const auto restored = drawAndRead(application, session.scene(), camera, *resources);
+    ASSERT_TRUE(restored);
+    EXPECT_EQ(off->differentPixels(*restored), 0u);
+    size_t shadowPixels = 0;
+    size_t stableLitPixels = 0;
+    for (size_t i = 0; i < off->pixels.size(); ++i) {
+        const int before = off->pixels[i][greenChannel];
+        const int after = on->pixels[i][greenChannel];
+        const auto x = i % extent.x;
+        if (x > extent.x / 2 && before - after > differenceThreshold) {
+            ++shadowPixels;
+        }
+        if (x < extent.x / 3 && before > 80 && before == after) {
+            ++stableLitPixels;
+        }
+    }
+    EXPECT_GT(shadowPixels, 50u);
+    EXPECT_GT(stableLitPixels, 100u);
+
+    ASSERT_TRUE(session.addComponent(ComponentKind::directionalLight));
+    auto sun = *session.directionalLightValues(light);
+    ASSERT_TRUE(sun.setAnglesDegrees(0, 0));
+    ASSERT_TRUE(session.setDirectionalLight(light, sun));
+    const auto daylight = drawAndRead(application, session.scene(), camera, *resources);
+    ASSERT_TRUE(daylight);
+    EXPECT_GT(daylight->differentPixels(*restored), minimumAppearanceChangePixels);
+    point.castsShadows = true;
+    for (u32 i = 0; i <= config.renderer.maxPointShadowLights; ++i) {
+        ASSERT_TRUE(session.addEntity());
+        ASSERT_TRUE(session.addComponent(ComponentKind::pointLight));
+        ASSERT_TRUE(session.setPointLight(*session.selectedEntity(), point));
+    }
+    ASSERT_TRUE(drawAndRead(application, session.scene(), camera, *resources));
 }
 
 }  // namespace

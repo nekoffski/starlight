@@ -89,8 +89,15 @@ void applyEditorTheme(QApplication& app) {
         QLabel#selectedEntityName { font-weight: 600; padding: 4px 0; }
         QTreeWidget#sceneComponents { background: palette(window); }
         QTreeWidget#sceneComponents::item { padding: 4px; }
-        QLineEdit[transformField="true"] { background: palette(base); border: 1px solid palette(shadow); border-radius: 3px; padding: 3px 4px; }
-        QLineEdit[transformField="true"]:focus { border: 1px solid #82b4ef; }
+        QLineEdit[numericField="true"] { background: palette(base); border: 1px solid palette(shadow); border-radius: 3px; padding: 3px 4px; }
+        QToolButton[transformAction="true"] { border: 1px solid transparent; border-radius: 3px; padding: 2px; }
+        QToolButton[transformAction="true"]:hover { background: palette(mid); }
+        QToolButton[transformAction="true"]:checked { background: palette(highlight); }
+        QToolButton[transformAction="true"]:focus { border: 1px solid #82b4ef; }
+        QLineEdit[numericField="true"]:focus { border: 1px solid #82b4ef; }
+        QPushButton#pointColor { background: palette(button); border: 1px solid palette(shadow); border-radius: 3px; }
+        QCheckBox#castsShadows { border: 1px solid transparent; }
+        QPushButton#pointColor:focus, QCheckBox#castsShadows:focus { border: 1px solid #82b4ef; }
         QPushButton#changeModel { background: palette(button); border: 1px solid transparent; border-radius: 3px; padding: 3px 8px; }
         QPushButton#changeModel:hover { background: #595959; }
         QPushButton#changeModel:focus { border: 1px solid #82b4ef; }

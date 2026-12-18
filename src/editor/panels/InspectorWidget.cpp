@@ -1,14 +1,17 @@
 #include "InspectorWidget.hh"
 
 #include <QAction>
+#include <QApplication>
 #include <QBrush>
+#include <QCheckBox>
+#include <QColorDialog>
+#include <QEvent>
 #include <QHeaderView>
 #include <QLabel>
-#include <QLineEdit>
 #include <QMenu>
+#include <QPainter>
 #include <QPalette>
 #include <QPushButton>
-#include <QScopedValueRollback>
 #include <QSignalBlocker>
 #include <QSizePolicy>
 #include <QToolButton>
@@ -17,16 +20,35 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <iterator>
-#include <limits>
 #include <variant>
 
 #include "ModelPickerDialog.hh"
+#include "NumericField.hh"
+#include "TransformRow.hh"
 #include "project/ProjectAssets.hh"
 #include "scene/SceneSession.hh"
 
 namespace sl::editor {
 namespace {
+
+class ColorSwatch final : public QPushButton {
+   public:
+    using QPushButton::QPushButton;
+    void setColor(QColor color) {
+        m_color = color;
+        setAccessibleDescription("sRGB " + color.name());
+        setToolTip(accessibleDescription());
+        update();
+    }
+
+   private:
+    void paintEvent(QPaintEvent* event) override {
+        QPushButton::paintEvent(event);
+        QPainter painter(this);
+        painter.fillRect(rect().adjusted(3, 3, -3, -3), m_color);
+    }
+    QColor m_color;
+};
 
 struct ComponentAction {
     ComponentKind kind;
@@ -44,27 +66,36 @@ const std::array componentActions{
 struct TransformProperty {
     const char* name;
     const char* label;
-    const char* unit;
+    double step;
     Vec3f TransformValues::* value;
 };
 
 constexpr std::array transformProperties{
-    TransformProperty{"position", "Position", "", &TransformValues::position},
+    TransformProperty{"position", "Position", 0.05, &TransformValues::position},
     TransformProperty{
-        "rotation", "Rotation", "°", &TransformValues::rotationDegrees
+        "rotation", "Rotation °", 0.5, &TransformValues::rotationDegrees
     },
-    TransformProperty{"scale", "Scale", "", &TransformValues::scale},
+    TransformProperty{"scale", "Scale", 0.01, &TransformValues::scale},
 };
 
-QString transformNumber(f32 value) {
-    return QString::number(value, 'g', std::numeric_limits<f32>::max_digits10);
+QColor pickerColor(Vec3f linear) {
+    auto encode = [](float c) {
+        return c <= 0.0031308f ? 12.92f * c
+                               : 1.055f * std::pow(c, 1.f / 2.4f) - 0.055f;
+    };
+    return QColor::fromRgbF(
+        encode(linear.x), encode(linear.y), encode(linear.z)
+    );
 }
 
-QString number(f32 value) { return QString::number(value, 'g', 4); }
-
-QString vectorText(Vec3f value) {
-    return QStringLiteral("%1, %2, %3")
-        .arg(number(value.x), number(value.y), number(value.z));
+Vec3f linearColor(QColor color) {
+    auto decode = [](float c) {
+        return c <= 0.04045f ? c / 12.92f
+                             : std::pow((c + 0.055f) / 1.055f, 2.4f);
+    };
+    return {
+        decode(color.redF()), decode(color.greenF()), decode(color.blueF())
+    };
 }
 
 QTreeWidgetItem* addProperty(
@@ -200,13 +231,50 @@ InspectorWidget::InspectorWidget(SceneSession& session, ProjectAssets& assets)
         &InspectorWidget::refreshTransform
     );
 
+    // Item widgets own their own focus chain. Keep keyboard navigation
+    // visible even when the tree's current index has not changed.
+    connect(
+        qApp, &QApplication::focusChanged, this,
+        [this](QWidget*, QWidget* focus) {
+            if (not focus ||
+                not m_components->viewport()->isAncestorOf(focus)) {
+                return;
+            }
+            for (const auto& [item, row] : m_rows) {
+                if (row->isAncestorOf(focus)) {
+                    m_components->scrollToItem(item);
+                    return;
+                }
+            }
+            for (const auto& row : m_scalars) {
+                if (row.layout->parentWidget()->isAncestorOf(focus)) {
+                    m_components->scrollToItem(row.item);
+                    return;
+                }
+            }
+        }
+    );
+    m_heading->installEventFilter(this);
+    m_components->viewport()->installEventFilter(this);
+    m_components->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     refresh();
 }
 
 void InspectorWidget::refresh() {
-    const QScopedValueRollback refreshing{m_refreshing, true};
+    // Tree widgets are retired with deleteLater. Disconnect the old binding
+    // context before focus loss can submit a draft to a rebuilt section.
+    m_bindings = std::make_unique<QObject>();
+    if (m_picker) {
+        m_picker->close();
+        m_picker = nullptr;
+    }
+    m_scalars.clear();
+    m_error->hide();
     const auto entity = m_session.selectedEntity();
-    m_transformFields.clear();
+    m_locked = entity == m_target && not m_rows.empty() &&
+               m_rows.back().second->isLocked();
+    m_target = entity;
+    m_rows.clear();
     m_modelAsset = nullptr;
     m_components->clear();
     m_add->setEnabled(entity.has_value());
@@ -214,15 +282,19 @@ void InspectorWidget::refresh() {
     if (not entity) {
         m_heading->setText(QStringLiteral("No entity selected"));
         m_heading->setToolTip({});
+        m_heading->setAccessibleName({});
         return;
     }
 
     const auto name = entity->read<Name>();
-    m_heading->setText(
-        name && not name->get().empty() ? QString::fromStdString(name->get())
-                                        : QStringLiteral("Untitled Entity")
-    );
-    m_heading->setToolTip(m_heading->text());
+    const auto title = name && not name->get().empty()
+                           ? QString::fromStdString(name->get())
+                           : QStringLiteral("Untitled Entity");
+    m_heading->setToolTip(title);
+    m_heading->setAccessibleName(title);
+    m_heading->setText(m_heading->fontMetrics().elidedText(
+        m_heading->toolTip(), Qt::ElideRight, m_heading->width()
+    ));
 
     for (size_t i = 0; i < componentActions.size(); ++i) {
         const auto& item = componentActions[i];
@@ -247,85 +319,7 @@ void InspectorWidget::refresh() {
     );
 
     if (const auto values = m_session.transformValues(*entity)) {
-        auto* section = addSection(*m_components, QStringLiteral("Transform"));
-        constexpr std::array axes{"X", "Y", "Z"};
-        for (const auto& property : transformProperties) {
-            for (int axis = 0; axis < std::ssize(axes); ++axis) {
-                const auto label = QStringLiteral("%1 %2%3").arg(
-                    QString::fromUtf8(property.label),
-                    QString::fromLatin1(axes[axis]),
-                    QString::fromUtf8(property.unit)
-                );
-
-                auto* row = addProperty(*section, label, {});
-                auto* input = new QLineEdit(m_components);
-                input->setObjectName(
-                    QString::fromLatin1(property.name) +
-                    QString::fromLatin1(axes[axis])
-                );
-                input->setAccessibleName(label);
-                input->setProperty("transformField", true);
-                const auto initial =
-                    transformNumber(((*values).*property.value)[axis]);
-                input->setText(initial);
-                input->setToolTip(initial);
-                input->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-                setPropertyControl(*row, *input);
-
-                if (not m_transformFields.empty()) {
-                    QWidget::setTabOrder(m_transformFields.back().input, input);
-                }
-                const TransformField field{input, property.value, axis};
-                m_transformFields.push_back(field);
-
-                connect(
-                    input, &QLineEdit::editingFinished, this,
-                    [this, target = *entity, field] {
-                        if (m_refreshing ||
-                            m_session.selectedEntity() != target) {
-                            return;
-                        }
-                        auto authored = m_session.transformValues(target);
-                        if (not authored) {
-                            return;
-                        }
-
-                        bool parsed = false;
-                        const auto value = field.input->text().toFloat(&parsed);
-                        if (not parsed || not std::isfinite(value)) {
-                            m_error->setText(
-                                QStringLiteral("Enter a finite number")
-                            );
-                            m_error->show();
-                            refreshTransform();
-                            return;
-                        }
-
-                        auto& coordinate =
-                            ((*authored).*field.property)[field.axis];
-                        if (coordinate == value) {
-                            const auto text = transformNumber(coordinate);
-                            field.input->setText(text);
-                            field.input->setToolTip(text);
-                            field.input->setCursorPosition(0);
-                            m_error->hide();
-                            return;
-                        }
-
-                        coordinate = value;
-                        const auto result =
-                            m_session.setTransform(target, *authored);
-                        if (not result) {
-                            m_error->setText(
-                                QString::fromStdString(result.error().message())
-                            );
-                            refreshTransform();
-                        }
-                        m_error->setVisible(not result);
-                    }
-                );
-            }
-        }
+        addTransformSection(*entity, *values);
     }
 
     if (entity->read<ModelComponent>()) {
@@ -337,43 +331,22 @@ void InspectorWidget::refresh() {
         auto* change = new QPushButton(QStringLiteral("Change…"), m_components);
         change->setObjectName(QStringLiteral("changeModel"));
         setPropertyControl(*actionRow, *change);
-        connect(change, &QPushButton::clicked, this, [this] {
+        connect(change, &QPushButton::clicked, m_bindings.get(), [this] {
             chooseModel(ModelEdit::replace);
         });
     }
 
-    if (const auto point = entity->read<PointLightComponent>()) {
-        auto* section =
-            addSection(*m_components, QStringLiteral("Point Light"));
-        addProperty(
-            *section, QStringLiteral("Color"), vectorText(point->color)
-        );
-        addProperty(
-            *section, QStringLiteral("Intensity"), number(point->intensity)
-        );
-        addProperty(*section, QStringLiteral("Range"), number(point->range));
-        addProperty(
-            *section, QStringLiteral("Casts Shadows"),
-            point->castsShadows ? QStringLiteral("Yes") : QStringLiteral("No")
-        );
+    if (entity->read<PointLightComponent>()) {
+        addPointLightSection(*entity);
     }
-
-    if (const auto directional = entity->read<DirectionalLightComponent>()) {
-        auto* section =
-            addSection(*m_components, QStringLiteral("Directional Light"));
-        const auto light = directional->light();
-        addProperty(
-            *section, QStringLiteral("Direction"),
-            vectorText(light->directionTo)
-        );
-        addProperty(
-            *section, QStringLiteral("Intensity"), number(light->intensity)
-        );
+    if (entity->read<DirectionalLightComponent>()) {
+        addDirectionalLightSection(*entity);
     }
 
     for (int i = 0; i < m_components->topLevelItemCount(); ++i) {
         m_components->topLevelItem(i)->setExpanded(true);
     }
+    reflow();
 }
 
 void InspectorWidget::refreshTransform() {
@@ -383,13 +356,306 @@ void InspectorWidget::refreshTransform() {
     if (not values) {
         return;
     }
-    for (const auto& field : m_transformFields) {
-        const QSignalBlocker block(field.input);
-        const auto text =
-            transformNumber(((*values).*field.property)[field.axis]);
-        field.input->setText(text);
-        field.input->setToolTip(text);
-        field.input->setCursorPosition(0);
+    for (const auto& [item, row] : m_rows) {
+        row->setValues(*values);
+    }
+}
+
+void InspectorWidget::showError(const QString& message) {
+    m_error->setText(message);
+    m_error->show();
+}
+
+void InspectorWidget::report(const Result<void>& result) {
+    if (result) {
+        m_error->hide();
+    } else {
+        showError(QString::fromStdString(result.error().message()));
+    }
+}
+
+void InspectorWidget::addTransformSection(
+    EntityView target, const TransformValues& values
+) {
+    auto* section = addSection(*m_components, "Transform");
+    for (const auto& property : transformProperties) {
+        auto* item = new QTreeWidgetItem(section);
+        item->setFirstColumnSpanned(true);
+        auto* row = new TransformRow(
+            property.value, property.name, property.label, property.step,
+            m_components
+        );
+        row->setValues(values);
+        row->setLocked(m_locked);
+        m_rows.emplace_back(item, row);
+        m_components->setItemWidget(item, 0, row);
+        connect(
+            row, &TransformRow::rejected, m_bindings.get(),
+            [this](const QString& message) { showError(message); }
+        );
+        connect(
+            row, &TransformRow::requested, m_bindings.get(),
+            [this, target, member = property.value](Vec3f value) {
+                auto current = m_session.transformValues(target);
+                if (current && m_session.selectedEntity() == target) {
+                    (*current).*member = value;
+                    report(m_session.setTransform(target, *current));
+                }
+            }
+        );
+    }
+}
+
+bool InspectorWidget::eventFilter(QObject* object, QEvent* event) {
+    if (object == m_heading) {
+        if (event->type() == QEvent::Resize &&
+            not m_heading->toolTip().isEmpty()) {
+            m_heading->setText(m_heading->fontMetrics().elidedText(
+                m_heading->toolTip(), Qt::ElideRight, m_heading->width()
+            ));
+        }
+        return QWidget::eventFilter(object, event);
+    }
+    if (event->type() == QEvent::Resize ||
+        event->type() == QEvent::FontChange) {
+        reflow();
+    }
+    return QWidget::eventFilter(object, event);
+}
+
+void InspectorWidget::reflow() {
+    const int indent = 2 * m_components->indentation();
+    const int width =
+        std::max(0, m_components->viewport()->width() - indent - 8);
+    const int caption = m_components->columnWidth(0) - indent;
+    const bool narrow =
+        width <
+        caption + m_components->fontMetrics().horizontalAdvance("-12.34") + 18;
+    for (const auto& [item, layout, label] : m_scalars) {
+        layout->setDirection(
+            narrow ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight
+        );
+        label->setFixedWidth(narrow ? std::min(width, caption) : caption);
+        item->setSizeHint(0, {0, layout->sizeHint().height() + 8});
+    }
+    for (const auto& [item, row] : m_rows) {
+        row->reflow(width, caption);
+        item->setSizeHint(0, {0, row->sizeHint().height() + 8});
+    }
+}
+
+void InspectorWidget::addControl(
+    QTreeWidgetItem& section, const QString& label, QWidget* control
+) {
+    auto* item = new QTreeWidgetItem(&section);
+    item->setFirstColumnSpanned(true);
+    auto* row = new QWidget(m_components);
+    auto* layout = new QHBoxLayout(row);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(4);
+    layout->setSizeConstraint(QLayout::SetNoConstraint);
+    auto* caption = new QLabel(label, row);
+    caption->setForegroundRole(QPalette::PlaceholderText);
+    caption->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    layout->addWidget(caption);
+    layout->addWidget(control, 1);
+    control->setAccessibleName(section.text(0) + " " + label);
+    control->setFocusPolicy(Qt::StrongFocus);
+    m_scalars.push_back({item, layout, caption});
+    m_components->setItemWidget(item, 0, row);
+}
+
+NumericField* InspectorWidget::addNumber(
+    QTreeWidgetItem& section, const QString& label, const QString& name,
+    double step
+) {
+    auto* field = new NumericField(step, m_components);
+    field->setObjectName(name);
+    addControl(section, label, field);
+    connect(
+        field, &NumericField::inputRejected, m_bindings.get(),
+        [this](const QString& message) { showError(message); }
+    );
+    return field;
+}
+
+void InspectorWidget::addPointLightSection(EntityView target) {
+    auto* section = addSection(*m_components, "Point Light");
+    auto* swatch = new ColorSwatch(m_components);
+    swatch->setObjectName("pointColor");
+    swatch->setMinimumHeight(24);
+    swatch->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    addControl(*section, "Color", swatch);
+    connect(swatch, &QPushButton::clicked, m_bindings.get(), [this, target] {
+        chooseColor(target);
+    });
+
+    auto* intensity = addNumber(*section, "Intensity", "pointIntensity", 0.05);
+    auto* range = addNumber(*section, "Range", "pointRange", 0.05);
+    auto* shadows = new QCheckBox(m_components);
+    shadows->setObjectName("castsShadows");
+    addControl(*section, "Casts Shadows", shadows);
+
+    auto update = [target, swatch, intensity, range, shadows] {
+        const auto point = target.get<PointLightComponent>();
+        swatch->setColor(pickerColor(point.color));
+        intensity->setValue(point.intensity);
+        range->setValue(point.range);
+        const QSignalBlocker block(shadows);
+        shadows->setChecked(point.castsShadows);
+    };
+    connect(
+        &m_session, &SceneSession::pointLightChanged, m_bindings.get(), update
+    );
+    update();
+
+    auto bind =
+        [this, target](NumericField* field, f32 PointLightComponent::* member) {
+            auto submit = [this, target, member](f32 value) {
+                auto point = target.get<PointLightComponent>();
+                if (member == &PointLightComponent::range && value <= 0) {
+                    showError("Range must be positive");
+                    return;
+                }
+                if (member == &PointLightComponent::intensity && value < 0) {
+                    showError("Intensity must be nonnegative");
+                    return;
+                }
+                if (point.*member == value) {
+                    m_error->hide();
+                    return;
+                }
+                point.*member = value;
+                report(m_session.setPointLight(target, point));
+            };
+            connect(
+                field, &NumericField::valueRequested, m_bindings.get(),
+                [submit, member](float value, bool dragging) {
+                    if (dragging && member == &PointLightComponent::intensity) {
+                        value = std::max(0.f, value);
+                    }
+                    submit(value);
+                }
+            );
+            connect(
+                field, &NumericField::dragStarted, m_bindings.get(),
+                [this, target, member] {
+                    m_pointStart = target.get<PointLightComponent>().*member;
+                }
+            );
+            connect(
+                field, &NumericField::dragCancelled, m_bindings.get(),
+                [this, submit] { submit(m_pointStart); }
+            );
+        };
+    bind(intensity, &PointLightComponent::intensity);
+    bind(range, &PointLightComponent::range);
+    connect(
+        shadows, &QCheckBox::toggled, m_bindings.get(),
+        [this, target, update](bool checked) {
+            auto point = target.get<PointLightComponent>();
+            point.castsShadows = checked;
+            const auto result = m_session.setPointLight(target, point);
+            if (not result) {
+                update();
+            }
+            report(result);
+        }
+    );
+}
+
+void InspectorWidget::chooseColor(EntityView target) {
+    const auto original = target.get<PointLightComponent>().color;
+    auto* picker = new QColorDialog(pickerColor(original), this);
+    m_picker = picker;
+    picker->setAttribute(Qt::WA_DeleteOnClose);
+    picker->setOption(QColorDialog::DontUseNativeDialog);
+    picker->setWindowModality(Qt::WindowModal);
+    picker->setWindowTitle("Point Light Color");
+    const auto initial = picker->currentColor().rgb();
+    auto preview = [this, target](Vec3f color) {
+        auto point = target.get<PointLightComponent>();
+        if (point.color != color) {
+            point.color = color;
+            report(m_session.setPointLight(target, point));
+        }
+    };
+    connect(
+        picker, &QColorDialog::currentColorChanged, m_bindings.get(),
+        [preview, initial, original](QColor color) {
+            preview(color.rgb() == initial ? original : linearColor(color));
+        }
+    );
+    connect(picker, &QDialog::rejected, m_bindings.get(), [preview, original] {
+        preview(original);
+    });
+    picker->open();
+}
+
+void InspectorWidget::addDirectionalLightSection(EntityView target) {
+    auto* section = addSection(*m_components, "Directional Light");
+    auto* azimuth = addNumber(*section, "Azimuth °", "azimuth", 0.5);
+    auto* elevation = addNumber(*section, "Elevation °", "elevation", 0.5);
+    auto* intensity =
+        addNumber(*section, "Intensity", "directionalIntensity", 0.05);
+    auto update = [this, target, azimuth, elevation, intensity] {
+        const auto values = *m_session.directionalLightValues(target);
+        azimuth->setValue(values.azimuthDegrees());
+        elevation->setValue(values.elevationDegrees());
+        intensity->setValue(values.intensity);
+    };
+    connect(
+        &m_session, &SceneSession::directionalLightChanged, m_bindings.get(),
+        update
+    );
+    update();
+
+    for (auto* field : {azimuth, elevation, intensity}) {
+        connect(
+            field, &NumericField::valueRequested, m_bindings.get(),
+            [this, target, field, azimuth,
+             intensity](float value, bool dragging) {
+                auto values = *m_session.directionalLightValues(target);
+                if (field == intensity) {
+                    if (not dragging && value < 0) {
+                        showError("Intensity must be nonnegative");
+                        return;
+                    }
+                    values.intensity = dragging ? std::max(0.f, value) : value;
+                } else {
+                    const auto angle =
+                        field == azimuth ? values.elevationDegrees()
+                        : dragging       ? std::clamp(value, -90.f, 90.f)
+                                         : value;
+                    const auto result = values.setAnglesDegrees(
+                        field == azimuth ? value : values.azimuthDegrees(),
+                        angle
+                    );
+                    if (not result) {
+                        report(result);
+                        return;
+                    }
+                }
+                report(m_session.setDirectionalLight(target, values));
+            }
+        );
+        connect(
+            field, &NumericField::dragStarted, m_bindings.get(),
+            [this, target] {
+                m_directionStart = *m_session.directionalLightValues(target);
+            }
+        );
+        connect(
+            field, &NumericField::dragCancelled, m_bindings.get(),
+            [this, target, field, intensity] {
+                const auto current = *m_session.directionalLightValues(target);
+                auto restored = field == intensity ? current : m_directionStart;
+                restored.intensity = field == intensity
+                                         ? m_directionStart.intensity
+                                         : current.intensity;
+                report(m_session.setDirectionalLight(target, restored));
+            }
+        );
     }
 }
 

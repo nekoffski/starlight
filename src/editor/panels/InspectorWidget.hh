@@ -1,20 +1,25 @@
 #pragma once
 
+#include <QPointer>
 #include <QWidget>
+#include <memory>
+#include <utility>
 #include <vector>
 
-#include "scene/TransformValues.hh"
+#include "scene/SceneSession.hh"
 
 class QAction;
 class QLabel;
-class QLineEdit;
+class QColorDialog;
+class QBoxLayout;
 class QToolButton;
 class QTreeWidget;
 class QTreeWidgetItem;
 
 namespace sl::editor {
 
-class SceneSession;
+class NumericField;
+class TransformRow;
 class ProjectAssets;
 
 class InspectorWidget final : public QWidget {
@@ -29,12 +34,30 @@ class InspectorWidget final : public QWidget {
     void refreshTransform();
     void chooseModel(ModelEdit edit);
 
-    struct TransformField {
-        QLineEdit* input;
-        Vec3f TransformValues::* property;
-        int axis;
-    };
+    bool eventFilter(QObject* object, QEvent* event) override;
+    void reflow();
+    void addTransformSection(EntityView target, const TransformValues& values);
+    void addPointLightSection(EntityView target);
+    void addDirectionalLightSection(EntityView target);
+    void chooseColor(EntityView target);
+    void addControl(
+        QTreeWidgetItem& section, const QString& label, QWidget* control
+    );
+    NumericField* addNumber(
+        QTreeWidgetItem& section, const QString& label, const QString& name,
+        double step
+    );
+    void showError(const QString& message);
+    void report(const Result<void>& result);
 
+    struct ScalarRow {
+        QTreeWidgetItem* item;
+        QBoxLayout* layout;
+        QLabel* label;
+    };
+    std::vector<ScalarRow> m_scalars;
+    QPointer<QColorDialog> m_picker;
+    Opt<EntityView> m_target;
     SceneSession& m_session;
     ProjectAssets& m_assets;
     QLabel* m_heading;
@@ -44,8 +67,14 @@ class InspectorWidget final : public QWidget {
     std::vector<QAction*> m_actions;
     QAction* m_addModel;
     QTreeWidgetItem* m_modelAsset{};
-    std::vector<TransformField> m_transformFields;
-    bool m_refreshing{false};
+    std::vector<std::pair<QTreeWidgetItem*, TransformRow*>> m_rows;
+    // Only one field owns the pointer grab at a time.
+    f32 m_pointStart{};
+    DirectionalLightValues m_directionStart;
+    bool m_locked{};
+
+    // Disconnect edits before child widgets lose focus during teardown.
+    std::unique_ptr<QObject> m_bindings;
 };
 
 }  // namespace sl::editor

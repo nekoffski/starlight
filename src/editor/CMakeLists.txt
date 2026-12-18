@@ -21,8 +21,13 @@ add_library(starlight-editor-widgets STATIC
     "panels/AssetsWidget.cpp"
     "panels/InspectorWidget.cpp"
     "panels/ModelPickerDialog.cpp"
+    "panels/NumericField.cpp"
+    "panels/NumericField.hh"
     "panels/OutlinerWidget.cpp"
+    "panels/TransformRow.cpp"
+    "panels/TransformRow.hh"
     # -- scene
+    "scene/DirectionalLightValues.cpp"
     "scene/SceneModelResources.cpp"
     "scene/SceneSession.cpp"
     "scene/SceneSession.hh"

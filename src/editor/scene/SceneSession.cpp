@@ -4,6 +4,8 @@
 #include <format>
 #include <utility>
 
+#include "starlight/renderer/lighting/ForwardLighting.hh"
+#include "starlight/renderer/lighting/PointShadowProjection.hh"
 #include "starlight/scene/RenderRequestBuilder.hh"
 
 namespace sl::editor {
@@ -12,6 +14,21 @@ namespace {
 constexpr PointLightComponent defaultPointLight{
     .intensity = 4.0f, .range = 5.0f, .castsShadows = false
 };
+
+Result<void> validateShadow(
+    const PointLightComponent& light, const Mat4f& matrix
+) {
+    if (light.castsShadows) {
+        const auto projection = PointShadowProjection::make(
+            light.atPosition(Vec3f(matrix[3])),
+            ForwardPointShadowSettings{}.nearPlane
+        );
+        if (not projection) {
+            return Error::unexpected(projection.error());
+        }
+    }
+    return {};
+}
 
 template <typename T>
 Result<void> requireMissing(EntityView entity) {
@@ -140,6 +157,9 @@ Result<void> SceneSession::addComponent(ComponentKind kind) {
         (kind == ComponentKind::pointLight && not *transform)) {
         values = TransformValues{};
     }
+    if (kind == ComponentKind::directionalLight) {
+        m_directions.reserve(m_directions.size() + 1);
+    }
     const auto added =
         editComponents(entity, values, [&](EntityWriter& writer) {
             switch (kind) {
@@ -154,6 +174,12 @@ Result<void> SceneSession::addComponent(ComponentKind kind) {
             }
         });
     if (added) {
+        if (kind == ComponentKind::directionalLight) {
+            m_directions.emplace_back(
+                entity.asReadOnly(),
+                DirectionalLightValues::fromLight(DirectionalLight{})
+            );
+        }
         emit componentsChanged();
     }
     return added;
@@ -334,6 +360,80 @@ Result<void> SceneSession::setTransform(
     return result;
 }
 
+Result<void> SceneSession::setPointLight(
+    EntityView target, const PointLightComponent& light
+) {
+    if (selectedEntity() != target || not target.read<PointLightComponent>()) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Select an entity with a Point Light"
+        );
+    }
+    const auto transform = target.read<Transform>();
+    if (not transform) {
+        return Error::unexpected(transform.error());
+    }
+    if (auto valid = validateShadow(light, transform->entityToWorld);
+        not valid) {
+        return valid;
+    }
+
+    const auto result = editComponents(
+        *m_selection, {}, [&](EntityWriter& writer) { writer.set(light); }
+    );
+    if (result) {
+        emit pointLightChanged();
+    }
+    return result;
+}
+
+Opt<DirectionalLightValues> SceneSession::directionalLightValues(
+    EntityView entity
+) const {
+    const auto entry = std::ranges::find(
+        m_directions, entity,
+        &std::pair<EntityView, DirectionalLightValues>::first
+    );
+    if (entry == m_directions.end()) {
+        return {};
+    }
+    return entry->second;
+}
+
+Result<void> SceneSession::setDirectionalLight(
+    EntityView target, const DirectionalLightValues& values
+) {
+    const auto entry = std::ranges::find(
+        m_directions, target,
+        &std::pair<EntityView, DirectionalLightValues>::first
+    );
+    if (selectedEntity() != target || entry == m_directions.end() ||
+        not target.read<DirectionalLightComponent>()) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Select an entity with a Directional Light"
+        );
+    }
+
+    const auto& current = entry->second;
+    if (values.directionTo() != current.directionTo() ||
+        values.intensity != current.intensity) {
+        const DirectionalLight light{
+            .directionTo = values.directionTo(), .intensity = values.intensity
+        };
+        const auto result =
+            editComponents(*m_selection, {}, [&](EntityWriter& writer) {
+                writer.set(DirectionalLightComponent{light});
+            });
+        if (not result) {
+            return result;
+        }
+    }
+    entry->second = values;
+    emit directionalLightChanged();
+    return {};
+}
+
 Result<void> SceneSession::editComponents(
     Entity entity, Opt<TransformValues> transform,
     const std::function<void(EntityWriter&)>& edit
@@ -346,6 +446,12 @@ Result<void> SceneSession::editComponents(
     const auto matrix = transform->matrix();
     if (not matrix) {
         return Error::unexpected(matrix.error());
+    }
+
+    if (const auto point = entity.read<PointLightComponent>()) {
+        if (auto valid = validateShadow(*point, *matrix); not valid) {
+            return valid;
+        }
     }
 
     if (const auto model = entity.read<ModelComponent>()) {

@@ -15,6 +15,7 @@ add_executable(starlight-editor-workspace-tests
     "ViewportCamera.test.cpp"
     # -- workspace
     "AssetsWidget.test.cpp"
+    "NumericField.test.cpp"
     "Workspace.test.cpp"
 )
 target_link_libraries(starlight-editor-workspace-tests PRIVATE

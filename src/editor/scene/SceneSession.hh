@@ -5,6 +5,7 @@
 #include <utility>
 #include <vector>
 
+#include "DirectionalLightValues.hh"
 #include "SceneModelResources.hh"
 #include "TransformValues.hh"
 #include "models/ModelSource.hh"
@@ -44,11 +45,21 @@ class SceneSession final : public QObject {
     Opt<TransformValues> transformValues(EntityView entity) const;
     Result<void> setTransform(EntityView target, const TransformValues& values);
 
+    Result<void> setPointLight(
+        EntityView target, const PointLightComponent& light
+    );
+    Opt<DirectionalLightValues> directionalLightValues(EntityView entity) const;
+    Result<void> setDirectionalLight(
+        EntityView target, const DirectionalLightValues& values
+    );
+
    signals:
     void entitiesChanged();
     void selectionChanged();
     void componentsChanged();
     void transformChanged();
+    void pointLightChanged();
+    void directionalLightChanged();
 
    private:
     enum class ModelEdit { add, replace };
@@ -63,6 +74,7 @@ class SceneSession final : public QObject {
 
     Scene m_scene;
     std::vector<std::pair<EntityView, TransformValues>> m_transforms;
+    std::vector<std::pair<EntityView, DirectionalLightValues>> m_directions;
     Opt<Entity> m_selection;
     Config::Renderer m_limits;
     Opt<SceneModelResources> m_modelResources;

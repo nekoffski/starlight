@@ -1,10 +1,14 @@
 #include "Workspace.hh"
 
+#include <DockAreaWidget.h>
 #include <DockManager.h>
+#include <DockSplitter.h>
 #include <gtest/gtest.h>
 
 #include <QAction>
 #include <QApplication>
+#include <QCheckBox>
+#include <QColorDialog>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QIcon>
@@ -13,8 +17,11 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QMouseEvent>
+#include <QPointer>
 #include <QPushButton>
 #include <QScopeGuard>
+#include <QSplitter>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QToolButton>
@@ -27,6 +34,7 @@
 #include "ModelFixture.hh"
 #include "ShaderFixture.hh"
 #include "TestAssetRenderer.hh"
+#include "panels/InspectorWidget.hh"
 #include "panels/ModelPickerDialog.hh"
 #include "project/ProjectAssets.hh"
 #include "scene/SceneSession.hh"
@@ -395,6 +403,316 @@ TEST(WorkspaceAuthoring, PicksModelsAndObservesCatalogChanges) {
     workspace.resetLayout();
     EXPECT_EQ(session.selectedEntity(), target);
     EXPECT_EQ(session.modelSource(target), ModelSource{PrimitiveShape::sphere});
+}
+
+void pressKey(QWidget* widget, int key) {
+    for (auto type : {QEvent::KeyPress, QEvent::KeyRelease}) {
+        QKeyEvent event(type, key, Qt::NoModifier);
+        QApplication::sendEvent(widget, &event);
+    }
+}
+
+void movePointer(QWidget* field, QEvent::Type type, int offset) {
+    QPointF pos(4 + offset, 4);
+    QMouseEvent event(
+        type, pos, field->mapToGlobal(pos),
+        type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+        type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton,
+        Qt::NoModifier
+    );
+    QApplication::sendEvent(field, &event);
+}
+
+TEST(WorkspaceLayout, ReflowsInspectorWithoutReplacingFocusedControls) {
+    SceneSession session;
+    ProjectAssets assets{kc::Path{}};
+    Workspace workspace{session, assets, {}};
+    workspace.resize(1200, 760);
+    workspace.show();
+    workspace.activateWindow();
+    QApplication::processEvents();
+    auto* docks = workspace.findChild<ads::CDockManager*>();
+    ASSERT_NE(docks, nullptr);
+    auto* view = docks->findDockWidget("viewport-1");
+    ASSERT_NE(view, nullptr);
+    const auto initialWidth = view->width();
+    EXPECT_FALSE(workspace.grab().isNull());
+
+    ASSERT_TRUE(session.addEntity());
+    ASSERT_TRUE(session.addComponent(ComponentKind::pointLight));
+    ASSERT_TRUE(session.addComponent(ComponentKind::directionalLight));
+    const auto entity = *session.selectedEntity();
+    ASSERT_TRUE(session.setTransform(
+        entity, {.position = {-12.345678f, 1.234567e-12f, 12}}
+    ));
+    QApplication::processEvents();
+    QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    EXPECT_EQ(view->width(), initialWidth);
+    auto* x = workspace.findChild<QLineEdit*>("positionX");
+    ASSERT_NE(x, nullptr);
+    x->setFocus();
+    QApplication::processEvents();
+    ASSERT_TRUE(x->hasFocus());
+    EXPECT_FALSE(workspace.grab().isNull());
+    workspace.resize(900, 600);
+    QApplication::processEvents();
+    EXPECT_TRUE(x->hasFocus());
+    EXPECT_EQ(x->text().toFloat(), session.transformValues(entity)->position.x);
+    EXPECT_FALSE(workspace.grab().isNull());
+
+    for (const auto* name :
+         {"positionY", "positionZ", "positionReset", "rotationX", "rotationY",
+          "rotationZ", "rotationReset", "scaleX", "scaleY", "scaleZ",
+          "scaleLock", "scaleReset", "pointColor", "pointIntensity",
+          "pointRange", "castsShadows", "azimuth", "elevation",
+          "directionalIntensity"}) {
+        ASSERT_NE(QApplication::focusWidget(), nullptr);
+        pressKey(QApplication::focusWidget(), Qt::Key_Tab);
+        ASSERT_NE(QApplication::focusWidget(), nullptr);
+        EXPECT_EQ(
+            QApplication::focusWidget()->objectName(), QString::fromLatin1(name)
+        ) << name;
+    }
+
+    auto* focused = QApplication::focusWidget();
+    auto* viewport =
+        workspace.findChild<QTreeWidget*>("sceneComponents")->viewport();
+    EXPECT_TRUE(viewport->rect().contains(
+        focused->mapTo(viewport, focused->rect().center())
+    ));
+    auto* dock = docks->findDockWidget("inspector");
+    ASSERT_NE(dock, nullptr);
+    auto* columns = qobject_cast<QSplitter*>(
+        dock->dockAreaWidget()->parentSplitter()->parentWidget()
+    );
+    ASSERT_NE(columns, nullptr);
+    columns->setSizes({540, 360});
+    QApplication::processEvents();
+    const auto resized = dock->width();
+    EXPECT_GT(resized, 300);
+    Workspace restored(session, assets, workspace.saveLayout());
+    restored.resize(workspace.size());
+    restored.show();
+    QApplication::processEvents();
+    auto* manager = restored.findChild<ads::CDockManager*>();
+    ASSERT_NE(manager, nullptr);
+    ASSERT_NE(manager->findDockWidget("inspector"), nullptr);
+    EXPECT_NEAR(manager->findDockWidget("inspector")->width(), resized, 3);
+
+    InspectorWidget inspector(session, assets);
+    inspector.resize(200, 850);
+    inspector.show();
+    QApplication::processEvents();
+    auto* tree = inspector.findChild<QTreeWidget*>("sceneComponents");
+    ASSERT_NE(tree, nullptr);
+    for (auto* field : inspector.findChildren<QLineEdit*>()) {
+        EXPECT_GE(
+            field->width(), field->fontMetrics().horizontalAdvance("-12.34")
+        );
+        EXPECT_LE(
+            field->mapTo(tree->viewport(), QPoint{}).x() + field->width(),
+            tree->viewport()->width()
+        );
+    }
+    tree->topLevelItem(0)->setExpanded(false);
+    auto* range = inspector.findChild<QLineEdit*>("pointRange");
+    ASSERT_NE(range, nullptr);
+    range->setText("-1");
+    pressKey(range, Qt::Key_Return);
+    EXPECT_EQ(range->text(), "5");
+    EXPECT_FALSE(tree->topLevelItem(0)->isExpanded());
+    EXPECT_FALSE(inspector.grab().isNull());
+}
+
+TEST(WorkspaceAuthoring, EditsLightsAndRestoresPickerAndDragSnapshots) {
+    SceneSession session;
+    ProjectAssets assets{kc::Path{}};
+    ASSERT_TRUE(session.addEntity());
+    const auto target = *session.selectedEntity();
+    ASSERT_TRUE(session.addComponent(ComponentKind::pointLight));
+    ASSERT_TRUE(session.addComponent(ComponentKind::directionalLight));
+    auto point = target.get<PointLightComponent>();
+    point.color = {0.12345678f, 0.5f, 1};
+    ASSERT_TRUE(session.setPointLight(target, point));
+    Workspace workspace{session, assets, {}};
+    workspace.resize(1200, 760);
+    workspace.show();
+    workspace.activateWindow();
+    QApplication::processEvents();
+
+    auto* tree = workspace.findChild<QTreeWidget*>("sceneComponents");
+    auto* swatch = workspace.findChild<QPushButton*>("pointColor");
+    auto* shadows = workspace.findChild<QCheckBox*>("castsShadows");
+    auto* range = workspace.findChild<QLineEdit*>("pointRange");
+    auto* intensity = workspace.findChild<QLineEdit*>("pointIntensity");
+    auto* elevation = workspace.findChild<QLineEdit*>("elevation");
+    auto* azimuth = workspace.findChild<QLineEdit*>("azimuth");
+    auto* sun = workspace.findChild<QLineEdit*>("directionalIntensity");
+    ASSERT_TRUE(
+        tree && swatch && shadows && range && intensity && elevation &&
+        azimuth && sun
+    );
+    tree->topLevelItem(0)->setExpanded(false);
+    auto enter = [](QLineEdit* field, const QString& text) {
+        field->setFocus();
+        field->setText(text);
+        pressKey(field, Qt::Key_Return);
+    };
+    enter(range, "0.01");
+    pressKey(shadows, Qt::Key_Space);
+    EXPECT_FALSE(shadows->isChecked());
+    EXPECT_FALSE(target.get<PointLightComponent>().castsShadows);
+    enter(range, "6");
+    pressKey(shadows, Qt::Key_Space);
+    EXPECT_TRUE(target.get<PointLightComponent>().castsShadows);
+    enter(range, "0.01");
+    EXPECT_EQ(range->text(), "6");
+    movePointer(intensity, QEvent::MouseButtonPress, 0);
+    movePointer(intensity, QEvent::MouseMove, -100);
+    EXPECT_EQ(target.get<PointLightComponent>().intensity, 0);
+    pressKey(intensity, Qt::Key_Escape);
+    EXPECT_EQ(target.get<PointLightComponent>().intensity, 4);
+
+    enter(azimuth, "450");
+    EXPECT_EQ(azimuth->text(), "90");
+    enter(elevation, "0");
+    enter(sun, "2");
+    EXPECT_TRUE(sun->hasFocus());
+    EXPECT_FALSE(tree->topLevelItem(0)->isExpanded());
+    const auto request =
+        RenderRequestBuilder{}.setScene(session.scene()).build();
+    ASSERT_TRUE(request);
+    ASSERT_EQ(request->scene.pointLights.size(), 1u);
+    ASSERT_EQ(request->scene.directionalLights.size(), 1u);
+    EXPECT_EQ(request->scene.pointLights.front().range, 6);
+    EXPECT_EQ(request->scene.directionalLights.front()->intensity, 2);
+    EXPECT_NEAR(
+        request->scene.directionalLights.front()->directionTo.x, 1, 1e-6
+    );
+    const auto source =
+        DirectionalLightValues::fromLight({.directionTo = {4, 2, 1}});
+    ASSERT_TRUE(session.setDirectionalLight(target, source));
+    movePointer(elevation, QEvent::MouseButtonPress, 0);
+    movePointer(elevation, QEvent::MouseMove, 200);
+    EXPECT_EQ(session.directionalLightValues(target)->elevationDegrees(), 90);
+    pressKey(elevation, Qt::Key_Escape);
+    EXPECT_EQ(
+        session.directionalLightValues(target)->directionTo(),
+        source.directionTo()
+    );
+
+    auto openPicker = [&] {
+        pressKey(swatch, Qt::Key_Space);
+        return qobject_cast<QColorDialog*>(QApplication::activeModalWidget());
+    };
+    const auto rendered = swatch->grab().toImage();
+    EXPECT_EQ(rendered.pixelColor(rendered.rect().center()).green(), 188);
+    auto* picker = openPicker();
+    ASSERT_NE(picker, nullptr);
+    EXPECT_EQ(picker->currentColor().green(), 188);
+    const auto initial = picker->currentColor();
+    picker->setCurrentColor(Qt::yellow);
+    picker->setCurrentColor(initial);
+    EXPECT_EQ(target.get<PointLightComponent>().color, point.color);
+    picker->accept();
+    EXPECT_EQ(target.get<PointLightComponent>().color, point.color);
+    picker = openPicker();
+    ASSERT_NE(picker, nullptr);
+    picker->setCurrentColor(QColor(128, 0, 255));
+    EXPECT_NEAR(target.get<PointLightComponent>().color.r, 0.21586, 1e-5);
+    picker->reject();
+    EXPECT_EQ(target.get<PointLightComponent>().color, point.color);
+    picker = openPicker();
+    ASSERT_NE(picker, nullptr);
+    picker->setCurrentColor(Qt::red);
+    picker->accept();
+    EXPECT_EQ(target.get<PointLightComponent>().color, Vec3f(1, 0, 0));
+    QPointer<QColorDialog> pending = openPicker();
+    ASSERT_TRUE(pending);
+    pending->setCurrentColor(Qt::green);
+    ASSERT_TRUE(session.addEntity());
+    EXPECT_TRUE(not pending || not pending->isVisible());
+    EXPECT_EQ(target.get<PointLightComponent>().color, Vec3f(0, 1, 0));
+}
+
+TEST(WorkspaceAuthoring, RetainsPoleAndPreviewAcrossInspectorReconstruction) {
+    SceneSession session;
+    ProjectAssets assets{kc::Path{}};
+    ASSERT_TRUE(session.addEntity());
+    ASSERT_TRUE(session.addComponent(ComponentKind::directionalLight));
+    const auto entity = *session.selectedEntity();
+    Workspace workspace{session, assets, {}};
+    workspace.show();
+    QApplication::processEvents();
+    auto* angle = workspace.findChild<QLineEdit*>("azimuth");
+    ASSERT_NE(angle, nullptr);
+    angle->setText("120");
+    pressKey(angle, Qt::Key_Return);
+    ASSERT_TRUE(session.addComponent(ComponentKind::pointLight));
+    auto* swatch = workspace.findChild<QPushButton*>("pointColor");
+    ASSERT_NE(swatch, nullptr);
+    swatch->click();
+    QPointer<QColorDialog> dialog =
+        qobject_cast<QColorDialog*>(QApplication::activeModalWidget());
+    ASSERT_TRUE(dialog);
+    dialog->setCurrentColor(Qt::blue);
+    workspace.resetLayout();
+    QApplication::processEvents();
+    EXPECT_FALSE(dialog);
+    EXPECT_EQ(entity.get<PointLightComponent>().color, Vec3f(0, 0, 1));
+    auto* restored = workspace.findChild<QLineEdit*>("azimuth");
+    ASSERT_NE(restored, nullptr);
+    EXPECT_EQ(restored->text().toFloat(), 120);
+}
+
+TEST(WorkspaceAuthoring, ScalesFromGestureStartAndResetsOnlyScale) {
+    SceneSession session;
+    ProjectAssets assets{kc::Path{}};
+    ASSERT_TRUE(session.addEntity());
+    ASSERT_TRUE(session.addComponent(ComponentKind::transform));
+    const auto target = *session.selectedEntity();
+    ASSERT_TRUE(session.setTransform(
+        target, {.position = {1, 2, 3}, .scale = {2, 3, 5}}
+    ));
+    Workspace workspace{session, assets, {}};
+    workspace.resize(1200, 760);
+    workspace.show();
+    QApplication::processEvents();
+
+    auto* lock = workspace.findChild<QToolButton*>("scaleLock");
+    auto* reset = workspace.findChild<QToolButton*>("scaleReset");
+    QPointer<QLineEdit> x = workspace.findChild<QLineEdit*>("scaleX");
+    ASSERT_TRUE(lock && reset && x);
+    EXPECT_FALSE(lock->isChecked());
+    pressKey(lock, Qt::Key_Space);
+    x->setText("4");
+    pressKey(x, Qt::Key_Return);
+    EXPECT_EQ(session.transformValues(target)->scale, Vec3f(4, 6, 10));
+    const auto matrix = target.get<Transform>().entityToWorld;
+    x->setText("3e38");
+    pressKey(x, Qt::Key_Return);
+    EXPECT_EQ(target.get<Transform>().entityToWorld, matrix);
+
+    movePointer(x, QEvent::MouseButtonPress, 0);
+    movePointer(x, QEvent::MouseMove, -400);
+    EXPECT_EQ(target.get<Transform>().entityToWorld, matrix);
+    movePointer(x, QEvent::MouseMove, -600);
+    EXPECT_EQ(session.transformValues(target)->scale, Vec3f(-2, -3, -5));
+    pressKey(x, Qt::Key_Escape);
+    movePointer(x, QEvent::MouseButtonRelease, -600);
+    EXPECT_EQ(target.get<Transform>().entityToWorld, matrix);
+    pressKey(reset, Qt::Key_Space);
+    EXPECT_TRUE(lock->isChecked());
+    EXPECT_EQ(session.transformValues(target)->scale, Vec3f(1));
+    EXPECT_EQ(session.transformValues(target)->position, Vec3f(1, 2, 3));
+
+    ASSERT_TRUE(session.addEntity());
+    ASSERT_TRUE(session.selectEntity(target));
+    if (x) {
+        x->setText("42");
+        pressKey(x, Qt::Key_Return);
+    }
+    EXPECT_EQ(session.transformValues(target)->scale, Vec3f(1));
 }
 
 TEST(WorkspaceAuthoring, EditsTransformFieldsAndRejectsInvalidInput) {

@@ -4,6 +4,7 @@
 #include <memory>
 
 #include "starlight/asset/Geometry.hh"
+#include "starlight/asset/Sampler.hh"
 #include "starlight/asset/Shader.hh"
 #include "starlight/core/Error.hh"
 #include "starlight/renderer/frame/RenderPath.hh"
@@ -28,11 +29,12 @@ class EditorRenderResources final {
    private:
     EditorRenderResources(
         std::array<ShaderRef, 4> shaders, GeometryRef fullscreenTriangle,
-        std::shared_ptr<const RenderPath> path
+        SamplerRef pointSampler, std::shared_ptr<const RenderPath> path
     );
 
     std::array<ShaderRef, 4> m_shaders;
     GeometryRef m_fullscreenTriangle;
+    SamplerRef m_pointSampler;
     std::shared_ptr<const RenderPath> m_path;
 };
 
