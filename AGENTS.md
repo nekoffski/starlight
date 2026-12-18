@@ -6,6 +6,7 @@ Starlight is a C++23 game engine with a rendering sandbox and an optional Qt edi
 
 - Before working on the editor, read and follow the [editor visual guidelines](docs/agents/editor-visuals.md). Check every visible change against the verification list.
 - Read the [C++ style guide](docs/agents/cpp.md) before writing or reviewing C++.
+- Read the [naming guide](docs/agents/naming.md) before choosing, changing, or reviewing code and file names.
 - Read the [build system guide](docs/agents/build-system.md) before changing CMake or build configuration.
 - Read the [design and maintainability guide](docs/agents/design-guidelines.md) before adding or changing a type, interface, ownership relationship, or dependency.
 - Read the [engine invariants](docs/agents/engine-invariants.md) before changing engine behavior, tests, build dependencies, or module boundaries.
@@ -40,6 +41,8 @@ Name repository skills with the `starlight-` prefix. Update this list when addin
 - [starlight-explore-external](.agents/skills/starlight-explore-external/SKILL.md) researches technical topics through foundational sources, production implementations, and recent work.
 - [starlight-explore-internal](.agents/skills/starlight-explore-internal/SKILL.md) investigates a code scope and reports on behavior, docs, tests, maintainability, and improvements.
 - [starlight-implement](.agents/skills/starlight-implement/SKILL.md) implements and reviews tasks from an approved change plan.
+- [starlight-improve-architecture](.agents/skills/starlight-improve-architecture/SKILL.md) challenges domain responsibilities, dependency direction, and class and interface design in a chosen scope.
+- [starlight-improve-codestyle](.agents/skills/starlight-improve-codestyle/SKILL.md) checks logical grouping, blank lines, naming, and C++ usage in a chosen scope while preserving the design.
 - [starlight-plan](.agents/skills/starlight-plan/SKILL.md) prepares a reviewable design and task checklist for a proposal.
 - [starlight-propose](.agents/skills/starlight-propose/SKILL.md) defines a change's scope and acceptance criteria with the operator.
 - [starlight-retro](.agents/skills/starlight-retro/SKILL.md) reviews finished Codex sessions for outcomes, guideline adherence, and agent harness improvements.

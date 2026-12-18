@@ -1,12 +1,12 @@
 # Starlight C++ style
 
-Use C++23 and follow the conventions of the subsystem you are editing. Match an existing API's naming, types, and ownership model when extending it.
+Use C++23 and follow the conventions of the subsystem you are editing. Match an existing API's types and ownership model when extending it. Follow the [naming guide](naming.md) for identifiers and files.
 
 ## Formatting and files
 
 - Use the repository's [`.clang-format`](../../.clang-format) and format the files you change. Keep braces on control-flow bodies. `make fmt-check` checks tracked C++ files. Check new, untracked files with `clang-format --dry-run --Werror <file>`.
 - Separate distinct steps within a function with a single blank line. Keep statements that serve the same purpose together. In a widget constructor, group each control's setup together and separate the layout, control groups, signal connections and initial refresh. Check these boundaries after formatting because clang-format cannot infer them.
-- Use `.hh` for Starlight headers, `.cpp` for implementations, and `.test.cpp` for GoogleTest sources. Name files centered on a type after that type, as in `Scene.hh` and `Scene.cpp`. Register new compiled sources in the owning CMake target.
+- Register new compiled sources in the owning CMake target.
 - Use `#pragma once`. Put the matching header first in its `.cpp`, then follow the file's include grouping. Give headers their own dependencies and forward-declare a type when a declaration only needs an incomplete type. Include dependencies used directly by the implementation in the `.cpp`. For example, a function that creates a `QMap` should include `<QMap>` even if a widget header happens to expose it.
 - Keep engine code in `sl`, demo code in `sl::sandbox`, and editor code in `sl::editor`. Use an unnamed namespace for file-local constants and free helpers with no natural owning type.
 
@@ -20,23 +20,6 @@ Use C++23 and follow the conventions of the subsystem you are editing. Match an 
 - Use `not` for logical negation. Keep `!=` for inequality.
 - Extract long `if` conditions into named `const bool` values that explain the decision. Keep simple checks inline. Preserve short-circuit evaluation when later checks depend on earlier ones.
 - Avoid magic constants. Derive counts and sizes from their source when possible. Otherwise, define a named constant beside the contract it describes and reuse it across callers and tests.
-
-## Naming
-
-| Kind | Convention | Examples |
-| --- | --- | --- |
-| Types | PascalCase | `Scene`, `RenderPassEncoder` |
-| Functions, public fields, locals, constants, and enum values | lowerCamelCase | `addPointLight`, `entityToWorld`, `frameSlotRetryDelay`, `noPendingFrame` |
-| Private data members | `m_` followed by lowerCamelCase | `m_registry`, `m_pendingFrames` |
-
-- Use the subsystem's vocabulary. Include units and coordinate spaces when they affect interpretation, as in `pitchRadians` and `entityToWorld`.
-
-### Accessors, setters, and predicates
-
-- Name a property getter after the property, without a `get` prefix. Examples include `pose()`, `projection()`, `drawableSize()`, and `viewMatrix()`. This applies to stored and derived properties.
-- Use `set<Property>(value)` to assign a specific value, as in `setPose(pose)` and `setProjection(projection)`. A setter can validate its input and update dependent state. Use a verb that describes the operation when the caller requests a change relative to the current state or a lifecycle action, as in `orbit(delta)`, `clearSkybox()`, or `attachSurface(provider)`.
-- Name a read-only boolean query as an affirmative question. Use `is` for state or classification, `has` for presence, and `can` for capability. Use a domain verb or established vocabulary where it reads naturally, as in `castsShadows()`, `contains(id)`, and `empty()`. For a writable boolean state, pair names such as `isBloomEnabled()` and `setBloomEnabled(bool)` by keeping the same property words.
-- Use a verb that explains how a lookup or read behaves. Prefer `find<Property>(key)` when a miss is an ordinary result. Preserve established generic access conventions such as the entity API's `find<T>()`, `read<T>()`, and `get<T>()`, which distinguish optional, checked, and required access. Name operations that return success after doing work for the work they perform, as in `submit(command)`.
 
 ## Comments
 
@@ -57,9 +40,9 @@ Use C++23 and follow the conventions of the subsystem you are editing. Match an 
 
 - Put a stateless operation on the type that owns its contract. Use a private `static` member when it is an implementation detail of that type.
 - Group related stateless operations declared in a header as public static members of their owning type. When there is no existing owner, use a focused type derived from `kc::StaticClass`, as `ProceduralGeometry` does. This rule also applies to internal headers and declarations in a `details` namespace.
-- Name a dedicated helper type for its responsibility. Call through the type and name the receiving variable for the object the call produces.
+- Call static helpers through their owning type.
 - Use a free function when the calling convention needs a non-member, such as an ADL customization point. Keep file-local helpers with no natural owner in an unnamed namespace.
-- Use `Type::create()` or `Type::make()` for a factory that produces `Type`, including an owning reference or a `Result` wrapping it. When a helper produces a different object, name that output in the operation. For example, `Skybox::make()` reads as a factory for a skybox. `SkyboxHelper::createDraw()` tells the caller to expect a draw, which can be named `skyboxDraw` at the call site.
+- Follow the [factory and helper naming rules](naming.md#factories-and-helpers).
 
 ## Ownership and lifetime
 
@@ -80,6 +63,6 @@ Use C++23 and follow the conventions of the subsystem you are editing. Match an 
 - Add a test when it protects a distinct production guarantee, regression, or meaningful failure path. Check existing coverage first and extend a focused case when it already exercises the relevant scenario. Assert observable behavior through a normal entry point.
 - Remove tests that only confirm their own setup, depend on incidental implementation details, or duplicate coverage without protecting another behavior. Preserve any distinct contract coverage the case provides. Flag unrelated test cleanup to the operator.
 - Treat production code called only by tests as a design smell. Check for a real production use or public contract before keeping it. Put fixtures, test helpers, and test-only controls in test targets.
-- Use PascalCase for GoogleTest suite and case names. Use the existing suite for the type or feature. Name each case for the observable behavior, with the condition where it matters, as in `WorkspaceLayout.ResetsWhenSavedDockStateIsInvalid`.
+- Follow the [test naming rules](naming.md#tests).
 - Put GoogleTest coverage next to the relevant subsystem tests and register new files in the matching CMake target. Use `ASSERT_*` for prerequisites and `EXPECT_*` for outcomes. For failure cases, check the error code and any state the operation promises to preserve.
 - Use the [build and test guide](../build.md) to run the checks relevant to the change.
