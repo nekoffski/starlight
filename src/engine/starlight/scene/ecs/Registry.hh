@@ -58,6 +58,9 @@ class Registry : public std::enable_shared_from_this<Registry>,
     static std::shared_ptr<Registry> create();
     explicit Registry(FactoryGuard<Registry>);
 
+    bool isOnEngineThread() const {
+        return m_thread == std::this_thread::get_id();
+    }
     void expectEngineThread() const;
     Result<void> checkWrite();
     void close();

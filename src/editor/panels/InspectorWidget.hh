@@ -69,6 +69,7 @@ class InspectorWidget final : public QWidget {
     QTreeWidgetItem* m_modelAsset{};
     std::vector<std::pair<QTreeWidgetItem*, TransformRow*>> m_rows;
     // Only one field owns the pointer grab at a time.
+    Opt<Transform> m_transformStart;
     f32 m_pointStart{};
     DirectionalLightValues m_directionStart;
     bool m_locked{};

@@ -39,13 +39,16 @@
 #include "project/ProjectAssets.hh"
 #include "scene/SceneSession.hh"
 #include "starlight/asset/AssetSystem.hh"
+#include "starlight/renderer/lighting/ForwardLighting.hh"
 #include "starlight/scene/RenderRequestBuilder.hh"
 
 namespace sl::editor {
 namespace {
 
+constexpr f32 defaultNearPlane = ForwardPointShadowSettings{}.nearPlane;
+
 TEST(WorkspaceLayout, OpensPanelsAroundOneViewport) {
-    SceneSession session;
+    SceneSession session{defaultNearPlane};
     ProjectAssets assets{kc::Path{}};
     Workspace workspace{session, assets, {}};
     workspace.resize(1200, 760);
@@ -92,7 +95,7 @@ TEST(WorkspaceLayout, OpensPanelsAroundOneViewport) {
 }
 
 TEST(WorkspaceLayout, RestoresLayoutSavedWithoutAssetsPanel) {
-    SceneSession session;
+    SceneSession session{defaultNearPlane};
     ProjectAssets assets{kc::Path{}};
     Workspace previous{session, assets, {}};
     previous.resize(1200, 760);
@@ -120,7 +123,7 @@ TEST(WorkspaceLayout, RestoresLayoutSavedWithoutAssetsPanel) {
 }
 
 TEST(WorkspaceLayout, RestoresSplitAndFloatingViewports) {
-    SceneSession session;
+    SceneSession session{defaultNearPlane};
     ProjectAssets assets{kc::Path{}};
     Workspace workspace{session, assets, {}};
     workspace.resize(1200, 760);
@@ -171,7 +174,7 @@ TEST(WorkspaceLayout, RestoresSplitAndFloatingViewports) {
 }
 
 TEST(WorkspaceLayout, ResetsWhenSavedDockStateIsInvalid) {
-    SceneSession session;
+    SceneSession session{defaultNearPlane};
     ProjectAssets assets{kc::Path{}};
     Workspace workspace{
         session,
@@ -249,6 +252,7 @@ TEST(WorkspaceAuthoring, PicksModelsAndObservesCatalogChanges) {
     test::TestAssetRenderer renderer;
     AssetSystem assets{config, renderer.proxy()};
     SceneSession session{
+        defaultNearPlane,
         {},
         SceneModelLoading{
             assets,
@@ -424,7 +428,7 @@ void movePointer(QWidget* field, QEvent::Type type, int offset) {
 }
 
 TEST(WorkspaceLayout, ReflowsInspectorWithoutReplacingFocusedControls) {
-    SceneSession session;
+    SceneSession session{defaultNearPlane};
     ProjectAssets assets{kc::Path{}};
     Workspace workspace{session, assets, {}};
     workspace.resize(1200, 760);
@@ -525,7 +529,7 @@ TEST(WorkspaceLayout, ReflowsInspectorWithoutReplacingFocusedControls) {
 }
 
 TEST(WorkspaceAuthoring, EditsLightsAndRestoresPickerAndDragSnapshots) {
-    SceneSession session;
+    SceneSession session{defaultNearPlane};
     ProjectAssets assets{kc::Path{}};
     ASSERT_TRUE(session.addEntity());
     const auto target = *session.selectedEntity();
@@ -636,7 +640,7 @@ TEST(WorkspaceAuthoring, EditsLightsAndRestoresPickerAndDragSnapshots) {
 }
 
 TEST(WorkspaceAuthoring, RetainsPoleAndPreviewAcrossInspectorReconstruction) {
-    SceneSession session;
+    SceneSession session{defaultNearPlane};
     ProjectAssets assets{kc::Path{}};
     ASSERT_TRUE(session.addEntity());
     ASSERT_TRUE(session.addComponent(ComponentKind::directionalLight));
@@ -666,7 +670,7 @@ TEST(WorkspaceAuthoring, RetainsPoleAndPreviewAcrossInspectorReconstruction) {
 }
 
 TEST(WorkspaceAuthoring, ScalesFromGestureStartAndResetsOnlyScale) {
-    SceneSession session;
+    SceneSession session{defaultNearPlane};
     ProjectAssets assets{kc::Path{}};
     ASSERT_TRUE(session.addEntity());
     ASSERT_TRUE(session.addComponent(ComponentKind::transform));
@@ -688,19 +692,19 @@ TEST(WorkspaceAuthoring, ScalesFromGestureStartAndResetsOnlyScale) {
     x->setText("4");
     pressKey(x, Qt::Key_Return);
     EXPECT_EQ(session.transformValues(target)->scale, Vec3f(4, 6, 10));
-    const auto matrix = target.get<Transform>().entityToWorld;
+    const auto matrix = target.get<Transform>().entityToWorld();
     x->setText("3e38");
     pressKey(x, Qt::Key_Return);
-    EXPECT_EQ(target.get<Transform>().entityToWorld, matrix);
+    EXPECT_EQ(target.get<Transform>().entityToWorld(), matrix);
 
     movePointer(x, QEvent::MouseButtonPress, 0);
     movePointer(x, QEvent::MouseMove, -400);
-    EXPECT_EQ(target.get<Transform>().entityToWorld, matrix);
+    EXPECT_EQ(target.get<Transform>().entityToWorld(), matrix);
     movePointer(x, QEvent::MouseMove, -600);
     EXPECT_EQ(session.transformValues(target)->scale, Vec3f(-2, -3, -5));
     pressKey(x, Qt::Key_Escape);
     movePointer(x, QEvent::MouseButtonRelease, -600);
-    EXPECT_EQ(target.get<Transform>().entityToWorld, matrix);
+    EXPECT_EQ(target.get<Transform>().entityToWorld(), matrix);
     pressKey(reset, Qt::Key_Space);
     EXPECT_TRUE(lock->isChecked());
     EXPECT_EQ(session.transformValues(target)->scale, Vec3f(1));
@@ -716,7 +720,7 @@ TEST(WorkspaceAuthoring, ScalesFromGestureStartAndResetsOnlyScale) {
 }
 
 TEST(WorkspaceAuthoring, EditsTransformFieldsAndRejectsInvalidInput) {
-    SceneSession session;
+    SceneSession session{defaultNearPlane};
     ProjectAssets assets{kc::Path{}};
     Workspace workspace{session, assets, {}};
     workspace.resize(900, 600);
@@ -770,19 +774,19 @@ TEST(WorkspaceAuthoring, EditsTransformFieldsAndRejectsInvalidInput) {
     const auto scaled = session.transformValues(first);
     ASSERT_TRUE(scaled);
     EXPECT_FLOAT_EQ(scaled->scale.x, -2.0f);
-    const auto matrix = first.get<Transform>().entityToWorld;
+    const auto matrix = first.get<Transform>().entityToWorld();
     scale->setText("0");
     QApplication::sendEvent(scale, &enter);
     EXPECT_EQ(scale->text(), "-2");
     QApplication::processEvents();
-    EXPECT_EQ(first.get<Transform>().entityToWorld, matrix);
+    EXPECT_EQ(first.get<Transform>().entityToWorld(), matrix);
     const auto errors = workspace.findChildren<QLabel*>();
     EXPECT_TRUE(std::ranges::any_of(errors, [](const QLabel* label) {
         return label->isVisible() && label->text().contains("must be nonzero");
     }));
     x->setText("nan");
     QApplication::sendEvent(x, &enter);
-    EXPECT_EQ(first.get<Transform>().entityToWorld, matrix);
+    EXPECT_EQ(first.get<Transform>().entityToWorld(), matrix);
     EXPECT_EQ(session.transformValues(first), scaled);
 
     ASSERT_TRUE(session.addEntity());
@@ -793,7 +797,7 @@ TEST(WorkspaceAuthoring, EditsTransformFieldsAndRejectsInvalidInput) {
     auto* restored = workspace.findChild<QLineEdit*>("scaleX");
     ASSERT_NE(restored, nullptr);
     EXPECT_EQ(restored->text(), "-2");
-    EXPECT_EQ(first.get<Transform>().entityToWorld, matrix);
+    EXPECT_EQ(first.get<Transform>().entityToWorld(), matrix);
     EXPECT_FALSE(workspace.grab().isNull());
     auto* components = workspace.findChild<QTreeWidget*>("sceneComponents");
     ASSERT_NE(components, nullptr);
@@ -806,7 +810,7 @@ TEST(WorkspaceAuthoring, EditsTransformFieldsAndRejectsInvalidInput) {
 }
 
 TEST(WorkspaceAuthoring, EditsTheSelectedEntityAcrossLayoutReset) {
-    SceneSession session;
+    SceneSession session{defaultNearPlane};
     ProjectAssets assets{kc::Path{}};
     Workspace workspace{session, assets, {}};
     auto* create =

@@ -264,6 +264,7 @@ void InspectorWidget::refresh() {
     // Tree widgets are retired with deleteLater. Disconnect the old binding
     // context before focus loss can submit a draft to a rebuilt section.
     m_bindings = std::make_unique<QObject>();
+    m_transformStart.reset();
     if (m_picker) {
         m_picker->close();
         m_picker = nullptr;
@@ -393,6 +394,30 @@ void InspectorWidget::addTransformSection(
             row, &TransformRow::rejected, m_bindings.get(),
             [this](const QString& message) { showError(message); }
         );
+        connect(
+            row, &TransformRow::gestureStarted, m_bindings.get(),
+            [this, target] {
+                m_transformStart.reset();
+                if (m_session.selectedEntity() == target) {
+                    if (const auto original = target.read<Transform>()) {
+                        m_transformStart = *original;
+                    }
+                }
+            }
+        );
+        connect(
+            row, &TransformRow::gestureCancelled, m_bindings.get(),
+            [this, target] {
+                if (m_transformStart && m_session.selectedEntity() == target) {
+                    report(m_session.setTransformComponent(
+                        target, *m_transformStart
+                    ));
+                }
+            }
+        );
+        connect(row, &TransformRow::gestureFinished, m_bindings.get(), [this] {
+            m_transformStart.reset();
+        });
         connect(
             row, &TransformRow::requested, m_bindings.get(),
             [this, target, member = property.value](Vec3f value) {

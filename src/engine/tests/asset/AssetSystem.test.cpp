@@ -1133,12 +1133,15 @@ TEST_F(Assets, SavesLiveSceneAcrossAssetSystemLifetimes) {
     Mat4f matrix{1.0f};
     matrix[1][0] = 0.23456789f;
     matrix[3][2] = -8.0f;
+    const TransformValues authored{
+        .rotationDegrees = {450, 13.123456f, 0}, .scale = {-2, 1, 3}
+    };
     DiffuseIrradiance irradiance;
     irradiance.coefficients[8] = {0.1f, 0.2f, 0.3f};
     {
         Scene scene;
         SceneSerializer serializer{*assets};
-        ASSERT_TRUE(serializer.save(scene, path));
+        ASSERT_TRUE(SceneSerializer::save(scene, path));
         auto empty = serializer.load(path);
         ASSERT_TRUE(empty);
         EXPECT_TRUE((*empty)->entitiesWith<>().empty());
@@ -1166,12 +1169,20 @@ TEST_F(Assets, SavesLiveSceneAcrossAssetSystemLifetimes) {
             .range = 6,
             .castsShadows = false
         }));
-        ASSERT_TRUE(scene.addModel(*model));
-        ASSERT_TRUE(scene.addDirectionalLight(
-            {.directionTo = {1, 0, 0}, .intensity = 3}
-        ));
+        const auto second = scene.addModel(*model);
+        ASSERT_TRUE(second);
+        const auto transform = Transform::fromValues(authored);
+        ASSERT_TRUE(transform);
+        ASSERT_TRUE(second->set(*transform));
+        auto angles = DirectionalLightValues::fromLight(
+            {.directionTo = {0, 3, 0}, .intensity = 3}
+        );
+        ASSERT_TRUE(angles.setAnglesDegrees(73.123456f, 90));
+        const auto directional = scene.createEntity();
+        ASSERT_TRUE(directional);
+        ASSERT_TRUE(directional->add<DirectionalLightComponent>(angles));
         ASSERT_TRUE(scene.setDiffuseIrradiance(irradiance));
-        ASSERT_TRUE(serializer.save(scene, path));
+        ASSERT_TRUE(SceneSerializer::save(scene, path));
     }
     ASSERT_TRUE(assets->shutdown());
     assets = std::make_unique<AssetSystem>(cfg, proxy);
@@ -1182,7 +1193,12 @@ TEST_F(Assets, SavesLiveSceneAcrossAssetSystemLifetimes) {
     const auto entities = scene.entitiesWith<>();
     ASSERT_EQ(entities.size(), 4u);
     EXPECT_EQ(entities[0].componentTypes(), std::vector<std::type_index>{});
-    EXPECT_EQ(entities[1].get<Transform>().entityToWorld, matrix);
+    EXPECT_EQ(entities[1].get<Transform>().entityToWorld(), matrix);
+    EXPECT_EQ(entities[2].get<Transform>().authoredValues(), authored);
+    EXPECT_FLOAT_EQ(
+        entities[3].get<DirectionalLightComponent>().values().azimuthDegrees(),
+        73.123456f
+    );
     EXPECT_EQ(
         entities[1].get<ModelComponent>().model,
         entities[2].get<ModelComponent>().model
@@ -1201,11 +1217,11 @@ TEST_F(Assets, SavesLiveSceneAcrossAssetSystemLifetimes) {
 
     auto moved = matrix;
     moved[3].x = 4.0f;
-    ASSERT_TRUE(entities[1].set(Transform{.entityToWorld = moved}));
+    ASSERT_TRUE(entities[1].set(Transform{moved}));
     ASSERT_TRUE(entities[1].set(Name{"Renamed Lamp"}));
     ASSERT_TRUE(entities[1].remove<PointLightComponent>());
     ASSERT_TRUE(entities[2].destroy());
-    ASSERT_TRUE(serializer.save(scene, path));
+    ASSERT_TRUE(SceneSerializer::save(scene, path));
 
     auto reopened = serializer.load(path);
     ASSERT_TRUE(reopened);
@@ -1215,15 +1231,17 @@ TEST_F(Assets, SavesLiveSceneAcrossAssetSystemLifetimes) {
     ASSERT_EQ(tagged.size(), 1u);
     EXPECT_EQ(tagged.front().get<Tag<Str>>().get(), "target");
     EXPECT_EQ(tagged.front().get<Name>().get(), "Renamed Lamp");
-    EXPECT_EQ(tagged.front().get<Transform>().entityToWorld, moved);
+    EXPECT_EQ(tagged.front().get<Transform>().entityToWorld(), moved);
 }
 
-TEST_F(Assets, SceneSerializerRejectsTheWrongThreadForAnEmptyScene) {
+TEST_F(
+    Assets, SceneLoadingRequiresTheAssetThreadWhileSavingRequiresTheSceneThread
+) {
     const kc::Path input{(directory / "empty.scene").string()};
-    const kc::Path output{(directory / "wrong-thread.scene").string()};
+    const kc::Path output{(directory / "worker.scene").string()};
     const SceneSerializer serializer{*assets};
     const Scene empty;
-    ASSERT_TRUE(serializer.save(empty, input));
+    ASSERT_TRUE(SceneSerializer::save(empty, input));
 
     std::jthread worker([&] {
         const auto loaded = serializer.load(input);
@@ -1231,14 +1249,17 @@ TEST_F(Assets, SceneSerializerRejectsTheWrongThreadForAnEmptyScene) {
         EXPECT_EQ(loaded.error().code(), kc::ErrorCode::invalidArgument);
         EXPECT_TRUE(loaded.error().message().contains("engine thread"));
 
-        const Scene workerScene;
-        const auto saved = serializer.save(workerScene, output);
+        const auto saved = SceneSerializer::save(empty, output);
         ASSERT_FALSE(saved);
         EXPECT_EQ(saved.error().code(), kc::ErrorCode::invalidArgument);
         EXPECT_TRUE(saved.error().message().contains("engine thread"));
+        EXPECT_FALSE(kc::FileSystem{}.exists(output));
+
+        const Scene workerScene;
+        EXPECT_TRUE(SceneSerializer::save(workerScene, output));
     });
     worker.join();
-    EXPECT_FALSE(kc::FileSystem{}.exists(output));
+    EXPECT_TRUE(serializer.load(output));
     EXPECT_TRUE(serializer.load(input));
 }
 
@@ -1252,16 +1273,16 @@ TEST_F(Assets, RejectsInvalidScenesWithContextAndPreservesSavedState) {
     const auto unsupportedInput = serializer.load(wrong);
     ASSERT_FALSE(unsupportedInput);
     EXPECT_EQ(unsupportedInput.error().code(), kc::ErrorCode::invalidArgument);
-    const auto unsupportedOutput = serializer.save(scene, wrong);
+    const auto unsupportedOutput = SceneSerializer::save(scene, wrong);
     ASSERT_FALSE(unsupportedOutput);
     EXPECT_EQ(unsupportedOutput.error().code(), kc::ErrorCode::invalidArgument);
     EXPECT_EQ(fs.readFile(wrong), Str{"keep"});
-    ASSERT_TRUE(serializer.save(scene, path));
+    ASSERT_TRUE(SceneSerializer::save(scene, path));
     struct Custom {};
     const auto entity = scene.createEntity();
     ASSERT_TRUE(entity);
     ASSERT_TRUE(entity->add<Custom>());
-    const auto unsupported = serializer.save(scene, path);
+    const auto unsupported = SceneSerializer::save(scene, path);
     ASSERT_FALSE(unsupported);
     EXPECT_EQ(unsupported.error().code(), kc::ErrorCode::invalidArgument);
     auto previous = serializer.load(path);
@@ -1271,7 +1292,7 @@ TEST_F(Assets, RejectsInvalidScenesWithContextAndPreservesSavedState) {
     auto model = Model::create({{.name = "unknown"}});
     ASSERT_TRUE(model);
     ASSERT_TRUE(scene.addModel(*model));
-    const auto unsavable = serializer.save(scene, path);
+    const auto unsavable = SceneSerializer::save(scene, path);
     ASSERT_FALSE(unsavable);
     EXPECT_EQ(unsavable.error().code(), kc::ErrorCode::invalidArgument);
 
@@ -1283,7 +1304,7 @@ TEST_F(Assets, RejectsInvalidScenesWithContextAndPreservesSavedState) {
     const InvalidScene invalid[] = {
         {"binary", "JSON", kc::ErrorCode::jsonParsingError},
         {R"({"name":"unrelated"})", "name"},
-        {R"({"version":2,"entities":[]})", "version"},
+        {R"({"version":3,"entities":[]})", "version"},
         {R"({"version":1,"entities":[{"components":{"unknown":true}}]})",
          "unknown"},
         {R"({"version":1,"entities":[{"components":{"model":"none"}}]})",
@@ -1357,7 +1378,7 @@ TEST_F(GlbModels, ResolvesSharedGuidAfterRelocationAndRejectsBadReferences) {
 
     SceneSerializer serializer{*assets, lookup};
     const auto output = kc::Path::join(root, "result.scene");
-    ASSERT_TRUE(serializer.save(scene, output));
+    ASSERT_TRUE(SceneSerializer::save(scene, output));
     const auto bytes = files.readFile(output);
     ASSERT_TRUE(bytes);
     auto json = kc::Json::parse(*bytes);
@@ -1422,7 +1443,7 @@ TEST_F(GlbModels, PublishesAndRestoresSharedSceneResources) {
     ASSERT_TRUE(scene.addModel(*attachment));
     const kc::Path path{(directory / "shared-resources.scene").string()};
     const SceneSerializer serializer{*assets};
-    ASSERT_TRUE(serializer.save(scene, path));
+    ASSERT_TRUE(SceneSerializer::save(scene, path));
     const auto loaded = serializer.load(path);
     ASSERT_TRUE(loaded) << loaded.error().message();
 
@@ -1524,7 +1545,7 @@ TEST_F(Assets, LoadsAndSerializesPrimitiveShapesWithSharedMaterialInputs) {
     const auto path =
         kc::Path::join(kc::Path{directory.string()}, "shapes.scene");
     SceneSerializer serializer{*assets};
-    ASSERT_TRUE(serializer.save(scene, path));
+    ASSERT_TRUE(SceneSerializer::save(scene, path));
     const auto bytes = kc::FileSystem{}.readFile(path);
     ASSERT_TRUE(bytes);
     const auto json = kc::Json::parse(*bytes);
@@ -1673,7 +1694,7 @@ TEST_F(Assets, RetiresUnusedModelResourcesAndReusesTextureCapacity) {
     EXPECT_EQ(absent.error().code(), kc::ErrorCode::invalidArgument);
     const auto path =
         kc::Path::join(kc::Path{directory.string()}, "retired.scene");
-    ASSERT_TRUE(SceneSerializer{*assets}.save(scene, path));
+    ASSERT_TRUE(SceneSerializer::save(scene, path));
     const auto bytes = kc::FileSystem{}.readFile(path);
     ASSERT_TRUE(bytes);
     EXPECT_TRUE(kc::Json::parse(*bytes)["resources"].empty());
@@ -1750,7 +1771,7 @@ TEST_F(Assets, RetainsInactivePanoramaAcrossSceneRoundTrip) {
     ASSERT_TRUE(scene.clearSkybox());
     const kc::Path path{(directory / "panorama.scene").string()};
     const SceneSerializer serializer{*assets};
-    ASSERT_TRUE(serializer.save(scene, path));
+    ASSERT_TRUE(SceneSerializer::save(scene, path));
     const auto loaded = serializer.load(path);
     ASSERT_TRUE(loaded) << loaded.error().message();
     EXPECT_TRUE(
@@ -1760,7 +1781,7 @@ TEST_F(Assets, RetainsInactivePanoramaAcrossSceneRoundTrip) {
     const auto restoredSky = (*loaded)->resources().skybox("sky");
     ASSERT_TRUE(restoredSky);
     ASSERT_TRUE((*loaded)->setSkybox(*restoredSky));
-    ASSERT_TRUE(serializer.save(**loaded, path));
+    ASSERT_TRUE(SceneSerializer::save(**loaded, path));
     const auto reopened = serializer.load(path);
     ASSERT_TRUE(reopened) << reopened.error().message();
     EXPECT_TRUE(std::holds_alternative<Skybox>((*reopened)->background()));

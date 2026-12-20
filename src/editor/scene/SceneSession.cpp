@@ -1,34 +1,27 @@
 #include "SceneSession.hh"
 
+#include <QScopedValueRollback>
 #include <algorithm>
+#include <charconv>
 #include <format>
+#include <optional>
+#include <set>
+#include <string_view>
 #include <utility>
+#include <variant>
 
-#include "starlight/renderer/lighting/ForwardLighting.hh"
+#include "starlight/renderer/core/TransformParameters.hh"
 #include "starlight/renderer/lighting/PointShadowProjection.hh"
 #include "starlight/scene/RenderRequestBuilder.hh"
 
 namespace sl::editor {
 namespace {
 
+constexpr std::string_view entityNamePrefix = "Entity ";
+
 constexpr PointLightComponent defaultPointLight{
     .intensity = 4.0f, .range = 5.0f, .castsShadows = false
 };
-
-Result<void> validateShadow(
-    const PointLightComponent& light, const Mat4f& matrix
-) {
-    if (light.castsShadows) {
-        const auto projection = PointShadowProjection::make(
-            light.atPosition(Vec3f(matrix[3])),
-            ForwardPointShadowSettings{}.nearPlane
-        );
-        if (not projection) {
-            return Error::unexpected(projection.error());
-        }
-    }
-    return {};
-}
 
 template <typename T>
 Result<void> requireMissing(EntityView entity) {
@@ -47,9 +40,10 @@ Result<void> requireMissing(EntityView entity) {
 }  // namespace
 
 SceneSession::SceneSession(
-    const Config::Renderer& limits, Opt<SceneModelLoading> modelLoading
+    f32 pointShadowNearPlane, const Config::Renderer& limits,
+    Opt<SceneModelLoading> modelLoading
 )
-    : m_limits(limits) {
+    : m_limits(limits), m_pointShadowNearPlane(pointShadowNearPlane) {
     if (modelLoading) {
         m_modelResources.emplace(std::move(*modelLoading));
     }
@@ -63,11 +57,14 @@ Opt<EntityView> SceneSession::selectedEntity() const {
 }
 
 Result<void> SceneSession::selectEntity(Opt<EntityView> selection) {
+    if (const auto allowed = canEdit(); not allowed) {
+        return allowed;
+    }
     if (selection == selectedEntity()) {
         return {};
     }
     if (selection) {
-        const auto live = m_scene.entitiesWith<>();
+        const auto live = m_scene->entitiesWith<>();
         const auto selected =
             std::ranges::find(live, *selection, &Entity::asReadOnly);
         if (selected == live.end()) {
@@ -85,20 +82,38 @@ Result<void> SceneSession::selectEntity(Opt<EntityView> selection) {
 }
 
 Result<void> SceneSession::addEntity() {
-    const auto entity = m_scene.createEntity();
+    if (const auto allowed = canEdit(); not allowed) {
+        return allowed;
+    }
+
+    const auto entity = m_scene->createEntity();
     if (not entity) {
         return Error::unexpected(entity.error());
     }
-    const auto named = entity->add<Name>(std::format("Entity {}", m_nextName));
+
+    const auto names = m_scene->entitiesWith<Name>();
+    auto name = std::format("{}{}", entityNamePrefix, m_nextEntityNumber);
+    while (std::ranges::any_of(names, [&](const Entity& named) {
+        return named.get<Name>().get() == name;
+    })) {
+        if (++m_nextEntityNumber == 0) {
+            m_nextEntityNumber = 1;
+        }
+        name = std::format("{}{}", entityNamePrefix, m_nextEntityNumber);
+    }
+    const auto named = entity->add<Name>(name);
     if (not named) {
         log::expect(entity->destroy());
         return named;
     }
-    ++m_nextName;
+    if (++m_nextEntityNumber == 0) {
+        m_nextEntityNumber = 1;
+    }
 
     m_selection = *entity;
-    emit entitiesChanged();
-    emit selectionChanged();
+    notifyEdited(
+        {&SceneSession::entitiesChanged, &SceneSession::selectionChanged}
+    );
     return {};
 }
 
@@ -118,8 +133,8 @@ Result<void> SceneSession::canAddComponent(ComponentKind kind) const {
                 not missing) {
                 return missing;
             }
-            if (m_scene.entitiesWith<Transform, PointLightComponent>().size() >=
-                m_limits.maxPointLights) {
+            if (m_scene->entitiesWith<Transform, PointLightComponent>()
+                    .size() >= m_limits.maxPointLights) {
                 return Error::unexpected(
                     kc::ErrorCode::invalidArgument, "Point light limit reached"
                 );
@@ -131,7 +146,7 @@ Result<void> SceneSession::canAddComponent(ComponentKind kind) const {
                 not missing) {
                 return missing;
             }
-            if (m_scene.entitiesWith<DirectionalLightComponent>().size() >=
+            if (m_scene->entitiesWith<DirectionalLightComponent>().size() >=
                 m_limits.maxDirectionalLights) {
                 return Error::unexpected(
                     kc::ErrorCode::invalidArgument,
@@ -144,43 +159,45 @@ Result<void> SceneSession::canAddComponent(ComponentKind kind) const {
 }
 
 Result<void> SceneSession::addComponent(ComponentKind kind) {
+    if (const auto allowed = canEdit(); not allowed) {
+        return allowed;
+    }
     if (const auto allowed = canAddComponent(kind); not allowed) {
         return allowed;
     }
+
     const Entity entity = *m_selection;
-    const auto transform = entity.find<Transform>();
-    if (not transform) {
-        return Error::unexpected(transform.error());
-    }
-    Opt<TransformValues> values;
-    if (kind == ComponentKind::transform ||
-        (kind == ComponentKind::pointLight && not *transform)) {
-        values = TransformValues{};
-    }
     if (kind == ComponentKind::directionalLight) {
-        m_directions.reserve(m_directions.size() + 1);
-    }
-    const auto added =
-        editComponents(entity, values, [&](EntityWriter& writer) {
-            switch (kind) {
-                case ComponentKind::transform:
-                    break;
-                case ComponentKind::pointLight:
-                    writer.add<PointLightComponent>(defaultPointLight);
-                    break;
-                case ComponentKind::directionalLight:
-                    writer.add<DirectionalLightComponent>(DirectionalLight{});
-                    break;
-            }
-        });
-    if (added) {
-        if (kind == ComponentKind::directionalLight) {
-            m_directions.emplace_back(
-                entity.asReadOnly(),
-                DirectionalLightValues::fromLight(DirectionalLight{})
-            );
+        const auto added =
+            entity.add<DirectionalLightComponent>(DirectionalLight{});
+        if (added) {
+            notifyEdited({&SceneSession::componentsChanged});
         }
-        emit componentsChanged();
+        return added;
+    }
+
+    auto components = SpatialComponents::fromEntity(entity.asReadOnly());
+    const bool addTransform = not components.transform;
+    if (const auto ready = components.ensureTransform(); not ready) {
+        return ready;
+    }
+    if (kind == ComponentKind::pointLight) {
+        components.pointLight = defaultPointLight;
+    }
+    if (const auto valid = validateSpatialComponents(components); not valid) {
+        return valid;
+    }
+
+    const auto added = entity.transaction([&](EntityWriter& writer) {
+        if (addTransform) {
+            writer.add<Transform>(*components.transform);
+        }
+        if (kind == ComponentKind::pointLight) {
+            writer.add<PointLightComponent>(*components.pointLight);
+        }
+    });
+    if (added) {
+        notifyEdited({&SceneSession::componentsChanged});
     }
     return added;
 }
@@ -217,12 +234,15 @@ Opt<ModelSource> SceneSession::modelSource(EntityView entity) const {
     if (not model) {
         return {};
     }
-    return SceneModelResources::sourceFor(m_scene.resources(), model->model);
+    return SceneModelResources::sourceFor(m_scene->resources(), model->model);
 }
 
 Result<void> SceneSession::assignModel(
     EntityView target, const ModelSource& source, ModelEdit edit
 ) {
+    if (const auto allowed = canEdit(); not allowed) {
+        return allowed;
+    }
     if (selectedEntity() != target) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument, "Select the target entity first"
@@ -246,7 +266,8 @@ Result<void> SceneSession::assignModel(
         );
     }
     const ModelRef previous = *existing ? (*existing)->model : ModelRef{};
-    auto candidate = m_modelResources->prepare(source, m_scene.resources());
+    const QScopedValueRollback preparing(m_preparingModel, true);
+    auto candidate = m_modelResources->prepare(source, m_scene->resources());
     if (not candidate) {
         return Error::unexpected(candidate.error());
     }
@@ -271,7 +292,7 @@ Result<void> SceneSession::assignModel(
         );
     }
     if (not candidate->batch) {
-        const auto registered = m_scene.resources().model(candidate->key);
+        const auto registered = m_scene->resources().model(candidate->key);
         if (not registered || *registered != candidate->model) {
             return Error::unexpected(
                 kc::ErrorCode::invalidArgument,
@@ -279,43 +300,43 @@ Result<void> SceneSession::assignModel(
             );
         }
     }
-    const auto transform = entity.find<Transform>();
-    if (not transform) {
-        return Error::unexpected(transform.error());
+    if (currentModel == candidate->model) {
+        return {};
     }
-    const auto matrix = *transform ? (*transform)->entityToWorld : Mat4f{1.0f};
-    const bool hasTransform = *transform != nullptr;
 
-    const auto valid =
-        RenderRequestBuilder{}
-            .addModel({.model = candidate->model, .modelToWorld = matrix})
-            .build();
-    if (not valid) {
-        return Error::unexpected(valid.error());
+    auto components = SpatialComponents::fromEntity(entity.asReadOnly());
+    const bool addTransform = not components.transform;
+    if (const auto ready = components.ensureTransform(); not ready) {
+        return ready;
+    }
+    components.model = candidate->model;
+    if (const auto valid = validateSpatialComponents(components); not valid) {
+        return valid;
     }
 
     const bool newResource = candidate->batch.has_value();
     if (newResource) {
-        if (auto published = m_scene.addResources(std::move(*candidate->batch));
+        if (auto published =
+                m_scene->addResources(std::move(*candidate->batch));
             not published) {
             return published;
         }
     }
 
-    const auto result = editComponents(
-        entity, hasTransform ? Opt<TransformValues>{} : TransformValues{},
-        [&](EntityWriter& writer) {
-            if (replacing) {
-                writer.set(ModelComponent{candidate->model});
-            } else {
-                writer.add<ModelComponent>(candidate->model);
-            }
+    const auto result = entity.transaction([&](EntityWriter& writer) {
+        if (addTransform) {
+            writer.add<Transform>(*components.transform);
         }
-    );
+        if (replacing) {
+            writer.set(ModelComponent{components.model});
+        } else {
+            writer.add<ModelComponent>(components.model);
+        }
+    });
     if (not result) {
         if (newResource) {
             const auto removed =
-                m_scene.removeUnusedModelResource(candidate->key);
+                m_scene->removeUnusedModelResource(candidate->key);
             log::expect(removed);
             log::expect(
                 *removed,
@@ -326,36 +347,81 @@ Result<void> SceneSession::assignModel(
     }
 
     if (previous && previous != candidate->model) {
-        const auto previousKey = m_scene.resources().keyFor(previous);
+        const auto previousKey = m_scene->resources().keyFor(previous);
         log::expect(previousKey);
-        log::expect(m_scene.removeUnusedModelResource(*previousKey));
+        log::expect(m_scene->removeUnusedModelResource(*previousKey));
     }
 
-    emit componentsChanged();
+    notifyEdited({&SceneSession::componentsChanged});
     return {};
 }
 
 Opt<TransformValues> SceneSession::transformValues(EntityView entity) const {
-    const auto entry = std::ranges::find(
-        m_transforms, entity, &std::pair<EntityView, TransformValues>::first
-    );
-    if (entry == m_transforms.end()) {
+    const auto transform = entity.read<Transform>();
+    if (not transform) {
         return {};
     }
-    return entry->second;
+    if (transform->authoredValues()) {
+        return transform->authoredValues();
+    }
+    const auto derived =
+        TransformValues::fromMatrix(transform->entityToWorld());
+    if (not derived) {
+        return {};
+    }
+    return *derived;
 }
 
 Result<void> SceneSession::setTransform(
     EntityView target, const TransformValues& values
 ) {
-    if (selectedEntity() != target || not transformValues(target)) {
+    if (const auto allowed = canEdit(); not allowed) {
+        return allowed;
+    }
+
+    const auto current = transformValues(target);
+    if (selectedEntity() != target || not current) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument, "Select an entity with a Transform"
         );
     }
-    const auto result = editComponents(*m_selection, values);
+    if (*current == values) {
+        return {};
+    }
+
+    const auto transform = Transform::fromValues(values);
+    if (not transform) {
+        return Error::unexpected(transform.error());
+    }
+    return setTransformComponent(target, *transform);
+}
+
+Result<void> SceneSession::setTransformComponent(
+    EntityView target, const Transform& transform
+) {
+    if (const auto allowed = canEdit(); not allowed) {
+        return allowed;
+    }
+
+    const auto current = target.read<Transform>();
+    if (selectedEntity() != target || not current) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Select an entity with a Transform"
+        );
+    }
+    if (*current == transform) {
+        return {};
+    }
+
+    auto components = SpatialComponents::fromEntity(target);
+    components.transform = transform;
+    if (const auto valid = validateSpatialComponents(components); not valid) {
+        return valid;
+    }
+
+    const auto result = m_selection->set(transform);
     if (result) {
-        emit transformChanged();
+        notifyEdited({&SceneSession::transformChanged});
     }
     return result;
 }
@@ -363,26 +429,30 @@ Result<void> SceneSession::setTransform(
 Result<void> SceneSession::setPointLight(
     EntityView target, const PointLightComponent& light
 ) {
-    if (selectedEntity() != target || not target.read<PointLightComponent>()) {
+    if (const auto allowed = canEdit(); not allowed) {
+        return allowed;
+    }
+
+    const auto current = target.read<PointLightComponent>();
+    if (selectedEntity() != target || not current) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument,
             "Select an entity with a Point Light"
         );
     }
-    const auto transform = target.read<Transform>();
-    if (not transform) {
-        return Error::unexpected(transform.error());
+    if (*current == light) {
+        return {};
     }
-    if (auto valid = validateShadow(light, transform->entityToWorld);
-        not valid) {
+
+    auto components = SpatialComponents::fromEntity(target);
+    components.pointLight = light;
+    if (const auto valid = validateSpatialComponents(components); not valid) {
         return valid;
     }
 
-    const auto result = editComponents(
-        *m_selection, {}, [&](EntityWriter& writer) { writer.set(light); }
-    );
+    const auto result = m_selection->set(light);
     if (result) {
-        emit pointLightChanged();
+        notifyEdited({&SceneSession::pointLightChanged});
     }
     return result;
 }
@@ -390,109 +460,207 @@ Result<void> SceneSession::setPointLight(
 Opt<DirectionalLightValues> SceneSession::directionalLightValues(
     EntityView entity
 ) const {
-    const auto entry = std::ranges::find(
-        m_directions, entity,
-        &std::pair<EntityView, DirectionalLightValues>::first
-    );
-    if (entry == m_directions.end()) {
-        return {};
-    }
-    return entry->second;
+    const auto component = entity.read<DirectionalLightComponent>();
+    return component ? Opt<DirectionalLightValues>{component->values()}
+                     : std::nullopt;
 }
 
 Result<void> SceneSession::setDirectionalLight(
     EntityView target, const DirectionalLightValues& values
 ) {
-    const auto entry = std::ranges::find(
-        m_directions, target,
-        &std::pair<EntityView, DirectionalLightValues>::first
-    );
-    if (selectedEntity() != target || entry == m_directions.end() ||
-        not target.read<DirectionalLightComponent>()) {
+    if (const auto allowed = canEdit(); not allowed) {
+        return allowed;
+    }
+
+    const auto current = directionalLightValues(target);
+    if (selectedEntity() != target || not current) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument,
             "Select an entity with a Directional Light"
         );
     }
-
-    const auto& current = entry->second;
-    if (values.directionTo() != current.directionTo() ||
-        values.intensity != current.intensity) {
-        const DirectionalLight light{
-            .directionTo = values.directionTo(), .intensity = values.intensity
-        };
-        const auto result =
-            editComponents(*m_selection, {}, [&](EntityWriter& writer) {
-                writer.set(DirectionalLightComponent{light});
-            });
-        if (not result) {
-            return result;
-        }
+    if (*current == values) {
+        return {};
     }
-    entry->second = values;
-    emit directionalLightChanged();
+
+    const auto result = m_selection->set(DirectionalLightComponent{values});
+    if (result) {
+        notifyEdited({&SceneSession::directionalLightChanged});
+    }
+    return result;
+}
+
+SceneSession::SpatialComponents SceneSession::SpatialComponents::fromEntity(
+    EntityView entity
+) {
+    const auto transform = entity.find<Transform>();
+    const auto model = entity.find<ModelComponent>();
+    const auto point = entity.find<PointLightComponent>();
+    log::expect(transform);
+    log::expect(model);
+    log::expect(point);
+
+    return {
+        .transform = *transform ? Opt<Transform>{**transform} : std::nullopt,
+        .model = *model ? (*model)->model : ModelRef{},
+        .pointLight = *point ? Opt<PointLightComponent>{**point} : std::nullopt
+    };
+}
+
+Result<void> SceneSession::SpatialComponents::ensureTransform() {
+    if (not transform) {
+        const auto identity = Transform::fromValues({});
+        if (not identity) {
+            return Error::unexpected(identity.error());
+        }
+        transform = *identity;
+    }
     return {};
 }
 
-Result<void> SceneSession::editComponents(
-    Entity entity, Opt<TransformValues> transform,
-    const std::function<void(EntityWriter&)>& edit
-) {
-    if (not transform) {
-        log::expect(bool(edit), "Component transaction requires an edit");
-        return entity.transaction(edit);
+Result<void> SceneSession::validateSpatialComponents(
+    const SpatialComponents& components
+) const {
+    if (not components.transform) {
+        if (components.model || components.pointLight) {
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument, "{} requires a Transform",
+                components.model ? "Model" : "Point Light"
+            );
+        }
+        return {};
     }
 
-    const auto matrix = transform->matrix();
-    if (not matrix) {
-        return Error::unexpected(matrix.error());
+    const auto& transform = *components.transform;
+    if (not transform.authoredValues()) {
+        const auto editable =
+            TransformValues::fromMatrix(transform.entityToWorld());
+        if (not editable) {
+            return Error::unexpected(editable.error());
+        }
+    }
+    const auto& matrix = transform.entityToWorld();
+    if (const auto valid = TransformParameters::fromModelToWorld(matrix);
+        not valid) {
+        return Error::unexpected(valid.error());
     }
 
-    if (const auto point = entity.read<PointLightComponent>()) {
-        if (auto valid = validateShadow(*point, *matrix); not valid) {
-            return valid;
+    if (components.pointLight && components.pointLight->castsShadows) {
+        const auto projection = PointShadowProjection::make(
+            components.pointLight->atPosition(Vec3f(matrix[3])),
+            m_pointShadowNearPlane
+        );
+        if (not projection) {
+            return Error::unexpected(projection.error());
         }
     }
 
-    if (const auto model = entity.read<ModelComponent>()) {
+    if (components.model) {
         const auto valid =
             RenderRequestBuilder{}
-                .addModel({.model = model->model, .modelToWorld = *matrix})
+                .addModel({.model = components.model, .modelToWorld = matrix})
                 .build();
         if (not valid) {
             return Error::unexpected(valid.error());
         }
     }
 
-    const auto entry = std::ranges::find(
-        m_transforms, entity.asReadOnly(),
-        &std::pair<EntityView, TransformValues>::first
-    );
-    const bool existing = entry != m_transforms.end();
-    if (not existing) {
-        m_transforms.reserve(m_transforms.size() + 1);
+    return {};
+}
+
+Result<SceneSession::PreparedScene> SceneSession::prepareReplacement(
+    std::unique_ptr<Scene> candidate
+) {
+    if (const auto allowed = canReplaceScene(); not allowed) {
+        return Error::unexpected(allowed.error());
     }
 
-    const auto committed = entity.transaction([&](EntityWriter& writer) {
-        if (existing) {
-            writer.set(Transform{*matrix});
-        } else {
-            writer.add<Transform>(*matrix);
+    std::set<u64> usedEntityNumbers;
+    size_t index = 0;
+    for (const auto& entity : std::as_const(*candidate).entitiesWith<>()) {
+        const auto name = entity.read<Name>();
+        const auto label =
+            name ? name->get() : std::format("Entity at index {}", index);
+        ++index;
+
+        const auto valid =
+            validateSpatialComponents(SpatialComponents::fromEntity(entity));
+        if (not valid) {
+            return Error::unexpected(
+                valid.error().code(), "Entity '{}': {}", label,
+                valid.error().message()
+            );
         }
-        if (edit) {
-            edit(writer);
+
+        if (name && name->get().starts_with(entityNamePrefix)) {
+            const auto& text = name->get();
+            constexpr size_t prefixSize = entityNamePrefix.size();
+            u64 number = 0;
+            const auto parsed = std::from_chars(
+                text.data() + prefixSize, text.data() + text.size(), number
+            );
+            if (parsed.ec == std::errc{} &&
+                parsed.ptr == text.data() + text.size()) {
+                usedEntityNumbers.insert(number);
+            }
         }
-    });
-    if (not committed) {
-        return committed;
     }
 
-    if (existing) {
-        entry->second = *transform;
-    } else {
-        m_transforms.emplace_back(entity.asReadOnly(), *transform);
+    const bool exceedsLightLimits =
+        candidate->entitiesWith<PointLightComponent>().size() >
+            m_limits.maxPointLights ||
+        candidate->entitiesWith<DirectionalLightComponent>().size() >
+            m_limits.maxDirectionalLights;
+    if (exceedsLightLimits) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Scene exceeds editor light limits"
+        );
+    }
+
+    if (const auto* skybox = std::get_if<Skybox>(&candidate->background())) {
+        if (const auto background = skybox->snapshot(); not background) {
+            return Error::unexpected(background.error());
+        }
+    }
+
+    u64 nextEntityNumber =
+        usedEntityNumbers.empty() ? 1 : *usedEntityNumbers.rbegin() + 1;
+    if (nextEntityNumber == 0) {
+        nextEntityNumber = 1;
+        while (usedEntityNumbers.contains(nextEntityNumber)) {
+            ++nextEntityNumber;
+        }
+    }
+    return PreparedScene{std::move(candidate), nextEntityNumber};
+}
+
+Result<void> SceneSession::canEdit() const {
+    if (m_publishingReplacement) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Scene replacement is in progress"
+        );
     }
     return {};
+}
+
+Result<void> SceneSession::canReplaceScene() const {
+    if (m_preparingModel || m_notifyingEdit || m_publishingReplacement) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Scene editing is in progress"
+        );
+    }
+    return {};
+}
+
+void SceneSession::notifyEdited(
+    std::initializer_list<void (SceneSession::*)()> notifications
+) {
+    ++m_revision;
+    const QScopedValueRollback notifying(m_notifyingEdit, true);
+    for (const auto notification : notifications) {
+        (this->*notification)();
+    }
+    emit sceneEdited();
 }
 
 }  // namespace sl::editor

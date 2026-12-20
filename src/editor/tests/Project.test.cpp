@@ -5,7 +5,10 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QTemporaryDir>
+#include <kcore/io/FileSystem.hh>
 
 namespace sl::editor {
 namespace {
@@ -13,7 +16,7 @@ namespace {
 TEST(Project, CreatesWorkspaceAndOpensItAfterMoving) {
     QTemporaryDir directory;
     ASSERT_TRUE(directory.isValid());
-    const auto created =
+    auto created =
         Project::create(directory.path(), QStringLiteral("  Demo 世界  "));
     ASSERT_TRUE(created) << created.error().message();
     EXPECT_EQ(created->name(), QStringLiteral("Demo 世界"));
@@ -27,12 +30,85 @@ TEST(Project, CreatesWorkspaceAndOpensItAfterMoving) {
     EXPECT_EQ(opened->rootDirectory(), created->rootDirectory());
     EXPECT_EQ(opened->name(), created->name());
 
+    ASSERT_TRUE(created->setActiveScene(Str{"scenes/start.scene"}));
     const auto movedPath = directory.filePath(QStringLiteral("Moved"));
     ASSERT_TRUE(QDir{}.rename(root.path(), movedPath));
     const auto moved = Project::open(movedPath);
     ASSERT_TRUE(moved) << moved.error().message();
     EXPECT_EQ(moved->rootDirectory(), QDir{movedPath}.canonicalPath());
     EXPECT_EQ(moved->name(), created->name());
+    EXPECT_EQ(moved->settings().activeScene, "scenes/start.scene");
+}
+
+TEST(Project, PersistsAndClearsActiveSceneWithoutLosingOtherSettings) {
+    QTemporaryDir directory;
+    ASSERT_TRUE(directory.isValid());
+    auto project = Project::create(directory.path(), "Demo");
+    ASSERT_TRUE(project);
+    EXPECT_FALSE(project->settings().activeScene);
+    const kc::Path root{project->rootDirectory().toStdString()};
+    const kc::Path path = kc::Path::join(root, "project.starlight");
+    const kc::FileSystem fs;
+    ASSERT_TRUE(fs.writeFile(
+        path,
+        R"({"version":1,"name":"Demo","other":42,"settings":{"other":"value"}})"
+    ));
+
+    ASSERT_TRUE(project->setActiveScene(Str{"scenes/maps/start.scene"}));
+    const auto opened = Project::open(project->rootDirectory());
+    ASSERT_TRUE(opened);
+    EXPECT_EQ(opened->settings().activeScene, "scenes/maps/start.scene");
+    ASSERT_TRUE(project->setActiveScene({}));
+    EXPECT_FALSE(project->settings().activeScene);
+    const auto bytes = fs.readFile(path);
+    ASSERT_TRUE(bytes);
+    const auto json =
+        QJsonDocument::fromJson(QByteArray::fromStdString(*bytes)).object();
+    EXPECT_EQ(json.value("other").toInt(), 42);
+    EXPECT_EQ(
+        json.value("settings").toObject().value("other").toString(), "value"
+    );
+    const auto cleared = Project::open(project->rootDirectory());
+    ASSERT_TRUE(cleared);
+    EXPECT_FALSE(cleared->settings().activeScene);
+}
+
+TEST(Project, ReportsMalformedSettingsAndRepairsOnlyOnSuccessfulUpdate) {
+    QTemporaryDir directory;
+    ASSERT_TRUE(directory.isValid());
+    auto created = Project::create(directory.path(), "Demo");
+    ASSERT_TRUE(created);
+    const kc::Path path = kc::Path::join(
+        created->rootDirectory().toStdString(), "project.starlight"
+    );
+    const kc::FileSystem fs;
+    ASSERT_TRUE(fs.writeFile(
+        path,
+        R"({"version":1,"name":"Demo","settings":{"activeScene":42,"other":true}})"
+    ));
+    auto project = Project::open(created->rootDirectory());
+    ASSERT_TRUE(project);
+    ASSERT_TRUE(project->settingsReadError());
+    EXPECT_EQ(
+        project->settingsReadError()->code(), kc::ErrorCode::invalidConfig
+    );
+    EXPECT_FALSE(project->settings().activeScene);
+    ASSERT_TRUE(project->setActiveScene(Str{"scenes/demo.scene"}));
+    EXPECT_FALSE(project->settingsReadError());
+    ASSERT_TRUE(fs.remove(path));
+    const auto missingMetadata = project->setActiveScene({});
+    ASSERT_FALSE(missingMetadata);
+    EXPECT_EQ(missingMetadata.error().code(), kc::ErrorCode::fileNotFound);
+    EXPECT_EQ(project->settings().activeScene, "scenes/demo.scene");
+    ASSERT_TRUE(
+        fs.writeFile(path, R"({"version":1,"name":"Demo","settings":[]})")
+    );
+    const auto malformed = Project::open(created->rootDirectory());
+    ASSERT_TRUE(malformed);
+    ASSERT_TRUE(malformed->settingsReadError());
+    EXPECT_EQ(
+        malformed->settingsReadError()->code(), kc::ErrorCode::invalidConfig
+    );
 }
 
 TEST(Project, PreservesAnOccupiedDestinationAndRejectsAnIncompleteWorkspace) {

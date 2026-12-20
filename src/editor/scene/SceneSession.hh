@@ -1,16 +1,20 @@
 #pragma once
 
 #include <QObject>
-#include <functional>
+#include <QScopedValueRollback>
+#include <initializer_list>
+#include <kcore/Concepts.hh>
+#include <memory>
 #include <utility>
 #include <vector>
 
-#include "DirectionalLightValues.hh"
 #include "SceneModelResources.hh"
-#include "TransformValues.hh"
 #include "models/ModelSource.hh"
 #include "starlight/core/Config.hh"
+#include "starlight/core/Core.hh"
+#include "starlight/scene/DirectionalLightValues.hh"
 #include "starlight/scene/Scene.hh"
+#include "starlight/scene/TransformValues.hh"
 
 namespace sl::editor {
 
@@ -21,13 +25,16 @@ class SceneSession final : public QObject {
 
    public:
     explicit SceneSession(
-        const Config::Renderer& limits = {},
+        f32 pointShadowNearPlane, const Config::Renderer& limits = {},
         Opt<SceneModelLoading> modelLoading = {}
     );
 
-    const Scene& scene() const { return m_scene; }
+    // The returned scene reference remains valid until the next scene
+    // replacement.
+    const Scene& scene() const { return *m_scene; }
+    u64 revision() const { return m_revision; }
     std::vector<EntityView> entities() const {
-        return m_scene.entitiesWith<>();
+        return scene().entitiesWith<>();
     }
     Opt<EntityView> selectedEntity() const;
 
@@ -44,6 +51,9 @@ class SceneSession final : public QObject {
 
     Opt<TransformValues> transformValues(EntityView entity) const;
     Result<void> setTransform(EntityView target, const TransformValues& values);
+    Result<void> setTransformComponent(
+        EntityView target, const Transform& transform
+    );
 
     Result<void> setPointLight(
         EntityView target, const PointLightComponent& light
@@ -54,6 +64,7 @@ class SceneSession final : public QObject {
     );
 
    signals:
+    void sceneEdited();
     void entitiesChanged();
     void selectionChanged();
     void componentsChanged();
@@ -62,23 +73,69 @@ class SceneSession final : public QObject {
     void directionalLightChanged();
 
    private:
+    friend class SceneDocument;
+
+    struct PreparedScene {
+        std::unique_ptr<Scene> scene;
+        u64 nextEntityNumber;
+    };
+
     enum class ModelEdit { add, replace };
+
+    struct SpatialComponents {
+        Opt<Transform> transform;
+        ModelRef model;
+        Opt<PointLightComponent> pointLight;
+
+        static SpatialComponents fromEntity(EntityView entity);
+        Result<void> ensureTransform();
+    };
+
+    Result<PreparedScene> prepareReplacement(std::unique_ptr<Scene> candidate);
+
+    // The document commits its association before observers see the new scene.
+    template <kc::Callable<void()> Commit, kc::Callable<void()> Notify>
+    void publishReplacement(
+        PreparedScene prepared, Commit&& commitDocument, Notify&& notifyDocument
+    ) {
+        log::expect(canReplaceScene());
+        const QScopedValueRollback publishing(m_publishingReplacement, true);
+
+        m_selection.reset();
+        m_scene = std::move(prepared.scene);
+        m_nextEntityNumber = prepared.nextEntityNumber;
+        ++m_revision;
+        commitDocument();
+
+        emit entitiesChanged();
+        emit selectionChanged();
+        notifyDocument();
+    }
 
     Result<void> assignModel(
         EntityView target, const ModelSource& source, ModelEdit edit
     );
-    Result<void> editComponents(
-        Entity entity, Opt<TransformValues> transform,
-        const std::function<void(EntityWriter&)>& edit = {}
-    );
 
-    Scene m_scene;
-    std::vector<std::pair<EntityView, TransformValues>> m_transforms;
-    std::vector<std::pair<EntityView, DirectionalLightValues>> m_directions;
+    Result<void> canEdit() const;
+    Result<void> canReplaceScene() const;
+
+    void notifyEdited(
+        std::initializer_list<void (SceneSession::*)()> notifications
+    );
+    Result<void> validateSpatialComponents(
+        const SpatialComponents& components
+    ) const;
+
+    std::unique_ptr<Scene> m_scene{std::make_unique<Scene>()};
+    u64 m_revision{};
+    bool m_preparingModel{};
+    bool m_notifyingEdit{};
+    bool m_publishingReplacement{};
     Opt<Entity> m_selection;
     Config::Renderer m_limits;
+    f32 m_pointShadowNearPlane;
     Opt<SceneModelResources> m_modelResources;
-    u64 m_nextName{1};
+    u64 m_nextEntityNumber{1};
 };
 
 }  // namespace sl::editor

@@ -1,6 +1,36 @@
 #include "SceneComponents.hh"
 
+#include <memory>
+
 namespace sl {
+
+Result<Transform> Transform::fromValues(const TransformValues& values) {
+    const auto matrix = values.matrix();
+    if (not matrix) {
+        return Error::unexpected(matrix.error());
+    }
+
+    Transform result{*matrix};
+    result.m_authoredValues = values;
+    return result;
+}
+
+Result<Transform> Transform::withPosition(Vec3f position) const {
+    if (not isFinite(position)) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Transform position must be finite"
+        );
+    }
+    if (m_authoredValues) {
+        auto values = *m_authoredValues;
+        values.position = position;
+        return fromValues(values);
+    }
+
+    auto matrix = m_entityToWorld;
+    matrix[3] = Vec4f{position, matrix[3].w};
+    return Transform{matrix};
+}
 
 PointLight PointLightComponent::atPosition(Vec3f position) const {
     return {
@@ -15,13 +45,23 @@ PointLight PointLightComponent::atPosition(Vec3f position) const {
 DirectionalLightComponent::DirectionalLightComponent(
     const DirectionalLight& light
 )
-    : m_light(std::make_shared<const DirectionalLight>(light)) {}
+    : DirectionalLightComponent(DirectionalLightValues::fromLight(light)) {}
+
+DirectionalLightComponent::DirectionalLightComponent(
+    const DirectionalLightValues& values
+)
+    : m_values(values),
+      m_light(
+          std::make_shared<const DirectionalLight>(DirectionalLight{
+              .directionTo = values.directionTo(), .intensity = values.intensity
+          })
+      ) {}
 
 namespace details {
 
 template <>
 Result<void> validateComponent(const Transform& component) {
-    if (not isFinite(component.entityToWorld)) {
+    if (not isFinite(component.entityToWorld())) {
         return invalidEntityOperation("Scene transform must be finite");
     }
     return {};

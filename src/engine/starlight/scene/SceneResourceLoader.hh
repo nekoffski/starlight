@@ -17,6 +17,8 @@ class SceneResourceLoader {
     explicit SceneResourceLoader(AssetSystem& assets, AssetLookup lookup = {})
         : m_assets(assets), m_lookup(std::move(lookup)) {}
 
+    bool isOnEngineThread() const;
+
     // Resolve against existing resources without changing them.
     Result<SceneResourceBatch> load(
         SceneResourceDescriptions descriptions, const SceneResources& existing

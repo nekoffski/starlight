@@ -16,6 +16,8 @@ namespace {
 const auto projectFileName = QStringLiteral("project.starlight");
 const auto versionKey = QStringLiteral("version");
 const auto nameKey = QStringLiteral("name");
+const auto settingsKey = QStringLiteral("settings");
+const auto activeSceneKey = QStringLiteral("activeScene");
 constexpr int projectVersion = 1;
 
 Result<QString> canonicalDirectory(const QString& path) {
@@ -36,8 +38,11 @@ Result<QString> canonicalDirectory(const QString& path) {
     return canonicalPath;
 }
 
-Result<void> writeProjectFile(const QString& path, const QString& name) {
-    const QJsonObject metadata{{versionKey, projectVersion}, {nameKey, name}};
+}  // namespace
+
+Result<void> Project::writeProjectFile(
+    const QString& path, const QJsonObject& metadata
+) {
     const auto bytes = QJsonDocument{metadata}.toJson();
     QSaveFile file{path};
     if (not file.open(QIODevice::WriteOnly) ||
@@ -50,7 +55,52 @@ Result<void> writeProjectFile(const QString& path, const QString& name) {
     return {};
 }
 
-}  // namespace
+Result<QJsonObject> Project::readProjectFile(const QString& path) {
+    const auto pathText = path.toStdString();
+    const QFileInfo info{path};
+    if (not info.exists() && not info.isSymLink()) {
+        return Error::unexpected(
+            kc::ErrorCode::fileNotFound, "Could not find project file '{}'.",
+            pathText
+        );
+    }
+    if (not info.isFile() || info.isSymLink()) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Project file '{}' must be a regular file in the project folder.",
+            pathText
+        );
+    }
+    QFile file{path};
+    if (not file.open(QIODevice::ReadOnly)) {
+        return Error::unexpected(
+            kc::ErrorCode::fileSystemError, "Could not read '{}'. {}", pathText,
+            file.errorString().toStdString()
+        );
+    }
+    const auto bytes = file.readAll();
+    if (file.error() != QFileDevice::NoError) {
+        return Error::unexpected(
+            kc::ErrorCode::fileSystemError, "Could not read '{}'. {}", pathText,
+            file.errorString().toStdString()
+        );
+    }
+    const auto metadata = QJsonDocument::fromJson(bytes).object();
+    const auto version = metadata.value(versionKey).toInteger();
+    if (version > 0 && version != projectVersion) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidConfig,
+            "Project file '{}' uses unsupported version {}.", pathText, version
+        );
+    }
+    const auto name = metadata.value(nameKey).toString().trimmed();
+    if (version != projectVersion || name.isEmpty()) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidConfig, "Invalid project file '{}'.", pathText
+        );
+    }
+    return metadata;
+}
 
 Project::Project(QString rootDirectory, QString name)
     : m_rootDirectory(std::move(rootDirectory)), m_name(std::move(name)) {}
@@ -121,8 +171,10 @@ Result<Project> Project::create(
         return failCreation(canonicalRoot.error());
     }
     // The marker makes the project visible to open only after setup succeeds.
-    const auto written =
-        writeProjectFile(root.filePath(projectFileName), projectName);
+    const auto written = writeProjectFile(
+        root.filePath(projectFileName),
+        QJsonObject{{versionKey, projectVersion}, {nameKey, projectName}}
+    );
     if (not written) {
         return failCreation(written.error());
     }
@@ -135,50 +187,60 @@ Result<Project> Project::open(const QString& rootDirectory) {
         return Error::unexpected(root.error());
     }
     const auto path = QDir{*root}.filePath(projectFileName);
-    const auto pathText = path.toStdString();
-    const QFileInfo info{path};
-    if (not info.exists() && not info.isSymLink()) {
-        return Error::unexpected(
-            kc::ErrorCode::fileNotFound, "Could not find project file '{}'.",
-            pathText
-        );
+    const auto metadata = readProjectFile(path);
+    if (not metadata) {
+        return Error::unexpected(metadata.error());
     }
-    if (not info.isFile() || info.isSymLink()) {
-        return Error::unexpected(
-            kc::ErrorCode::invalidArgument,
-            "Project file '{}' must be a regular file in the project folder.",
-            pathText
-        );
+
+    Project project{
+        std::move(*root), metadata->value(nameKey).toString().trimmed()
+    };
+    const auto settings = metadata->value(settingsKey);
+    const auto activeScene = settings.toObject().value(activeSceneKey);
+    if (not settings.isUndefined() && not settings.isObject()) {
+        project.m_settingsReadError = Error{
+            kc::ErrorCode::invalidConfig, "Project settings must be an object"
+        };
+    } else if (not activeScene.isUndefined()) {
+        if (not activeScene.isString() ||
+            activeScene.toString().contains(QChar::Null)) {
+            project.m_settingsReadError = Error{
+                kc::ErrorCode::invalidConfig,
+                "Project activeScene setting must be a scene path"
+            };
+        } else if (not activeScene.toString().isEmpty()) {
+            project.m_settings.activeScene =
+                activeScene.toString().toStdString();
+        }
     }
-    QFile file{path};
-    if (not file.open(QIODevice::ReadOnly)) {
-        return Error::unexpected(
-            kc::ErrorCode::fileSystemError, "Could not read '{}'. {}", pathText,
-            file.errorString().toStdString()
-        );
+    return project;
+}
+
+Result<void> Project::setActiveScene(Opt<Str> path) {
+    if (path && path->empty()) {
+        path.reset();
     }
-    const auto bytes = file.readAll();
-    if (file.error() != QFileDevice::NoError) {
-        return Error::unexpected(
-            kc::ErrorCode::fileSystemError, "Could not read '{}'. {}", pathText,
-            file.errorString().toStdString()
-        );
+    const auto metadataPath = QDir{m_rootDirectory}.filePath(projectFileName);
+    auto metadata = readProjectFile(metadataPath);
+    if (not metadata) {
+        return Error::unexpected(metadata.error());
     }
-    const auto metadata = QJsonDocument::fromJson(bytes).object();
-    const auto version = metadata.value(versionKey).toInteger();
-    if (version > 0 && version != projectVersion) {
-        return Error::unexpected(
-            kc::ErrorCode::invalidConfig,
-            "Project file '{}' uses unsupported version {}.", pathText, version
-        );
+
+    auto settings = metadata->value(settingsKey).toObject();
+    if (path) {
+        settings.insert(activeSceneKey, QString::fromStdString(*path));
+    } else {
+        settings.remove(activeSceneKey);
     }
-    auto name = metadata.value(nameKey).toString().trimmed();
-    if (version != projectVersion || name.isEmpty()) {
-        return Error::unexpected(
-            kc::ErrorCode::invalidConfig, "Invalid project file '{}'.", pathText
-        );
+    metadata->insert(settingsKey, settings);
+    const auto written = writeProjectFile(metadataPath, *metadata);
+    if (not written) {
+        return written;
     }
-    return Project{std::move(*root), std::move(name)};
+
+    m_settings.activeScene = std::move(path);
+    m_settingsReadError.reset();
+    return {};
 }
 
 }  // namespace sl::editor

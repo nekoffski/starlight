@@ -35,7 +35,7 @@ int ModelImportDemo::run(const kc::Path& input, const Opt<kc::Path>& output) {
         ModelImportDemo demo{app, window.window.id(), scene, *lantern};
         const int result = DemoRunner::loop(app, window, demo);
         if (result == 0 && output) {
-            if (auto saved = sceneSerializer.save(scene, *output); not saved) {
+            if (auto saved = SceneSerializer::save(scene, *output); not saved) {
                 log::error("Failed to save scene: {}", saved.error());
                 return 1;
             }

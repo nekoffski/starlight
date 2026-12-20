@@ -51,10 +51,16 @@ TransformRow::TransformRow(
         field->setAccessibleName(label + " " + letter);
         connect(field, &NumericField::dragStarted, this, [this] {
             m_start = m_value;
+            emit gestureStarted();
         });
-        connect(field, &NumericField::dragCancelled, this, [this] {
-            emit requested(m_start);
-        });
+        connect(
+            field, &NumericField::dragCancelled, this,
+            &TransformRow::gestureCancelled
+        );
+        connect(
+            field, &NumericField::dragFinished, this,
+            &TransformRow::gestureFinished
+        );
         connect(
             field, &NumericField::valueRequested, this,
             [this, axis](float value, bool dragging) {

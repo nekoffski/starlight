@@ -64,6 +64,8 @@ add_library(starlight STATIC
     "starlight/renderer/RendererCommandDispatcher.cpp"
     "starlight/renderer/RendererCommandSubmitter.cpp"
     # -- scene
+    "starlight/scene/DirectionalLightValues.cpp"
+    "starlight/scene/TransformValues.cpp"
     "starlight/scene/RenderRequestBuilder.cpp"
     "starlight/scene/Scene.cpp"
     "starlight/scene/SceneSerializer.cpp"

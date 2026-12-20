@@ -9,12 +9,16 @@ add_executable(starlight-editor-workspace-tests
     # -- project
     "Project.test.cpp"
     "ProjectAssets.test.cpp"
+    "ProjectScenes.test.cpp"
     # -- scene
+    "SceneDocument.test.cpp"
+    "SceneFileActions.test.cpp"
     "SceneSession.test.cpp"
     # -- viewport
     "ViewportCamera.test.cpp"
     # -- workspace
     "AssetsWidget.test.cpp"
+    "ScenesWidget.test.cpp"
     "NumericField.test.cpp"
     "Workspace.test.cpp"
 )

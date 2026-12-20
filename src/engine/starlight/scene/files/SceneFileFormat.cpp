@@ -1,6 +1,5 @@
 #include "SceneFileFormat.hh"
 
-#include <filesystem>
 #include <kcore/Random.hh>
 
 #include "JsonSceneFile.hh"
@@ -11,7 +10,9 @@ Result<SceneFileFormat> SceneFileFormat::forPath(const kc::Path& path) {
     static const SceneFileFormat formats[] = {
         {".scene", JsonSceneFile::decode, JsonSceneFile::encode}
     };
-    auto extension = std::filesystem::path{path.str()}.extension().string();
+    auto filename = path.filenameWithExtension();
+    const auto stem = path.filename();
+    auto extension = filename.substr(stem.size());
     for (auto& c : extension) {
         if (c >= 'A' && c <= 'Z') {
             c = static_cast<char>(c - 'A' + 'a');
@@ -40,7 +41,7 @@ Result<SceneValue> SceneFileFormat::read(const kc::Path& path) const {
 }
 
 Result<void> SceneFileFormat::write(
-    const kc::Path& path, const SceneValue& value
+    const kc::Path& path, const SceneValue& value, SceneWriteMode mode
 ) const {
     const auto bytes = encode(value);
     if (not bytes) {
@@ -63,7 +64,9 @@ Result<void> SceneFileFormat::write(
         result = closed;
     }
     if (result) {
-        result = fs.rename(temporary, path);
+        result = mode == SceneWriteMode::createNew
+                     ? fs.renameNoReplace(temporary, path)
+                     : fs.rename(temporary, path);
     }
     if (not result) {
         (void)fs.remove(temporary);

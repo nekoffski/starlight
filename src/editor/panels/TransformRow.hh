@@ -3,7 +3,7 @@
 #include <QWidget>
 #include <array>
 
-#include "scene/TransformValues.hh"
+#include "starlight/scene/TransformValues.hh"
 
 class QGridLayout;
 class QLabel;
@@ -27,6 +27,9 @@ class TransformRow final : public QWidget {
 
    signals:
     void requested(Vec3f value);
+    void gestureStarted();
+    void gestureCancelled();
+    void gestureFinished();
     void rejected(const QString& message);
 
    private:

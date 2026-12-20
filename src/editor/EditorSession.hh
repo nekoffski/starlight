@@ -6,6 +6,8 @@
 #include "EditorRenderResources.hh"
 #include "project/Project.hh"
 #include "project/ProjectAssets.hh"
+#include "project/ProjectScenes.hh"
+#include "scene/SceneDocument.hh"
 #include "scene/SceneSession.hh"
 
 class QSettings;
@@ -29,8 +31,10 @@ class EditorSession final {
 
     Project m_project;
     ProjectAssets m_assets;
+    ProjectScenes m_scenes;
     std::unique_ptr<Application> m_engine;
     SceneSession m_scene;
+    SceneDocument m_document;
     Opt<EditorRenderResources> m_renderResources;
     QTimer m_frameTimer;
     std::unique_ptr<MainWindow> m_window;

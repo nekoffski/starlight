@@ -18,7 +18,8 @@ namespace editor {
 class EditorRenderResources final {
    public:
     static Result<EditorRenderResources> create(
-        AssetSystem& assets, const Str& modelShaderPath
+        AssetSystem& assets, const Str& modelShaderPath,
+        f32 pointShadowNearPlane
     );
 
     EditorRenderResources(EditorRenderResources&&) = default;

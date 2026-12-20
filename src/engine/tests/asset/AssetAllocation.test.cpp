@@ -115,7 +115,7 @@ TEST(SceneAllocation, CommitsEntityTransactionWithoutAllocatingAfterStaging) {
 
     EXPECT_FALSE(allocationAttempted);
     ASSERT_TRUE(result);
-    EXPECT_EQ(entity->get<Transform>().entityToWorld, moved);
+    EXPECT_EQ(entity->get<Transform>().entityToWorld(), moved);
     EXPECT_EQ(entity->get<Name>().get(), "Lantern");
     EXPECT_TRUE(scene.entitiesWith<PointLightComponent>().empty());
 }

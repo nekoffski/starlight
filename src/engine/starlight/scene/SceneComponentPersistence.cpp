@@ -1,6 +1,9 @@
 #include "SceneComponentPersistence.hh"
 
 #include <algorithm>
+#include <typeindex>
+#include <utility>
+#include <vector>
 
 #include "files/SceneField.hh"
 
@@ -16,6 +19,7 @@ struct PendingModel {
 struct ResourceBindings {
     const SceneResourceDescriptions& descriptions;
     std::vector<PendingModel> models;
+    i64 version;
 };
 
 struct ComponentRule {
@@ -23,43 +27,67 @@ struct ComponentRule {
     std::type_index type;
     Result<void> (*read)(const SceneField&, Entity, ResourceBindings&);
     Result<SceneValue> (*write)(EntityView, const SceneResources&);
+
+    template <class T, auto readValue, auto writeValue>
+    static ComponentRule make(Str key);
 };
 
-template <class T, auto read, auto write>
-ComponentRule component(Str key) {
+template <class T, auto readValue, auto writeValue>
+ComponentRule ComponentRule::make(Str key) {
     return {
         std::move(key), typeid(T),
-        [](const SceneField& field, Entity entity, ResourceBindings&) {
-            return entity.add<T>(read(field));
+        [](const SceneField& field, Entity entity,
+           ResourceBindings& pending) -> Result<void> {
+            Result<T> value = readValue(field, pending.version);
+            if (not value) {
+                return Error::unexpected(value.error());
+            }
+            return entity.add<T>(std::move(*value));
         },
         [](EntityView entity, const SceneResources&) -> Result<SceneValue> {
-            return write(entity.get<T>());
+            return writeValue(entity.get<T>());
         }
     };
 }
 
 const ComponentRule rules[] = {
-    component<
-        Name, [](const SceneField& field) { return Name{field.text()}; },
+    ComponentRule::make<
+        Name, [](const SceneField& field, i64) { return Name{field.text()}; },
         [](const Name& name) { return name.get(); }>("name"),
-    component<
+    ComponentRule::make<
         Tag<Str>,
-        [](const SceneField& field) { return Tag<Str>{field.text()}; },
+        [](const SceneField& field, i64) { return Tag<Str>{field.text()}; },
         [](const Tag<Str>& tag) { return tag.get(); }>("tag"),
-    component<
+    ComponentRule::make<
         Transform,
-        [](const SceneField& field) {
-            field.only({"entityToWorld"});
-            return Transform{field["entityToWorld"].matrix()};
+        [](const SceneField& field, i64 version) -> Result<Transform> {
+            if (version == 1 || field.has("entityToWorld")) {
+                field.only({"entityToWorld"});
+                return Transform{field["entityToWorld"].matrix()};
+            }
+            field.only({"position", "rotationDegrees", "scale"});
+            return Transform::fromValues(
+                {.position = field["position"].vec3(),
+                 .rotationDegrees = field["rotationDegrees"].vec3(),
+                 .scale = field["scale"].vec3()}
+            );
         },
         [](const Transform& transform) {
+            if (const auto& values = transform.authoredValues()) {
+                return SceneObject{
+                    {"position", SceneField::encode(values->position)},
+                    {"rotationDegrees",
+                     SceneField::encode(values->rotationDegrees)},
+                    {"scale", SceneField::encode(values->scale)}
+                };
+            }
             return SceneObject{
-                {"entityToWorld", SceneField::encode(transform.entityToWorld)}
+                {"entityToWorld", SceneField::encode(transform.entityToWorld())}
             };
         }>("transform"),
-    component<
+    ComponentRule::make<
         PointLightComponent,
-        [](const SceneField& field) {
+        [](const SceneField& field, i64) {
             field.only({"color", "intensity", "range", "castsShadows"});
             return PointLightComponent{
                 .color = field["color"].vec3(),
@@ -76,20 +104,38 @@ const ComponentRule rules[] = {
                 {"castsShadows", light.castsShadows}
             };
         }>("pointLight"),
-    component<
+    ComponentRule::make<
         DirectionalLightComponent,
-        [](const SceneField& field) {
-            field.only({"directionTo", "intensity"});
-            return DirectionalLight{
+        [](const SceneField& field,
+           i64 version) -> Result<DirectionalLightComponent> {
+            const DirectionalLight light{
                 .directionTo = field["directionTo"].vec3(),
                 .intensity = field["intensity"].number()
             };
+            if (version == 1) {
+                field.only({"directionTo", "intensity"});
+                return DirectionalLightComponent{light};
+            }
+            field.only(
+                {"directionTo", "intensity", "azimuthDegrees",
+                 "elevationDegrees"}
+            );
+            const auto values = DirectionalLightValues::fromLightAndAngles(
+                light, field["azimuthDegrees"].number(),
+                field["elevationDegrees"].number()
+            );
+            if (not values) {
+                return Error::unexpected(values.error());
+            }
+            return DirectionalLightComponent{*values};
         },
         [](const DirectionalLightComponent& component) {
             const auto light = component.light();
             return SceneObject{
                 {"directionTo", SceneField::encode(light->directionTo)},
-                {"intensity", light->intensity}
+                {"intensity", light->intensity},
+                {"azimuthDegrees", component.values().azimuthDegrees()},
+                {"elevationDegrees", component.values().elevationDegrees()}
             };
         }>("directionalLight"),
     {"model", typeid(ModelComponent),
@@ -114,10 +160,10 @@ const ComponentRule rules[] = {
 }  // namespace
 
 Result<void> SceneComponentPersistence::restoreEntities(
-    Scene& scene, const SceneResourceLoader& loader,
-    SceneResourceDescriptions resources, const SceneArray& entities
+    Scene& scene, const SceneResourceLoader* loader,
+    SceneResourceDescriptions resources, const SceneArray& entities, i64 version
 ) {
-    ResourceBindings pending{resources, {}};
+    ResourceBindings pending{resources, {}, version};
     for (size_t i = 0; i < entities.size(); ++i) {
         Result<void> status;
         const SceneField item{
@@ -148,7 +194,16 @@ Result<void> SceneComponentPersistence::restoreEntities(
             return status;
         }
     }
-    auto batch = loader.load(std::move(resources), scene.resources());
+    if (resources.empty()) {
+        return {};
+    }
+    if (not loader) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Scene resources require an asset system"
+        );
+    }
+    auto batch = loader->load(std::move(resources), scene.resources());
     if (not batch) {
         return Error::unexpected(batch.error());
     }

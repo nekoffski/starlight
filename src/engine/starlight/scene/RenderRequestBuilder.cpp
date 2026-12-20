@@ -131,14 +131,14 @@ RenderRequestBuilder& RenderRequestBuilder::setScene(const Scene& scene) {
         const auto& transform = entity.get<Transform>();
         const auto& light = entity.get<PointLightComponent>();
         snapshot.pointLights.push_back(
-            light.atPosition(Vec3f{transform.entityToWorld[3]})
+            light.atPosition(Vec3f{transform.entityToWorld()[3]})
         );
     }
 
     for (const auto& entity : scene.entitiesWith<Transform, ModelComponent>()) {
         models.push_back({
             .model = entity.get<ModelComponent>().model,
-            .modelToWorld = entity.get<Transform>().entityToWorld,
+            .modelToWorld = entity.get<Transform>().entityToWorld(),
         });
     }
 

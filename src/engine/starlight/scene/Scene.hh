@@ -15,6 +15,7 @@ using SceneBackground = std::variant<ClearBackground, Skybox>;
 class Scene : public kc::NonCopyable, public kc::NonMovable {
    public:
     ~Scene();
+    bool isOnEngineThread() const { return m_registry->isOnEngineThread(); }
 
     // Publish a ready batch together. Existing entries and attachment
     // dependencies must agree with the scene.

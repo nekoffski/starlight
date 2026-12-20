@@ -17,10 +17,14 @@
 #include "ModelFixture.hh"
 #include "ShaderFixture.hh"
 #include "panels/InspectorWidget.hh"
+#include "project/Project.hh"
 #include "project/ProjectAssets.hh"
+#include "project/ProjectScenes.hh"
+#include "scene/SceneDocument.hh"
 #include "scene/SceneSession.hh"
 #include "starlight/app/Application.hh"
 #include "starlight/platform/metal/MetalRenderSurfaceProvider.hh"
+#include "starlight/scene/SceneSerializer.hh"
 #include "viewport/ViewportCamera.hh"
 
 @interface ModelReadbackLayer : CAMetalLayer
@@ -192,15 +196,18 @@ TEST(ModelViewport, RendersAuthoredModelsAndTransformChanges) {
     ASSERT_TRUE(binary && relative);
 
     Application application{config};
-    const auto resources =
-        EditorRenderResources::create(application.assets(), test::testModelShader);
+    constexpr f32 pointShadowNearPlane = 0.1f;
+    const auto resources = EditorRenderResources::create(
+        application.assets(), test::testModelShader, pointShadowNearPlane
+    );
     ASSERT_TRUE(resources) << resources.error().message();
     SceneSession session{
-        config.renderer, SceneModelLoading{
-                             application.assets(),
-                             [&catalog](const AssetGuid& guid) { return catalog.resolve(guid); },
-                             test::testModelShader
-                         }
+        pointShadowNearPlane, config.renderer,
+        SceneModelLoading{
+            application.assets(),
+            [&catalog](const AssetGuid& guid) { return catalog.resolve(guid); },
+            test::testModelShader
+        }
     };
     ViewportCamera camera;
     const auto empty = drawAndRead(application, session.scene(), camera, *resources);
@@ -318,7 +325,32 @@ TEST(ModelViewport, RendersAuthoredModelsAndTransformChanges) {
         ASSERT_TRUE(session.addComponent(ComponentKind::pointLight));
         ASSERT_TRUE(session.setPointLight(*session.selectedEntity(), point));
     }
-    ASSERT_TRUE(drawAndRead(application, session.scene(), camera, *resources));
+    const auto beforeSave = drawAndRead(application, session.scene(), camera, *resources);
+    ASSERT_TRUE(beforeSave);
+
+    auto project = Project::create(directory.path(), "Scene project");
+    ASSERT_TRUE(project);
+    ProjectScenes scenes{project->rootDirectory().toStdString()};
+    SceneDocument document(
+        *project, scenes, session,
+        SceneSerializer{application.assets(), [&catalog](const AssetGuid& guid) {
+                            return catalog.resolve(guid);
+                        }}
+    );
+    ASSERT_TRUE(
+        document.saveAs(document.revision(), {"scenes/model.scene", SceneWriteMode::createNew})
+    );
+    ASSERT_TRUE(document.newScene({document.revision()}));
+    const auto blank = drawAndRead(application, session.scene(), camera, *resources);
+    ASSERT_TRUE(blank);
+    EXPECT_GT(blank->differentPixels(*beforeSave), minimumModelPixels);
+    ASSERT_TRUE(document.openScene("scenes/model.scene", {document.revision()}));
+    const auto reopened = drawAndRead(application, session.scene(), camera, *resources);
+    ASSERT_TRUE(reopened);
+    EXPECT_EQ(reopened->differentPixels(*beforeSave), 0u);
+    const auto expired = modelEntity.read<ModelComponent>();
+    ASSERT_FALSE(expired);
+    EXPECT_EQ(expired.error().code(), kc::ErrorCode::invalidArgument);
 }
 
 }  // namespace

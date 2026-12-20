@@ -11,8 +11,9 @@ namespace sl::details {
 class SceneComponentPersistence : public kc::StaticClass {
    public:
     static Result<void> restoreEntities(
-        Scene& scene, const SceneResourceLoader& loader,
-        SceneResourceDescriptions resources, const SceneArray& entities
+        Scene& scene, const SceneResourceLoader* loader,
+        SceneResourceDescriptions resources, const SceneArray& entities,
+        i64 version
     );
     static Result<SceneArray> captureEntities(const Scene& scene);
 };

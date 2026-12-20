@@ -45,12 +45,16 @@ Result<void> LanternControls::handle(const KeyPressedEvent& event) const {
     }
 
     if (key == Key::space) {
-        auto transform = m_lantern.get<Transform>();
-        auto& x = transform.entityToWorld[3].x;
-        x = -x;
-        const auto r = m_lantern.set(transform);
+        const auto transform = m_lantern.get<Transform>();
+        auto position = Vec3f(transform.entityToWorld()[3]);
+        position.x = -position.x;
+        const auto moved = transform.withPosition(position);
+        if (not moved) {
+            return Error::unexpected(moved.error());
+        }
+        const auto r = m_lantern.set(*moved);
         if (r) {
-            log::info("Lantern moved to x={:.2f}", x);
+            log::info("Lantern moved to x={:.2f}", position.x);
         }
         return r;
     }

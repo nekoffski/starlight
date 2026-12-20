@@ -3,7 +3,7 @@
 #include "starlight/core/Error.hh"
 #include "starlight/math/Math.hh"
 
-namespace sl::editor {
+namespace sl {
 
 struct TransformValues {
     Vec3f position{0.0f};
@@ -11,7 +11,8 @@ struct TransformValues {
     Vec3f scale{1.0f};
 
     Result<Mat4f> matrix() const;
+    static Result<TransformValues> fromMatrix(const Mat4f& matrix);
     bool operator==(const TransformValues&) const = default;
 };
 
-}  // namespace sl::editor
+}  // namespace sl

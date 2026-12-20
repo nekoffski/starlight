@@ -4,6 +4,7 @@
 
 #include <QTemporaryDir>
 #include <kcore/io/FileSystem.hh>
+#include <kcore/serialization/Json.hh>
 #include <limits>
 #include <memory>
 #include <utility>
@@ -13,7 +14,10 @@
 #include "ModelFixture.hh"
 #include "ShaderFixture.hh"
 #include "TestAssetRenderer.hh"
+#include "project/Project.hh"
 #include "project/ProjectAssets.hh"
+#include "project/ProjectScenes.hh"
+#include "scene/SceneDocument.hh"
 #include "starlight/asset/AssetSystem.hh"
 #include "starlight/renderer/lighting/ForwardLighting.hh"
 #include "starlight/scene/RenderRequestBuilder.hh"
@@ -22,8 +26,45 @@
 namespace sl::editor {
 namespace {
 
+constexpr f32 defaultNearPlane = ForwardPointShadowSettings{}.nearPlane;
+
+TEST(SceneSession, AdvancesRevisionOnlyForCommittedChanges) {
+    SceneSession session{defaultNearPlane};
+    std::vector<u64> edits;
+    QObject::connect(&session, &SceneSession::sceneEdited, [&] {
+        edits.push_back(session.revision());
+    });
+    QObject::connect(&session, &SceneSession::entitiesChanged, [&] {
+        EXPECT_EQ(session.revision(), 1u);
+        EXPECT_EQ(session.entities().size(), 1u);
+    });
+    ASSERT_TRUE(session.addEntity());
+    ASSERT_TRUE(session.selectedEntity());
+    const auto target = *session.selectedEntity();
+    ASSERT_TRUE(session.selectEntity({}));
+    ASSERT_TRUE(session.selectEntity(target));
+    EXPECT_EQ(session.revision(), 1u);
+    ASSERT_TRUE(session.addComponent(ComponentKind::pointLight));
+    ASSERT_TRUE(session.addComponent(ComponentKind::directionalLight));
+    ASSERT_TRUE(session.setTransform(target, {}));
+    ASSERT_TRUE(
+        session.setPointLight(target, target.get<PointLightComponent>())
+    );
+    const auto zeroScale = session.setTransform(target, {.scale = {0, 1, 1}});
+    ASSERT_FALSE(zeroScale);
+    EXPECT_EQ(zeroScale.error().code(), kc::ErrorCode::invalidArgument);
+    EXPECT_EQ(session.revision(), 3u);
+    auto direction = session.directionalLightValues(target);
+    ASSERT_TRUE(direction);
+    ASSERT_TRUE(direction->setAnglesDegrees(73, 90));
+    ASSERT_TRUE(session.setDirectionalLight(target, *direction));
+    ASSERT_TRUE(session.setDirectionalLight(target, *direction));
+    ASSERT_TRUE(session.setTransform(target, {.rotationDegrees = {360, 0, 0}}));
+    EXPECT_EQ(edits, (std::vector<u64>{1, 2, 3, 4, 5}));
+}
+
 TEST(SceneSession, PreservesAuthoredDirectionsAndImmutableRequests) {
-    SceneSession session;
+    SceneSession session{defaultNearPlane};
     ASSERT_TRUE(session.addEntity());
     const auto entity = *session.selectedEntity();
     const auto missing = session.setDirectionalLight(entity, {});
@@ -68,14 +109,18 @@ TEST(SceneSession, PreservesAuthoredDirectionsAndImmutableRequests) {
     EXPECT_EQ(session.directionalLightValues(entity)->intensity, 3);
 }
 
-TEST(SceneSession, ValidatesShadowProjectionBeforePublishingPointOrTransform) {
-    SceneSession session;
+TEST(
+    SceneSession,
+    ValidatesConfiguredShadowProjectionBeforePublishingPointOrTransform
+) {
+    constexpr f32 nearPlane = 0.25f;
+    SceneSession session{nearPlane};
     ASSERT_TRUE(session.addEntity());
     const auto entity = *session.selectedEntity();
     EXPECT_FALSE(session.setPointLight(entity, {}));
     ASSERT_TRUE(session.addComponent(ComponentKind::pointLight));
     auto light = entity.get<PointLightComponent>();
-    light.range = ForwardPointShadowSettings{}.nearPlane;
+    light.range = nearPlane;
     ASSERT_TRUE(session.setPointLight(entity, light));
     const auto before =
         RenderRequestBuilder{}.setScene(session.scene()).build();
@@ -87,14 +132,14 @@ TEST(SceneSession, ValidatesShadowProjectionBeforePublishingPointOrTransform) {
     EXPECT_FALSE(entity.get<PointLightComponent>().castsShadows);
     light.range = 2;
     ASSERT_TRUE(session.setPointLight(entity, light));
-    light.range = 0.01f;
+    light.range = 0.1f;
     EXPECT_FALSE(session.setPointLight(entity, light));
     EXPECT_EQ(entity.get<PointLightComponent>().range, 2);
     TransformValues values;
     values.position.x = std::numeric_limits<f32>::max();
     EXPECT_FALSE(session.setTransform(entity, values));
     EXPECT_EQ(session.transformValues(entity), TransformValues{});
-    EXPECT_EQ(entity.get<Transform>().entityToWorld, Mat4f(1));
+    EXPECT_EQ(entity.get<Transform>().entityToWorld(), Mat4f(1));
     values.position = {1, 2, 3};
     ASSERT_TRUE(session.setTransform(entity, values));
     const auto after = RenderRequestBuilder{}.setScene(session.scene()).build();
@@ -109,7 +154,7 @@ TEST(SceneSession, ValidatesShadowProjectionBeforePublishingPointOrTransform) {
 }
 
 TEST(SceneSession, StartsEmptyAndAddsIdentityTransforms) {
-    SceneSession session;
+    SceneSession session{defaultNearPlane};
     EXPECT_TRUE(session.entities().empty());
     EXPECT_FALSE(session.selectedEntity());
     EXPECT_TRUE(
@@ -125,7 +170,7 @@ TEST(SceneSession, StartsEmptyAndAddsIdentityTransforms) {
     ASSERT_TRUE(first);
     EXPECT_FALSE(first->read<Transform>());
     ASSERT_TRUE(session.addComponent(ComponentKind::transform));
-    EXPECT_EQ(first->get<Transform>().entityToWorld, Mat4f{1.0f});
+    EXPECT_EQ(first->get<Transform>().entityToWorld(), Mat4f{1.0f});
     const auto duplicate = session.addComponent(ComponentKind::transform);
     ASSERT_FALSE(duplicate);
     EXPECT_EQ(duplicate.error().code(), kc::ErrorCode::invalidArgument);
@@ -134,13 +179,13 @@ TEST(SceneSession, StartsEmptyAndAddsIdentityTransforms) {
     const auto second = session.selectedEntity();
     ASSERT_TRUE(second);
     ASSERT_TRUE(session.addComponent(ComponentKind::pointLight));
-    EXPECT_EQ(second->get<Transform>().entityToWorld, Mat4f{1.0f});
+    EXPECT_EQ(second->get<Transform>().entityToWorld(), Mat4f{1.0f});
     EXPECT_TRUE(second->read<PointLightComponent>());
-    EXPECT_EQ(first->get<Transform>().entityToWorld, Mat4f{1.0f});
+    EXPECT_EQ(first->get<Transform>().entityToWorld(), Mat4f{1.0f});
 }
 
 TEST(SceneSession, CommitsAuthoredTransformValuesWithTheSceneMatrix) {
-    SceneSession session;
+    SceneSession session{defaultNearPlane};
     ASSERT_TRUE(session.addEntity());
     ASSERT_TRUE(session.selectedEntity());
     const auto first = *session.selectedEntity();
@@ -158,7 +203,7 @@ TEST(SceneSession, CommitsAuthoredTransformValuesWithTheSceneMatrix) {
     };
     ASSERT_TRUE(session.setTransform(first, values));
     EXPECT_EQ(session.transformValues(first), values);
-    const auto matrix = first.get<Transform>().entityToWorld;
+    const auto matrix = first.get<Transform>().entityToWorld();
     const auto point = matrix * Vec4f{1, 0, 0, 1};
     EXPECT_NEAR(point.x, 2.0f, 1.0e-5f);
     EXPECT_NEAR(point.y, 1.0f, 1.0e-5f);
@@ -169,7 +214,14 @@ TEST(SceneSession, CommitsAuthoredTransformValuesWithTheSceneMatrix) {
     const auto zeroScale = session.setTransform(first, invalid);
     ASSERT_FALSE(zeroScale);
     EXPECT_EQ(zeroScale.error().code(), kc::ErrorCode::invalidArgument);
-    EXPECT_EQ(first.get<Transform>().entityToWorld, matrix);
+    EXPECT_EQ(first.get<Transform>().entityToWorld(), matrix);
+    EXPECT_EQ(session.transformValues(first), values);
+
+    invalid = values;
+    invalid.scale.x = 1e-39f;
+    const auto tinyScale = session.setTransform(first, invalid);
+    ASSERT_FALSE(tinyScale);
+    EXPECT_EQ(tinyScale.error().code(), kc::ErrorCode::invalidArgument);
     EXPECT_EQ(session.transformValues(first), values);
 
     invalid = values;
@@ -177,7 +229,7 @@ TEST(SceneSession, CommitsAuthoredTransformValuesWithTheSceneMatrix) {
     const auto infiniteRotation = session.setTransform(first, invalid);
     ASSERT_FALSE(infiniteRotation);
     EXPECT_EQ(infiniteRotation.error().code(), kc::ErrorCode::invalidArgument);
-    EXPECT_EQ(first.get<Transform>().entityToWorld, matrix);
+    EXPECT_EQ(first.get<Transform>().entityToWorld(), matrix);
     EXPECT_EQ(session.transformValues(first), values);
 
     ASSERT_TRUE(session.addEntity());
@@ -190,13 +242,13 @@ TEST(SceneSession, CommitsAuthoredTransformValuesWithTheSceneMatrix) {
     EXPECT_EQ(unselected.error().code(), kc::ErrorCode::invalidArgument);
     ASSERT_TRUE(session.selectEntity(first));
     EXPECT_EQ(session.transformValues(first), values);
-    EXPECT_EQ(first.get<Transform>().entityToWorld, matrix);
+    EXPECT_EQ(first.get<Transform>().entityToWorld(), matrix);
 }
 
 TEST(SceneSession, RejectsUnavailableComponentsWithoutLeavingPartialEdits) {
     Config::Renderer limits;
     limits.maxPointLights = 1;
-    SceneSession session{limits};
+    SceneSession session{defaultNearPlane, limits};
     ASSERT_TRUE(session.addEntity());
     ASSERT_TRUE(session.addComponent(ComponentKind::pointLight));
     ASSERT_TRUE(session.addEntity());
@@ -265,7 +317,7 @@ TEST_F(SceneModels, SharesProjectModelsAndRetiresOnlyTheLastAssignment) {
         lookupOrder.push_back(++sequence);
         return resolve(guid);
     };
-    SceneSession session{{}, std::move(parameters)};
+    SceneSession session{defaultNearPlane, {}, std::move(parameters)};
     ASSERT_TRUE(session.addEntity());
     ASSERT_TRUE(session.selectedEntity());
     const auto first = *session.selectedEntity();
@@ -293,14 +345,12 @@ TEST_F(SceneModels, SharesProjectModelsAndRetiresOnlyTheLastAssignment) {
     EXPECT_EQ(
         second.get<ModelComponent>().model, first.get<ModelComponent>().model
     );
-    EXPECT_EQ(second.get<Transform>().entityToWorld, Mat4f{1.0f});
+    EXPECT_EQ(second.get<Transform>().entityToWorld(), Mat4f{1.0f});
     EXPECT_TRUE(
         first.get<ModelComponent>().model->nodes().front().name.empty()
     );
     const auto output = kc::Path::join(config.paths.assets, "result.scene");
-    const auto saved = SceneSerializer{*assets, loading().lookup}.save(
-        session.scene(), output
-    );
+    const auto saved = SceneSerializer::save(session.scene(), output);
     ASSERT_TRUE(saved) << saved.error().message();
     const auto file = kc::FileSystem{}.readFile(output);
     ASSERT_TRUE(file);
@@ -312,7 +362,14 @@ TEST_F(SceneModels, SharesProjectModelsAndRetiresOnlyTheLastAssignment) {
     EXPECT_EQ(session.transformValues(first), authored);
     EXPECT_TRUE(session.scene().resources().findModel(entry->guid));
     ASSERT_TRUE(session.selectEntity(second));
+    const auto revision = session.revision();
+    QObject::connect(&session, &SceneSession::componentsChanged, [&] {
+        EXPECT_EQ(session.revision(), revision + 1);
+        EXPECT_FALSE(session.scene().resources().findModel(entry->guid));
+    });
     ASSERT_TRUE(session.setModel(second, PrimitiveShape::sphere));
+    ASSERT_TRUE(session.setModel(second, PrimitiveShape::sphere));
+    EXPECT_EQ(session.revision(), revision + 1);
     EXPECT_FALSE(session.scene().resources().findModel(entry->guid));
     EXPECT_EQ(session.scene().resources().descriptions().size(), 2u);
     EXPECT_EQ(session.modelSource(first), ModelSource{PrimitiveShape::cube});
@@ -324,6 +381,102 @@ TEST_F(SceneModels, SharesProjectModelsAndRetiresOnlyTheLastAssignment) {
     EXPECT_EQ(*sphere, second.get<ModelComponent>().model);
     EXPECT_EQ((*cube)->nodes().front().name, "Cube");
     EXPECT_EQ((*sphere)->nodes().front().name, "Sphere");
+}
+
+TEST_F(
+    SceneModels,
+    OpensProjectModelsInTheSameSessionAndRejectsStaleLookupDecisions
+) {
+    ASSERT_TRUE(test::ModelFixture::write(projectFile("ship/ship.gltf")));
+    catalog->refresh();
+    const auto entry = catalog->findByPath("ship/ship.gltf");
+    ASSERT_TRUE(entry);
+    auto project = Project::create(directory.path(), "Document");
+    ASSERT_TRUE(project);
+    ProjectScenes scenes{project->rootDirectory().toStdString()};
+    SceneSession session{defaultNearPlane, {}, loading()};
+    bool editDuringLookup = false;
+    bool attemptedReplacement = false;
+    SceneDocument* current = nullptr;
+    auto lookup = [&](const AssetGuid& guid) -> Result<kc::Path> {
+        if (editDuringLookup) {
+            editDuringLookup = false;
+            EXPECT_TRUE(session.addEntity());
+            const auto replacement = current->newScene(
+                {current->revision(), UnsavedChanges::discard}
+            );
+            EXPECT_FALSE(replacement);
+            if (not replacement) {
+                EXPECT_EQ(
+                    replacement.error().code(), kc::ErrorCode::invalidArgument
+                );
+            }
+            attemptedReplacement = true;
+        }
+        return catalog->resolve(guid);
+    };
+    SceneDocument document(
+        *project, scenes, session, SceneSerializer{*assets, lookup}
+    );
+    current = &document;
+    ASSERT_TRUE(session.addEntity());
+    ASSERT_TRUE(session.selectedEntity());
+    const auto first = *session.selectedEntity();
+    ASSERT_TRUE(session.addModel(first, entry->guid));
+    ASSERT_TRUE(session.addEntity());
+    ASSERT_TRUE(session.selectedEntity());
+    ASSERT_TRUE(
+        session.addModel(*session.selectedEntity(), PrimitiveShape::cube)
+    );
+    ASSERT_TRUE(document.saveAs(
+        document.revision(), {"scenes/models.scene", SceneWriteMode::createNew}
+    ));
+    ASSERT_TRUE(document.newScene({document.revision()}));
+    const auto expired = first.read<ModelComponent>();
+    ASSERT_FALSE(expired);
+    EXPECT_EQ(expired.error().code(), kc::ErrorCode::invalidArgument);
+    editDuringLookup = true;
+    const auto staleOpen =
+        document.openScene("scenes/models.scene", {document.revision()});
+    ASSERT_FALSE(staleOpen);
+    EXPECT_EQ(staleOpen.error().code(), kc::ErrorCode::invalidArgument);
+    EXPECT_TRUE(attemptedReplacement);
+    EXPECT_TRUE(document.isDirty());
+    EXPECT_EQ(session.entities().size(), 1u);
+    ASSERT_TRUE(document.openScene(
+        "scenes/models.scene", {document.revision(), UnsavedChanges::discard}
+    ));
+    ASSERT_EQ(session.entities().size(), 2u);
+    EXPECT_EQ(
+        session.modelSource(session.entities().front()),
+        ModelSource{entry->guid}
+    );
+    EXPECT_EQ(
+        session.modelSource(session.entities().back()),
+        ModelSource{PrimitiveShape::cube}
+    );
+    EXPECT_FALSE(document.isDirty());
+
+    const auto invalid = SceneSerializer{*assets, lookup}.load(
+        kc::Path::join(
+            project->rootDirectory().toStdString(), "scenes/models.scene"
+        )
+    );
+    ASSERT_TRUE(invalid);
+    const auto models = (*invalid)->entitiesWith<ModelComponent>();
+    ASSERT_EQ(models.size(), 2u);
+    ASSERT_TRUE(models.front().remove<Transform>());
+    ASSERT_TRUE((SceneSerializer::save(
+        **invalid,
+        kc::Path::join(
+            project->rootDirectory().toStdString(), "scenes/bad.scene"
+        )
+    )));
+    const auto before = document.revision();
+    const auto rejected = document.openScene("scenes/bad.scene", {before});
+    ASSERT_FALSE(rejected);
+    EXPECT_EQ(rejected.error().code(), kc::ErrorCode::invalidArgument);
+    EXPECT_EQ(document.revision(), before);
 }
 
 TEST_F(SceneModels, RejectsMissingInvalidAndFailedModelsAndAllowsRetry) {
@@ -338,7 +491,7 @@ TEST_F(SceneModels, RejectsMissingInvalidAndFailedModelsAndAllowsRetry) {
     const auto invalid = catalog->findByPath("invalid.glb");
     const auto missing = catalog->findByPath("missing/missing.gltf");
     ASSERT_TRUE(valid && invalid && missing);
-    SceneSession session{{}, loading()};
+    SceneSession session{defaultNearPlane, {}, loading()};
     ASSERT_TRUE(session.addEntity());
     ASSERT_TRUE(session.selectedEntity());
     const auto entity = *session.selectedEntity();
@@ -357,13 +510,13 @@ TEST_F(SceneModels, RejectsMissingInvalidAndFailedModelsAndAllowsRetry) {
     }
 
     ASSERT_TRUE(session.addModel(entity, PrimitiveShape::cube));
-    const auto matrix = entity.get<Transform>().entityToWorld;
+    const auto matrix = entity.get<Transform>().entityToWorld();
     renderer.failNextPrimitive();
     const auto failedUpload = session.setModel(entity, valid->guid);
     ASSERT_FALSE(failedUpload);
     EXPECT_EQ(failedUpload.error().code(), ErrorCode::deviceOperationFailed);
     EXPECT_EQ(session.modelSource(entity), ModelSource{PrimitiveShape::cube});
-    EXPECT_EQ(entity.get<Transform>().entityToWorld, matrix);
+    EXPECT_EQ(entity.get<Transform>().entityToWorld(), matrix);
     EXPECT_EQ(session.scene().resources().descriptions().size(), 1u);
     ASSERT_TRUE(session.setModel(entity, valid->guid));
     EXPECT_EQ(session.modelSource(entity), ModelSource{valid->guid});
@@ -382,23 +535,83 @@ TEST_F(SceneModels, RejectsMissingInvalidAndFailedModelsAndAllowsRetry) {
     EXPECT_TRUE(entity.read<ModelComponent>());
 }
 
+TEST_F(SceneModels, ValidatesTheProposedModelTogetherWithItsTransform) {
+    const auto modelFile = projectFile("scaled/model.gltf");
+    ASSERT_TRUE(test::ModelFixture::write(modelFile));
+    const kc::FileSystem fs;
+    const auto bytes = fs.readFile(modelFile);
+    ASSERT_TRUE(bytes);
+    auto model = kc::Json::parse(*bytes);
+    model["nodes"][1]["scale"] = {3, 1, 1};
+    ASSERT_TRUE(fs.writeFile(modelFile, model.dump()));
+    catalog->refresh();
+    const auto scaled = catalog->findByPath("scaled/model.gltf");
+    ASSERT_TRUE(scaled);
+
+    SceneSession session{defaultNearPlane, {}, loading()};
+    ASSERT_TRUE(session.addEntity());
+    ASSERT_TRUE(session.selectedEntity());
+    const auto entity = *session.selectedEntity();
+    ASSERT_TRUE(session.addModel(entity, PrimitiveShape::cube));
+    const TransformValues transform{
+        .scale = {std::numeric_limits<f32>::max() / 2, 1, 1}
+    };
+    ASSERT_TRUE(session.setTransform(entity, transform));
+    const auto originalModel = entity.get<ModelComponent>().model;
+    const auto revision = session.revision();
+
+    const auto rejected = session.setModel(entity, scaled->guid);
+    ASSERT_FALSE(rejected);
+    EXPECT_EQ(rejected.error().code(), kc::ErrorCode::invalidArgument);
+    EXPECT_EQ(entity.get<ModelComponent>().model, originalModel);
+    EXPECT_EQ(session.transformValues(entity), transform);
+    EXPECT_EQ(session.revision(), revision);
+    EXPECT_EQ(session.scene().resources().descriptions().size(), 1u);
+
+    ASSERT_TRUE(session.setTransform(entity, {}));
+    ASSERT_TRUE(session.setModel(entity, scaled->guid));
+    EXPECT_EQ(session.modelSource(entity), ModelSource{scaled->guid});
+}
+
 TEST_F(SceneModels, DiscardsCandidateWhenSelectionChangesDuringLookup) {
     ASSERT_TRUE(test::ModelFixture::write(projectFile("ship.glb")));
     catalog->refresh();
     const auto entry = catalog->findByPath("ship.glb");
     ASSERT_TRUE(entry);
     SceneSession* active = nullptr;
+    SceneDocument* document = nullptr;
     Opt<EntityView> redirected;
     auto parameters = loading();
     const auto resolve = parameters.lookup;
     parameters.lookup = [&](const AssetGuid& guid) -> Result<kc::Path> {
+        const auto replacement =
+            document->newScene({document->revision(), UnsavedChanges::discard});
+        EXPECT_FALSE(replacement);
+        if (not replacement) {
+            EXPECT_EQ(
+                replacement.error().code(), kc::ErrorCode::invalidArgument
+            );
+        }
+        const auto closing =
+            document->canClose({document->revision(), UnsavedChanges::discard});
+        EXPECT_FALSE(closing);
+        if (not closing) {
+            EXPECT_EQ(closing.error().code(), kc::ErrorCode::invalidArgument);
+        }
         if (auto changed = active->selectEntity(redirected); not changed) {
             return Error::unexpected(changed.error());
         }
         return resolve(guid);
     };
-    SceneSession session{{}, std::move(parameters)};
+    SceneSession session{defaultNearPlane, {}, std::move(parameters)};
     active = &session;
+    auto project = Project::create(directory.path(), "Model preview");
+    ASSERT_TRUE(project);
+    ProjectScenes scenes{project->rootDirectory().toStdString()};
+    SceneDocument sceneDocument(
+        *project, scenes, session, SceneSerializer{*assets, resolve}
+    );
+    document = &sceneDocument;
     ASSERT_TRUE(session.addEntity());
     ASSERT_TRUE(session.selectedEntity());
     const auto first = *session.selectedEntity();
@@ -416,7 +629,7 @@ TEST_F(SceneModels, DiscardsCandidateWhenSelectionChangesDuringLookup) {
 }
 
 TEST_F(SceneModels, RepeatedReplacementsReleaseResources) {
-    SceneSession session{{}, loading()};
+    SceneSession session{defaultNearPlane, {}, loading()};
     ASSERT_TRUE(session.addEntity());
     ASSERT_TRUE(session.selectedEntity());
     const auto entity = *session.selectedEntity();
@@ -433,7 +646,7 @@ TEST_F(SceneModels, RepeatedReplacementsReleaseResources) {
 }
 
 TEST(SceneSession, ReportsUnavailableModelLoadingWithoutAffectingTransforms) {
-    SceneSession session;
+    SceneSession session{defaultNearPlane};
     ASSERT_TRUE(session.addEntity());
     ASSERT_TRUE(session.selectedEntity());
     const auto entity = *session.selectedEntity();
@@ -448,12 +661,12 @@ TEST(SceneSession, ReportsUnavailableModelLoadingWithoutAffectingTransforms) {
     ASSERT_TRUE(session.addComponent(ComponentKind::transform));
     ASSERT_TRUE(session.setTransform(entity, {.position = {1, 2, 3}}));
     EXPECT_EQ(
-        Vec3f(entity.get<Transform>().entityToWorld[3]), (Vec3f{1, 2, 3})
+        Vec3f(entity.get<Transform>().entityToWorld()[3]), (Vec3f{1, 2, 3})
     );
 }
 
 TEST(SceneSession, RejectsForeignAndExpiredSelections) {
-    SceneSession session;
+    SceneSession session{defaultNearPlane};
     ASSERT_TRUE(session.addEntity());
     const auto selected = session.selectedEntity();
     Scene foreignScene;

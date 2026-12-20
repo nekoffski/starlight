@@ -2,10 +2,14 @@
 
 #include <gtest/gtest.h>
 
+#include <kcore/Random.hh>
+#include <kcore/io/FileSystem.hh>
 #include <limits>
 #include <stdexcept>
+#include <thread>
 
 #include "starlight/scene/RenderRequestBuilder.hh"
+#include "starlight/scene/SceneSerializer.hh"
 
 namespace {
 
@@ -49,6 +53,193 @@ concept CanReadComponent =
 
 static_assert(std::copyable<const ConstAssignable>);
 static_assert(not CanReadComponent<const ConstAssignable>);
+
+TEST(Scene, RetainsAuthoredTransformAcrossPositionEdits) {
+    const TransformValues authored{
+        .position = {2, 3, 4},
+        .rotationDegrees = {450, -40, 20},
+        .scale = {2, -3, 4}
+    };
+    const auto transform = Transform::fromValues(authored);
+    ASSERT_TRUE(transform);
+    EXPECT_EQ(transform->authoredValues(), authored);
+    const auto moved = transform->withPosition({3, 4, 5});
+    ASSERT_TRUE(moved);
+    auto expected = authored;
+    expected.position = {3, 4, 5};
+    EXPECT_EQ(moved->authoredValues(), expected);
+    EXPECT_EQ(moved->entityToWorld()[0], transform->entityToWorld()[0]);
+    EXPECT_EQ(moved->entityToWorld()[3], Vec4f(3, 4, 5, 1));
+}
+
+TEST(Scene, DerivesEditableLegacyTransformsAndRejectsShear) {
+    for (const auto pitch : {35.0f, 90.0f, -90.0f}) {
+        const TransformValues authored{
+            .position = {1, 2, 3},
+            .rotationDegrees = {30, pitch, 72},
+            .scale = {2, -3, 4}
+        };
+        const auto matrix = authored.matrix();
+        ASSERT_TRUE(matrix);
+        const auto derived = TransformValues::fromMatrix(*matrix);
+        ASSERT_TRUE(derived);
+        const auto recomposed = derived->matrix();
+        ASSERT_TRUE(recomposed);
+        for (int i = 0; i < 4; ++i) {
+            EXPECT_NEAR(glm::distance((*recomposed)[i], (*matrix)[i]), 0, 1e-5);
+        }
+    }
+
+    auto sheared = Mat4f{1};
+    sheared[1].x = 0.25f;
+    const auto rejectedShear = TransformValues::fromMatrix(sheared);
+    ASSERT_FALSE(rejectedShear);
+    EXPECT_EQ(rejectedShear.error().code(), kc::ErrorCode::invalidArgument);
+    Scene scene;
+    const auto entity = scene.createEntity();
+    ASSERT_TRUE(entity);
+    ASSERT_TRUE(entity->add<Transform>(sheared));
+    EXPECT_EQ(entity->get<Transform>().entityToWorld(), sheared);
+    EXPECT_FALSE(entity->get<Transform>().authoredValues());
+}
+
+TEST(Scene, ComposesFiniteTrsIndependentlyOfRendererNormalRange) {
+    TransformValues values{.scale = {1e-39f, 1, 1}};
+    const auto transform = Transform::fromValues(values);
+    ASSERT_TRUE(transform);
+    EXPECT_EQ(transform->authoredValues(), values);
+    values.scale.x = 0;
+    const auto zeroScale = Transform::fromValues(values);
+    ASSERT_FALSE(zeroScale);
+    EXPECT_EQ(zeroScale.error().code(), kc::ErrorCode::invalidArgument);
+    values.scale.x = std::numeric_limits<f32>::infinity();
+    const auto infiniteScale = Transform::fromValues(values);
+    ASSERT_FALSE(infiniteScale);
+    EXPECT_EQ(infiniteScale.error().code(), kc::ErrorCode::invalidArgument);
+}
+
+TEST(Scene, RetainsCanonicalAuthoredAnglesAtThePole) {
+    const DirectionalLight light{.directionTo = {0, 3, 0}, .intensity = 4};
+    const auto values =
+        DirectionalLightValues::fromLightAndAngles(light, 73, 90);
+    ASSERT_TRUE(values);
+    const DirectionalLightComponent component{*values};
+    EXPECT_EQ(component.values().azimuthDegrees(), 73);
+    EXPECT_EQ(component.light()->directionTo, light.directionTo);
+    const auto inconsistentAngles =
+        DirectionalLightValues::fromLightAndAngles(light, 73, 45);
+    ASSERT_FALSE(inconsistentAngles);
+    EXPECT_EQ(
+        inconsistentAngles.error().code(), kc::ErrorCode::invalidArgument
+    );
+    const auto invalidAzimuth =
+        DirectionalLightValues::fromLightAndAngles(light, 360, 90);
+    ASSERT_FALSE(invalidAzimuth);
+    EXPECT_EQ(invalidAzimuth.error().code(), kc::ErrorCode::invalidArgument);
+}
+
+class SceneFiles : public testing::Test {
+   protected:
+    const kc::FileSystem fs;
+    const kc::Path root =
+        kc::Path::join(kc::Path::cwd(), kc::RandomEngine::get().uuid());
+    const kc::Path path = kc::Path::join(root, "scene.scene");
+
+    void SetUp() override { ASSERT_TRUE(fs.createDirectoryNew(root)); }
+    void TearDown() override { EXPECT_TRUE(fs.removeAll(root)); }
+};
+
+TEST_F(SceneFiles, SavesExactAuthoredValuesWithoutAssets) {
+    const TransformValues authored{
+        .position = {2.23456789f, 3, 4},
+        .rotationDegrees = {450.123456f, -40, 20},
+        .scale = {2, -3.123456f, 4}
+    };
+    const auto transform = Transform::fromValues(authored);
+    ASSERT_TRUE(transform);
+    auto angles = DirectionalLightValues::fromLight({.directionTo = {0, 3, 0}});
+    ASSERT_TRUE(angles.setAnglesDegrees(73.123456f, 90));
+    {
+        Scene scene;
+        const auto entity = scene.createEntity();
+        ASSERT_TRUE(entity);
+        ASSERT_TRUE(entity->add<Transform>(*transform));
+        ASSERT_TRUE(entity->add<DirectionalLightComponent>(angles));
+        ASSERT_TRUE(
+            SceneSerializer::save(scene, path, SceneWriteMode::createNew)
+        );
+    }
+
+    auto loaded = SceneSerializer{}.load(path);
+    ASSERT_TRUE(loaded) << loaded.error().message();
+    const auto entities = (*loaded)->entitiesWith<>();
+    ASSERT_EQ(entities.size(), 1u);
+    EXPECT_EQ(entities.front().get<Transform>(), *transform);
+    EXPECT_EQ(
+        entities.front().get<DirectionalLightComponent>().values(), angles
+    );
+    const auto bytes = fs.readFile(path);
+    ASSERT_TRUE(bytes);
+    const auto occupied =
+        SceneSerializer::save(Scene{}, path, SceneWriteMode::createNew);
+    ASSERT_FALSE(occupied);
+    EXPECT_EQ(occupied.error().code(), kc::ErrorCode::fileSystemError);
+    EXPECT_EQ(fs.readFile(path), *bytes);
+}
+
+TEST_F(SceneFiles, LoadsLegacyDataAndRejectsMalformedAuthoredFields) {
+    ASSERT_TRUE(fs.writeFile(
+        path,
+        R"({"version":1,"entities":[{"components":{"transform":{"entityToWorld":[[1,0,0,0],[0.2,1,0,0],[0,0,1,0],[1,2,3,1]]},"directionalLight":{"directionTo":[0,3,0],"intensity":2}}}]})"
+    ));
+    const SceneSerializer serializer;
+    auto loaded = serializer.load(path);
+    ASSERT_TRUE(loaded) << loaded.error().message();
+    const auto entities = (*loaded)->entitiesWith<>();
+    ASSERT_EQ(entities.size(), 1u);
+    const auto entity = entities.front();
+    EXPECT_FALSE(entity.get<Transform>().authoredValues());
+    EXPECT_EQ(
+        entity.get<DirectionalLightComponent>().values().directionTo(),
+        Vec3f(0, 3, 0)
+    );
+    ASSERT_TRUE(SceneSerializer::save(**loaded, path));
+    auto legacy = serializer.load(path);
+    ASSERT_TRUE(legacy);
+    const auto restored = (*legacy)->entitiesWith<>();
+    ASSERT_EQ(restored.size(), 1u);
+    EXPECT_EQ(restored.front().get<Transform>(), entity.get<Transform>());
+
+    const Str invalid[] = {
+        R"({"version":2,"entities":[{"components":{"transform":{"position":[1,2,3],"scale":[1,1,1]}}}]})",
+        R"({"version":2,"entities":[{"components":{"directionalLight":{"directionTo":[0,1,0],"intensity":1,"azimuthDegrees":73,"elevationDegrees":10}}}]})",
+        R"({"version":3,"entities":[]})",
+        R"({"version":2,"entities":[],"resources":{"bad":{"kind":"gltf","path":"missing.glb","shader":"shader.bin"}}})"
+    };
+    for (const auto& text : invalid) {
+        ASSERT_TRUE(fs.writeFile(path, text));
+        const auto rejected = serializer.load(path);
+        ASSERT_FALSE(rejected) << text;
+        EXPECT_EQ(rejected.error().code(), kc::ErrorCode::invalidArgument)
+            << text;
+    }
+}
+
+TEST_F(SceneFiles, RejectsAccessOutsideTheSerializerOrSceneThread) {
+    const SceneSerializer serializer;
+    const Scene scene;
+    ASSERT_TRUE(SceneSerializer::save(scene, path));
+    std::jthread worker([&] {
+        const auto loaded = serializer.load(path);
+        ASSERT_FALSE(loaded);
+        EXPECT_EQ(loaded.error().code(), kc::ErrorCode::invalidArgument);
+        const auto saved = SceneSerializer::save(scene, path);
+        ASSERT_FALSE(saved);
+        EXPECT_EQ(saved.error().code(), kc::ErrorCode::invalidArgument);
+    });
+    worker.join();
+    EXPECT_TRUE(serializer.load(path));
+}
 
 TEST(Scene, ComponentTypesFollowCommittedMembership) {
     struct Custom {};
@@ -227,7 +418,7 @@ TEST(Scene, PointLightsShareEntityLifetimeAndRejectInvalidEdits) {
     EXPECT_FALSE(scene.setPointLightPosition(*modelEntity, position));
     const auto transform = entity->read<Transform>();
     ASSERT_TRUE(transform);
-    EXPECT_EQ(Vec3f{transform->entityToWorld[3]}, position);
+    EXPECT_EQ(Vec3f{transform->entityToWorld()[3]}, position);
 
     ASSERT_TRUE(entity->destroy());
     const auto replacement = scene.addPointLight({});
@@ -263,9 +454,9 @@ TEST(
     ASSERT_TRUE(scene.setPointLightPosition(*entity, position));
     const auto transform = entity->read<Transform>();
     ASSERT_TRUE(transform);
-    EXPECT_EQ(transform->entityToWorld[0], pose[0]);
-    EXPECT_EQ(transform->entityToWorld[1], pose[1]);
-    EXPECT_EQ(transform->entityToWorld[2], pose[2]);
+    EXPECT_EQ(transform->entityToWorld()[0], pose[0]);
+    EXPECT_EQ(transform->entityToWorld()[1], pose[1]);
+    EXPECT_EQ(transform->entityToWorld()[2], pose[2]);
 
     const auto removed = entity->remove<ModelComponent>();
     ASSERT_TRUE(removed && *removed);
@@ -298,7 +489,7 @@ TEST(Scene, KeepsStableIdsAcrossRemovalAndNeverReusesThem) {
     );
     const auto stored = second->read<Transform>();
     ASSERT_TRUE(stored);
-    EXPECT_EQ(stored->entityToWorld, transform);
+    EXPECT_EQ(stored->entityToWorld(), transform);
 }
 
 TEST(Scene, SharesModelsAndReturnsIndependentInstanceSnapshots) {
@@ -319,10 +510,10 @@ TEST(Scene, SharesModelsAndReturnsIndependentInstanceSnapshots) {
         EXPECT_EQ(firstModel->model, secondModel->model);
         auto transform = first->read<Transform>();
         ASSERT_TRUE(transform);
-        transform->entityToWorld = Mat4f{2.0f};
+        *transform = Transform{Mat4f{2.0f}};
         const auto stored = first->read<Transform>();
         ASSERT_TRUE(stored);
-        EXPECT_EQ(stored->entityToWorld, Mat4f{1.0f});
+        EXPECT_EQ(stored->entityToWorld(), Mat4f{1.0f});
         ASSERT_TRUE(first->destroy());
         ASSERT_TRUE(second->destroy());
         EXPECT_TRUE(scene.entitiesWith<ModelComponent>().empty());
@@ -354,7 +545,7 @@ TEST(Scene, RejectsInvalidInputsWithoutChangingStoredInstances) {
     EXPECT_EQ(scene.entitiesWith<>(), (std::vector{*entity}));
     const auto stored = entity->read<Transform>();
     ASSERT_TRUE(stored);
-    EXPECT_EQ(stored->entityToWorld, Mat4f{1.0f});
+    EXPECT_EQ(stored->entityToWorld(), Mat4f{1.0f});
 }
 
 TEST(Scene, TypedComponentsHaveCheckedEditsAndOwnedQueryMembership) {
@@ -461,7 +652,7 @@ TEST(Scene, EntityTransactionPublishesEditsTogetherInStagedOrder) {
         beforeCommit.setScene(scene);
     }));
 
-    EXPECT_EQ(entity->get<Transform>().entityToWorld, moved);
+    EXPECT_EQ(entity->get<Transform>().entityToWorld(), moved);
     EXPECT_EQ(entity->get<Name>().get(), "Marker");
     const auto before = beforeCommit.build();
     ASSERT_TRUE(before);
@@ -488,7 +679,7 @@ TEST(Scene, InvalidTransactionKeepsTheFirstErrorAndDiscardsStagedChanges) {
 
     ASSERT_FALSE(result);
     EXPECT_EQ(result.error().message(), "Invalid point light");
-    EXPECT_EQ(entity->get<Transform>().entityToWorld, Mat4f{1.0f});
+    EXPECT_EQ(entity->get<Transform>().entityToWorld(), Mat4f{1.0f});
     EXPECT_FLOAT_EQ(entity->get<PointLightComponent>().range, 1.0f);
     ASSERT_TRUE(entity->add<Name>("Retry"));
 }

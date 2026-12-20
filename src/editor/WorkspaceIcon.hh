@@ -36,6 +36,17 @@ class WorkspaceIcon final : public kc::StaticClass {
         });
     }
 
+    static QIcon scene(const QColor& color) {
+        return draw(color, [](QPainter& painter) {
+            painter.drawPolygon(
+                QPolygonF{{3, 1.5}, {9.5, 1.5}, {13, 5}, {13, 14.5}, {3, 14.5}}
+            );
+            painter.drawPolyline(QPolygonF{{9.5, 1.5}, {9.5, 5}, {13, 5}});
+            painter.drawLine(QPointF{5.5, 8}, QPointF{10.5, 8});
+            painter.drawLine(QPointF{5.5, 11}, QPointF{10.5, 11});
+        });
+    }
+
     static QIcon model() {
         return draw(modelIconColor, [](QPainter& painter) {
             painter.drawPolygon(

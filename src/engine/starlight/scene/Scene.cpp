@@ -135,15 +135,15 @@ Result<Entity> Scene::addDirectionalLight(const DirectionalLight& light) {
 }
 
 Result<Entity> Scene::addPointLight(const PointLight& light) {
-    Transform transform;
-    transform.entityToWorld[3] = Vec4f{light.position, 1.0f};
+    auto matrix = Mat4f{1.0f};
+    matrix[3] = Vec4f{light.position, 1.0f};
     return m_registry->createEntity(
-        transform, PointLightComponent{
-                       .color = light.color,
-                       .intensity = light.intensity,
-                       .range = light.range,
-                       .castsShadows = light.castsShadows,
-                   }
+        Transform{matrix}, PointLightComponent{
+                               .color = light.color,
+                               .intensity = light.intensity,
+                               .range = light.range,
+                               .castsShadows = light.castsShadows,
+                           }
     );
 }
 
@@ -158,9 +158,11 @@ Result<void> Scene::setPointLightPosition(Entity entity, Vec3f position) {
     if (not transform) {
         return Error::unexpected(transform.error());
     }
-    auto& translation = transform->entityToWorld[3];
-    translation = Vec4f{position, translation.w};
-    return entity.set(*transform);
+    const auto moved = transform->withPosition(position);
+    if (not moved) {
+        return Error::unexpected(moved.error());
+    }
+    return entity.set(*moved);
 }
 
 }  // namespace sl

@@ -30,6 +30,7 @@ namespace {
 constexpr int layoutVersion = 1;
 const auto outlinerId = QStringLiteral("outliner");
 const auto inspectorId = QStringLiteral("inspector");
+const auto scenesId = QStringLiteral("scenes");
 const auto assetsId = QStringLiteral("assets");
 const auto consoleId = QStringLiteral("console");
 const auto viewportPrefix = QStringLiteral("viewport-");
@@ -44,6 +45,9 @@ QIcon panelIcon(const QString& id) {
     const auto color = QGuiApplication::palette().color(QPalette::Text);
     if (id == assetsId) {
         return WorkspaceIcon::folder(color);
+    }
+    if (id == scenesId) {
+        return WorkspaceIcon::scene(color);
     }
 
     return WorkspaceIcon::draw(color, [&](QPainter& painter) {
@@ -115,13 +119,14 @@ QWidget* viewportControls(QWidget* parent) {
 
 Workspace::Workspace(
     SceneSession& session, ProjectAssets& assets,
-    const QVariantMap& savedLayout, ViewportFactory createPrimaryViewport,
-    QWidget* parent
+    const QVariantMap& savedLayout, PanelFactory createPrimaryViewport,
+    PanelFactory createScenes, QWidget* parent
 )
     : QWidget(parent),
       m_session(session),
       m_assets(assets),
-      m_createPrimaryViewport(std::move(createPrimaryViewport)) {
+      m_createPrimaryViewport(std::move(createPrimaryViewport)),
+      m_createScenes(std::move(createScenes)) {
     auto* hostLayout = new QVBoxLayout(this);
     hostLayout->setContentsMargins(0, 0, 0, 0);
     using DockManager = ads::CDockManager;
@@ -174,6 +179,14 @@ void Workspace::buildDefaultLayout() {
         assetsId, QStringLiteral("Assets"), new AssetsWidget(m_assets)
     );
     m_docks->addDockWidget(ads::CenterDockWidgetArea, assets, bottom);
+    if (m_createScenes) {
+        auto* scenes =
+            makePanel(scenesId, QStringLiteral("Scenes"), m_createScenes(this));
+        scenes->setMinimumSizeHintMode(
+            ads::CDockWidget::MinimumSizeHintFromContent
+        );
+        m_docks->addDockWidget(ads::CenterDockWidgetArea, scenes, bottom);
+    }
 }
 
 void Workspace::sizeDefaultLayout() {
@@ -260,11 +273,12 @@ void Workspace::addViewport() {
 }
 
 void Workspace::addPanelActions(QMenu& menu) const {
-    const std::array ids{
-        outlinerId, inspectorId, consoleId, assetsId, viewportId(1)
-    };
+    const std::array ids{outlinerId, inspectorId, consoleId,
+                         assetsId,   scenesId,    viewportId(1)};
     for (const auto& id : ids) {
-        menu.addAction(m_docks->findDockWidget(id)->toggleViewAction());
+        if (auto* panel = m_docks->findDockWidget(id)) {
+            menu.addAction(panel->toggleViewAction());
+        }
     }
 }
 

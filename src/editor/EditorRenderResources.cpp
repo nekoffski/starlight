@@ -18,7 +18,7 @@ EditorRenderResources::EditorRenderResources(
       m_path(std::move(path)) {}
 
 Result<EditorRenderResources> EditorRenderResources::create(
-    AssetSystem& assets, const Str& modelShaderPath
+    AssetSystem& assets, const Str& modelShaderPath, f32 pointShadowNearPlane
 ) {
     auto shader = assets.loadShader(modelShaderPath);
     if (not shader) {
@@ -96,7 +96,9 @@ Result<EditorRenderResources> EditorRenderResources::create(
                   {.supportsRigidDepth = true, .receiver = *shadowHandle}}},
             .coverage = {.shadowDistance = 11.0f, .casterReach = 5.0f},
             .resolution = 2048,
-            .point = ForwardPointShadowSettings{.sampler = *samplerHandle},
+            .point = ForwardPointShadowSettings{
+                .sampler = *samplerHandle, .nearPlane = pointShadowNearPlane
+            },
         });
     auto builtPath = path.build();
     if (not builtPath) {

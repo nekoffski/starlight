@@ -13,6 +13,8 @@ add_library(starlight-editor-widgets STATIC
     "project/Project.cpp"
     "project/ProjectAssets.cpp"
     "project/ProjectAssets.hh"
+    "project/ProjectScenes.cpp"
+    "project/ProjectScenes.hh"
     # -- workspace
     "EditorTheme.cpp"
     "MainWindow.cpp"
@@ -24,14 +26,17 @@ add_library(starlight-editor-widgets STATIC
     "panels/NumericField.cpp"
     "panels/NumericField.hh"
     "panels/OutlinerWidget.cpp"
+    "panels/ScenesWidget.cpp"
     "panels/TransformRow.cpp"
     "panels/TransformRow.hh"
     # -- scene
-    "scene/DirectionalLightValues.cpp"
     "scene/SceneModelResources.cpp"
+    "scene/SceneDocument.cpp"
+    "scene/SceneDocument.hh"
+    "scene/SceneFileActions.cpp"
+    "scene/SceneFileActions.hh"
     "scene/SceneSession.cpp"
     "scene/SceneSession.hh"
-    "scene/TransformValues.cpp"
     # -- viewport
     "viewport/ViewportCamera.cpp"
 )

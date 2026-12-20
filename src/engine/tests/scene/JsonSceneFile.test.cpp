@@ -29,13 +29,15 @@ TEST(JsonSceneFile, PreservesPrecisionAndOriginalOnFailure) {
     const auto format = SceneFileFormat::forPath(path);
     ASSERT_TRUE(format);
     constexpr f64 number = 0.1234567890123456;
-    ASSERT_TRUE(format->write(path, number));
-    EXPECT_FALSE(format->write(path, Str{"\xff"}));
+    ASSERT_TRUE(format->write(path, number, SceneWriteMode::createNew));
+    EXPECT_FALSE(format->write(path, Str{"\xff"}, SceneWriteMode::replace));
     const auto read = format->read(path);
     ASSERT_TRUE(read);
     EXPECT_EQ(std::get<f64>(*read), number);
     ASSERT_TRUE(kc::FileSystem{}.remove(path));
-    EXPECT_FALSE(format->write(path + "/missing.scene", number));
+    EXPECT_FALSE(
+        format->write(path + "/missing.scene", number, SceneWriteMode::replace)
+    );
 }
 
 }  // namespace

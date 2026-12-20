@@ -3,13 +3,12 @@
 #include "SceneComponentPersistence.hh"
 #include "SceneResourceFields.hh"
 #include "files/SceneFileFormat.hh"
-#include "starlight/asset/AssetSystem.hh"
 
 namespace sl {
 namespace {
 
 using namespace details;
-constexpr i64 sceneVersion = 1;
+constexpr i64 sceneVersion = 2;
 
 }  // namespace
 
@@ -21,7 +20,8 @@ Result<std::unique_ptr<Scene>> SceneSerializer::restore(
     root.only(
         {"version", "entities", "resources", "background", "diffuseIrradiance"}
     );
-    if (root["version"].integer() != sceneVersion) {
+    const auto version = root["version"].integer();
+    if (version != 1 && version != sceneVersion) {
         root["version"].fail("Unsupported scene version");
     }
     if (not status) {
@@ -58,7 +58,8 @@ Result<std::unique_ptr<Scene>> SceneSerializer::restore(
     }
     auto scene = std::make_unique<Scene>();
     if (auto r = SceneComponentPersistence::restoreEntities(
-            *scene, m_loader, std::move(resources), entities
+            *scene, m_loader ? &*m_loader : nullptr, std::move(resources),
+            entities, version
         );
         not r) {
         return Error::unexpected(r.error());
@@ -113,10 +114,15 @@ std::unexpected<Error> SceneSerializer::fileError(
     );
 }
 
+bool SceneSerializer::isOnEngineThread() const {
+    return m_thread == std::this_thread::get_id() &&
+           (not m_loader || m_loader->isOnEngineThread());
+}
+
 Result<std::unique_ptr<Scene>> SceneSerializer::load(
     const kc::Path& path
 ) const {
-    if (not m_assets.isOnEngineThread()) {
+    if (not isOnEngineThread()) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument,
             "Scene '{}' requires the engine thread", path.str()
@@ -138,9 +144,9 @@ Result<std::unique_ptr<Scene>> SceneSerializer::load(
 }
 
 Result<void> SceneSerializer::save(
-    const Scene& scene, const kc::Path& path
-) const {
-    if (not m_assets.isOnEngineThread()) {
+    const Scene& scene, const kc::Path& path, SceneWriteMode mode
+) {
+    if (not scene.isOnEngineThread()) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument,
             "Scene '{}' requires the engine thread", path.str()
@@ -154,7 +160,7 @@ Result<void> SceneSerializer::save(
     if (not value) {
         return fileError(path, value.error());
     }
-    auto result = format->write(path, *value);
+    auto result = format->write(path, *value, mode);
     if (not result) {
         return fileError(path, result.error());
     }

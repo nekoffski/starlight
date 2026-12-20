@@ -316,10 +316,14 @@ Result<ModelRef> SceneResourceLoader::resolveDependency(
     return model;
 }
 
+bool SceneResourceLoader::isOnEngineThread() const {
+    return m_assets.isOnEngineThread();
+}
+
 Result<SceneResourceBatch> SceneResourceLoader::load(
     SceneResourceDescriptions descriptions, const SceneResources& existing
 ) const {
-    if (not m_assets.isOnEngineThread()) {
+    if (not isOnEngineThread()) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument,
             "Resource loading requires the engine thread"

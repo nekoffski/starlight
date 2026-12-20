@@ -1,10 +1,12 @@
 #pragma once
 
 #include <kcore/io/FileSystem.hh>
+#include <thread>
 #include <utility>
 
 #include "Scene.hh"
 #include "SceneResourceLoader.hh"
+#include "files/SceneWriteMode.hh"
 
 namespace sl {
 
@@ -12,16 +14,21 @@ namespace details {
 struct SceneValue;
 }
 
-// Use on the owning engine thread. Assets must outlive the serializer and
-// any loaded scenes. Loading publishes a new scene only after resources are
-// ready.
+// Loading runs on the owning engine thread and publishes a new scene only
+// after resources are ready. Assets must outlive the loader and loaded scenes.
 class SceneSerializer {
    public:
+    SceneSerializer() = default;
+
     // Captures borrowed by the lookup must remain valid while loading.
     explicit SceneSerializer(AssetSystem& assets, AssetLookup lookup = {})
-        : m_assets(assets), m_loader(assets, std::move(lookup)) {}
+        : m_loader(std::in_place, assets, std::move(lookup)) {}
     Result<std::unique_ptr<Scene>> load(const kc::Path& path) const;
-    Result<void> save(const Scene& scene, const kc::Path& path) const;
+    // Saving requires only access to the scene on its owning engine thread.
+    static Result<void> save(
+        const Scene& scene, const kc::Path& path,
+        SceneWriteMode mode = SceneWriteMode::replace
+    );
 
    private:
     Result<std::unique_ptr<Scene>> restore(
@@ -32,7 +39,8 @@ class SceneSerializer {
         const kc::Path& path, const Error& error
     );
 
-    AssetSystem& m_assets;
-    SceneResourceLoader m_loader;
+    bool isOnEngineThread() const;
+    std::thread::id m_thread{std::this_thread::get_id()};
+    Opt<SceneResourceLoader> m_loader;
 };
 }  // namespace sl

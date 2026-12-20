@@ -6,6 +6,7 @@
 
 #include "MainWindow.hh"
 #include "starlight/app/Application.hh"
+#include "starlight/renderer/lighting/ForwardLighting.hh"
 
 #if defined(SL_USE_METAL)
 #include "starlight/platform/metal/Metal.hh"
@@ -16,6 +17,7 @@ namespace sl::editor {
 namespace {
 
 constexpr int frameIntervalMs = 33;
+constexpr f32 pointShadowNearPlane = ForwardPointShadowSettings{}.nearPlane;
 const Str modelShaderPath = "shaders/metallic_roughness.metallib";
 
 Config editorConfig() {
@@ -49,6 +51,15 @@ Opt<SceneModelLoading> makeSceneModelLoading(
     };
 }
 
+SceneSerializer makeSerializer(Application* engine, ProjectAssets& catalog) {
+    if (not engine) {
+        return SceneSerializer{};
+    }
+    return SceneSerializer{engine->assets(), [&catalog](const AssetGuid& guid) {
+                               return catalog.resolve(guid);
+                           }};
+}
+
 }  // namespace
 
 EditorSession::EditorSession(Project project, QSettings& settings)
@@ -61,11 +72,17 @@ EditorSession::EditorSession(
       m_assets(
           kc::Path::join(m_project.rootDirectory().toStdString(), "assets")
       ),
+      m_scenes(m_project.rootDirectory().toStdString()),
       m_engine(createEngine(config)),
       m_scene(
-          config.renderer, makeSceneModelLoading(m_engine.get(), m_assets)
+          pointShadowNearPlane, config.renderer,
+          makeSceneModelLoading(m_engine.get(), m_assets)
+      ),
+      m_document(
+          m_project, m_scenes, m_scene, makeSerializer(m_engine.get(), m_assets)
       ) {
     m_assets.refresh();
+    m_scenes.refresh();
     QString startupError;
     if (m_engine) {
         startupError = initializeRendering(config.paths.assets);
@@ -79,12 +96,12 @@ EditorSession::EditorSession(
         );
     }
 
-    Workspace::ViewportFactory createPerspective;
+    Workspace::PanelFactory createPerspective;
 #if defined(SL_USE_METAL)
     if (m_engine) {
         createPerspective = [this](QWidget* parent) {
             auto* view = new ViewportWidget(
-                *m_engine, m_scene.scene(),
+                *m_engine, m_scene,
                 m_renderResources ? m_renderResources->path() : nullptr, parent
             );
             QObject::connect(
@@ -96,9 +113,15 @@ EditorSession::EditorSession(
     }
 #endif
     m_window = std::make_unique<MainWindow>(
-        m_scene, m_assets, settings, m_project.name(),
-        QStringLiteral("Untitled Scene"), std::move(createPerspective)
+        m_scene, m_assets, m_document, m_scenes, settings, m_project.name(),
+        std::move(createPerspective)
     );
+    if (const auto restored = m_document.restoreActiveScene(); not restored) {
+        if (not startupError.isEmpty()) {
+            startupError += QStringLiteral("\n");
+        }
+        startupError += QString::fromStdString(restored.error().message());
+    }
     if (not startupError.isEmpty()) {
         m_window->statusBar()->showMessage(startupError);
         m_window->statusBar()->setToolTip(startupError);
@@ -112,8 +135,9 @@ EditorSession::EditorSession(
 EditorSession::~EditorSession() { m_frameTimer.stop(); }
 
 QString EditorSession::initializeRendering(const kc::Path& assetDirectory) {
-    auto loaded =
-        EditorRenderResources::create(m_engine->assets(), modelShaderPath);
+    auto loaded = EditorRenderResources::create(
+        m_engine->assets(), modelShaderPath, pointShadowNearPlane
+    );
     if (loaded) {
         m_renderResources.emplace(std::move(*loaded));
         return {};

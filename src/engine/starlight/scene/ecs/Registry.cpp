@@ -26,8 +26,7 @@ Registry::Registry(FactoryGuard<Registry>)
 
 void Registry::expectEngineThread() const {
     log::expect(
-        m_thread == std::this_thread::get_id(),
-        "ECS access requires the owning engine thread"
+        isOnEngineThread(), "ECS access requires the owning engine thread"
     );
 }
 
