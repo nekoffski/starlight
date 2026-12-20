@@ -264,6 +264,7 @@ Result<ModelRef> SceneResourceLoader::makeModel(
             .withBaseColorTexture(primitives->white, primitives->sampler)
             .withBaseColor(description->baseColor)
             .addParameter(Str{MetallicRoughnessParameters::blockName}, surface)
+            .withShadowCasting()
             .build();
     if (not material) {
         return Error::unexpected(material.error());

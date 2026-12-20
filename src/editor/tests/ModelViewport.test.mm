@@ -353,5 +353,98 @@ TEST(ModelViewport, RendersAuthoredModelsAndTransformChanges) {
     EXPECT_EQ(expired.error().code(), kc::ErrorCode::invalidArgument);
 }
 
+TEST(ModelViewport, BuiltinModelsCastPointLightShadows) {
+    constexpr size_t minimumShadowPixels = 50;
+    constexpr size_t minimumStableLitPixels = 100;
+
+    id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+    if (not device || not[device supportsFamily:MTLGPUFamilyMetal3]) {
+        GTEST_SKIP() << "A Metal 3 device is required";
+    }
+    Config config;
+    config.paths.assets = kc::Path{SL_EDITOR_TEST_ASSET_DIR};
+    const kc::FileSystem files;
+    for (const Str shader :
+         {test::testModelShader, "shaders/shadow_caster.metallib",
+          "shaders/metallic_roughness_shadowed.metallib",
+          "shaders/postprocess/tone_mapping.metallib"}) {
+        if (not files.isFile(kc::Path::join(config.paths.assets, shader))) {
+            GTEST_SKIP() << "Compile the bundled editor shaders";
+        }
+    }
+    Application application{config};
+    constexpr f32 pointShadowNearPlane = 0.1f;
+    const auto resources = EditorRenderResources::create(
+        application.assets(), test::testModelShader, pointShadowNearPlane
+    );
+    ASSERT_TRUE(resources) << resources.error().message();
+    QTemporaryDir directory;
+    ASSERT_TRUE(directory.isValid());
+    auto project = Project::create(directory.path(), "Shadow project");
+    ASSERT_TRUE(project);
+    ProjectScenes scenes{project->rootDirectory().toStdString()};
+    ProjectAssets catalog{kc::Path{project->rootDirectory().toStdString()}};
+    SceneSession session{
+        pointShadowNearPlane, config.renderer,
+        SceneModelLoading{application.assets(), {}, test::testModelShader}
+    };
+    SceneDocument document(*project, scenes, session, SceneSerializer{application.assets()});
+
+    ASSERT_TRUE(session.addEntity());
+    ASSERT_TRUE(session.addModel(*session.selectedEntity(), PrimitiveShape::cube));
+    ASSERT_TRUE(session.addEntity());
+    const auto receiver = *session.selectedEntity();
+    ASSERT_TRUE(session.addModel(receiver, PrimitiveShape::cube));
+    ASSERT_TRUE(session.setTransform(receiver, {.position = {0, -0.4f, 0}, .scale = {5, 0.1f, 4}}));
+    ASSERT_TRUE(session.addEntity());
+    ASSERT_TRUE(session.addComponent(ComponentKind::pointLight));
+    const auto light = *session.selectedEntity();
+    ASSERT_TRUE(session.setTransform(light, {.position = {1, 0.9f, 0}}));
+    auto point = light.get<PointLightComponent>();
+    point.castsShadows = true;
+    ASSERT_TRUE(session.setPointLight(light, point));
+    ASSERT_TRUE(
+        document.saveAs(document.revision(), {"scenes/shadows.scene", SceneWriteMode::createNew})
+    );
+    ASSERT_TRUE(document.newScene({document.revision()}));
+    ASSERT_TRUE(document.openScene("scenes/shadows.scene", {document.revision()}));
+
+    const auto lights = session.scene().entitiesWith<PointLightComponent>();
+    ASSERT_EQ(lights.size(), 1u);
+    ASSERT_TRUE(session.selectEntity(lights.front()));
+    InspectorWidget inspector(session, catalog);
+    auto* shadows = inspector.findChild<QCheckBox*>("castsShadows");
+    ASSERT_NE(shadows, nullptr);
+    ASSERT_TRUE(shadows->isChecked());
+
+    ViewportCamera camera;
+    ASSERT_TRUE(camera.orbit({0, 60}));
+    const auto on = drawAndRead(application, session.scene(), camera, *resources);
+    if (not on && on.error().code() == ErrorCode::renderSurfaceNotDrawable) {
+        GTEST_SKIP() << on.error().message();
+    }
+    ASSERT_TRUE(on) << on.error().message();
+    shadows->click();
+    EXPECT_FALSE(shadows->isChecked());
+    const auto off = drawAndRead(application, session.scene(), camera, *resources);
+    ASSERT_TRUE(off) << off.error().message();
+    shadows->click();
+    EXPECT_TRUE(shadows->isChecked());
+    const auto restored = drawAndRead(application, session.scene(), camera, *resources);
+    ASSERT_TRUE(restored) << restored.error().message();
+
+    size_t shadowPixels = 0;
+    size_t stableLitPixels = 0;
+    for (size_t i = 0; i < off->pixels.size(); ++i) {
+        const int before = off->pixels[i][greenChannel];
+        const int after = on->pixels[i][greenChannel];
+        shadowPixels += before - after > differenceThreshold;
+        stableLitPixels += before > 80 && before == after;
+    }
+    EXPECT_GT(shadowPixels, minimumShadowPixels);
+    EXPECT_GT(stableLitPixels, minimumStableLitPixels);
+    EXPECT_EQ(on->differentPixels(*restored), 0u);
+}
+
 }  // namespace
 }  // namespace sl::editor
