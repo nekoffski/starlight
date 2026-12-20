@@ -1,8 +1,9 @@
-.PHONY: all bootstrap require-bootstrap build build-release build-debug test clean fmt fmt-check
+.PHONY: all bootstrap require-bootstrap build build-release build-debug test test-editor test-editor-native clean fmt fmt-check
 
 CLANG_FORMAT ?= clang-format
 EDITOR ?= True
 SANDBOX ?= True
+FILTER ?= *
 BOOTSTRAP_PROFILE := .starlight/bootstrap.profile
 CONAN_INSTALL := conan install
 
@@ -41,14 +42,21 @@ build-release build-debug: require-bootstrap
 	cmake --build --preset $(preset)
 
 fmt:
-	git ls-files '*.cpp' '*.hh' '*.h' | xargs -r $(CLANG_FORMAT) -i
+	python3 bin/format.py --tool "$(CLANG_FORMAT)"
 
 fmt-check:
-	$(CLANG_FORMAT) --version
-	git ls-files '*.cpp' '*.hh' '*.h' | xargs -r $(CLANG_FORMAT) --dry-run --Werror
+	python3 bin/format.py --tool "$(CLANG_FORMAT)" --check
 
 test: build-debug
 	ctest --preset conan-debug --output-on-failure
+
+test-editor:
+	cmake --build --preset conan-debug --target starlight-editor-workspace-tests
+	GTEST_FILTER='$(FILTER)' ctest --preset conan-debug --output-on-failure --no-tests=error -R '^starlight-editor-workspace$$'
+
+test-editor-native:
+	@test "$(shell uname -s)" = Darwin || { echo "Native editor smoke test requires macOS" >&2; exit 1; }
+	SL_EDITOR_TEST_NATIVE=1 $(MAKE) test-editor FILTER='EditorStartup.RestoresSavedSceneWhenReopeningARecentProject:SceneFileActionsTest.ShowsScenePickersWithNativeDialogsEnabled'
 
 clean:
 	rm -rf build CMakeUserPresets.json .starlight

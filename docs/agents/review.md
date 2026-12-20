@@ -21,6 +21,24 @@ Review the changed code against the agreed behavior and trace a representative c
 - Walk through one plausible follow-up grounded in the subsystem. Evaluate which callers, modules, and tests would change. Raise a design issue when a local extension would force edits through unrelated layers or repeat the same decision in multiple places. Prefer the smallest design that keeps the right boundary.
 - Check that the implementation fits nearby code. Reuse established interfaces, error contracts, and ownership models where they still express the right behavior. Check new and changed names against the [naming guide](naming.md). Surface a justified departure from an existing pattern to the operator.
 
+## Verification scope
+
+Select the smallest checks that establish the changed production behavior and affected callers. During implementation and review fixes, build affected targets incrementally and run focused tests. Consolidate broader verification after the implementation and review converge. Repeat a completed check when subsequent changes could invalidate its evidence.
+
+| Change | Default checks |
+| --- | --- |
+| Formatting, comments, identifier or source renames | Check changed files and compile affected targets when code or includes change. |
+| Internal refactor | Build affected targets and run tests of the changed contracts and callers. |
+| Engine behavior | Run affected subsystem tests and focused coverage of changed guarantees and failure paths. |
+| Editor layout or interaction | Run focused editor tests and inspect the changed flow using the [visual guidelines](editor-visuals.md#verification-before-handoff). |
+| Rendering behavior | Run relevant GPU readbacks or rendered-output checks. |
+| Build dependencies, component switches, engine/application boundaries | Verify the affected configurations, including default and engine-only where specified by the [build guide](build-system.md). |
+| Broad cross-module behavior change | Run relevant focused checks during implementation and one complete suite against the reviewed result. |
+
+Use the [build and test commands](../build.md) for the applicable configuration. When a planned check requires native windows or GPU access, use the authorized execution scope that provides them from the start. Read skip results as verification gaps and report them accurately, including individual skipped cases inside an aggregate test.
+
+Record the checks and remaining gaps. Widen verification when evidence identifies another affected contract, a failure, or a material dependency change.
+
 ## Verification and review findings
 
 - Apply the [C++ test guidelines](cpp.md#tests-and-verification). For each new test, identify the production guarantee or regression it covers. Flag redundant cases, assertions that only verify test setup, inconsistent suite or case names, and test-only production paths. Check the relevant failure and lifecycle cases as well as the normal call path.

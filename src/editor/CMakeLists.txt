@@ -87,6 +87,7 @@ if(APPLE)
     set_target_properties(starlight-editor PROPERTIES
         MACOSX_BUNDLE TRUE
         MACOSX_BUNDLE_BUNDLE_NAME "Starlight Editor"
+        MACOSX_BUNDLE_GUI_IDENTIFIER "com.nekoffski.starlight.editor.dev"
     )
 endif()
 

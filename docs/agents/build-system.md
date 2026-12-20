@@ -2,9 +2,9 @@
 
 ## Build entry points and Conan
 
-- Use `make build-debug` and `make build` for Debug and Release. Optional applications are switches on those targets. Declare component options at the CMake root and apply them where the application directories are added.
+- Use `make build-debug` and `make build` to configure Debug and Release and resolve dependencies. Use incremental CMake builds of affected targets when the configuration and dependencies are already available. Optional applications are switches on the Make targets. Declare component options at the CMake root and apply them where the application directories are added.
 - Use the bootstrap profile for both Conan contexts. Declare conditional package requirements and forward the component switches to CMake in `conanfile.py`. Set package options needed by both linked libraries and transitive build tools in the common Conan install command with `-o:a`.
-- Verify a component switch by checking which targets and package requirements the configuration produces. After changing build wiring, test the default build and an engine-only build with both applications disabled. [Build commands](../build.md)
+- Verify a component switch by checking which targets and package requirements the configuration produces. When changing dependencies, component switches, or engine/application boundaries, test the default build and an engine-only build with both applications disabled. Source renames or relocations within an existing target need a build of the affected target and relevant callers. [Build commands](../build.md)
 
 ## CMake source lists
 

@@ -131,6 +131,15 @@ TEST(EditorStartup, RestoresSavedSceneWhenReopeningARecentProject) {
         EditorSession editor{std::move(*project), settings};
         auto* window = findProjectWindow(name);
         ASSERT_NE(window, nullptr);
+        if (QApplication::platformName() == "cocoa") {
+            ASSERT_NE(
+                window->findChild<QWidget*>("perspectiveViewport"), nullptr
+            ) << "The native smoke test requires Metal access";
+            if (const auto* status = window->findChild<QStatusBar*>()) {
+                ASSERT_TRUE(status->currentMessage().isEmpty())
+                    << status->currentMessage().toStdString();
+            }
+        }
         auto* docks = window->findChild<ads::CDockManager*>();
         ASSERT_NE(docks, nullptr);
         auto* assets = docks->findDockWidget("assets");
@@ -167,7 +176,23 @@ TEST(EditorStartup, RestoresSavedSceneWhenReopeningARecentProject) {
             )};
             save->trigger();
         }
-        EXPECT_EQ(title->text(), "start.scene");
+        ASSERT_EQ(title->text(), "start.scene");
+        auto* newScene = window->findChild<QAction*>("newScene");
+        ASSERT_NE(newScene, nullptr);
+        newScene->trigger();
+        ASSERT_EQ(title->text(), "Untitled Scene");
+        ASSERT_EQ(outliner->model()->rowCount(), 0);
+
+        auto* open = window->findChild<QAction*>("openScene");
+        ASSERT_NE(open, nullptr);
+        {
+            test::SceneDialogSequence dialogs{test::SceneDialogSequence::file(
+                created->rootDirectory() + "/scenes/start.scene"
+            )};
+            open->trigger();
+        }
+        ASSERT_EQ(title->text(), "start.scene");
+        ASSERT_EQ(outliner->model()->rowCount(), 1);
         add->click();
         {
             test::SceneDialogSequence dialogs{

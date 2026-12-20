@@ -5,8 +5,10 @@
 #include <QAbstractButton>
 #include <QApplication>
 #include <QDialog>
+#include <QDialogButtonBox>
 #include <QFileDialog>
 #include <QInputDialog>
+#include <QLineEdit>
 #include <QMessageBox>
 #include <QMetaObject>
 #include <QPushButton>
@@ -57,8 +59,38 @@ class SceneDialogSequence {
                 dialog.reject();
                 return;
             }
-            picker->selectFile(path);
-            QMetaObject::invokeMethod(picker, "accept");
+            EXPECT_TRUE(picker->isVisible());
+            if (QApplication::platformName() != "cocoa") {
+                picker->selectFile(path);
+                QMetaObject::invokeMethod(picker, "accept");
+                return;
+            }
+
+            // On Cocoa, selectFile can leave the suggested name in the field.
+            auto* filename = picker->findChild<QLineEdit*>("fileNameEdit");
+            auto* buttons = picker->findChild<QDialogButtonBox*>();
+            auto* confirm =
+                buttons ? buttons->button(
+                              picker->acceptMode() == QFileDialog::AcceptSave
+                                  ? QDialogButtonBox::Save
+                                  : QDialogButtonBox::Open
+                          )
+                        : nullptr;
+            if (not filename || not confirm) {
+                ADD_FAILURE() << "Expected visible file picker controls";
+                dialog.reject();
+                return;
+            }
+            filename->setFocus();
+            filename->selectAll();
+            filename->insert(path);
+            if (not confirm->isEnabled()) {
+                ADD_FAILURE() << "File picker did not enable the action for "
+                              << path.toStdString();
+                dialog.reject();
+                return;
+            }
+            confirm->click();
         };
     }
 

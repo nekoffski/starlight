@@ -12,6 +12,7 @@ Starlight is a C++23 game engine with a rendering sandbox and an optional Qt edi
 - Read the [engine invariants](docs/agents/engine-invariants.md) before changing engine behavior, tests, build dependencies, or module boundaries.
 - Use the [change workflow](docs/agents/change-workflow.md) when the operator requests a proposal or selects an active change workspace.
 - Use the [review guide](docs/agents/review.md) when reviewing implementation changes.
+- Select checks according to the [verification scope](docs/agents/review.md#verification-scope). Use incremental builds and focused tests during implementation.
 - Update documentation only when the operator explicitly requests it. Follow the [documentation guide](docs/agents/writing-docs.md) for technical docs and diagrams.
 - Use the [build and test guide](docs/build.md) for setup, builds, tests, and sandbox runs.
 
@@ -20,7 +21,7 @@ Starlight is a C++23 game engine with a rendering sandbox and an optional Qt edi
 - Use independent judgment. If the code, tests, or project constraints give you reason to disagree with the operator, say so plainly, explain the evidence, and suggest a better approach. Revise your view when new evidence warrants it.
 - Keep changes within the agreed scope and preserve unrelated edits. Make routine decisions yourself. Bring breaking changes and decisions that change the scope or design intent to the operator before acting on them.
 - Distinguish what you verified from what you inferred. Report the checks you ran, their results, and any important gaps.
-- Do not request screen viewing, screen recording, or computer control permissions for visual validation. Use automated tests, GPU readbacks, and sandbox logs where applicable. Report any remaining verification gaps in the handoff.
+- Use approved Computer Use access to Starlight Editor (`com.nekoffski.starlight.editor.dev`) when the changed functionality needs interactive or visual verification. Use disposable projects and the rebuilt editor. Keep automated tests, GPU readbacks, and sandbox logs for deterministic checks. If editor access is unavailable, report the gap without requesting broader computer or screen access.
 - Reserve `docs/todo.md` for concrete code improvements the operator agrees to defer. Do not add manual checks, test runs, or verification gaps to the backlog. Do not repeat a check the operator declines or treat it as a condition for closure.
 
 ## Workspace

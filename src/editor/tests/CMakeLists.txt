@@ -52,6 +52,7 @@ endif()
 
 add_test(NAME starlight-editor-workspace COMMAND starlight-editor-workspace-tests)
 set_property(TEST starlight-editor-workspace PROPERTY ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+set_property(TEST starlight-editor-workspace PROPERTY TIMEOUT 120)
 if(SL_QT_ROOT)
     set_property(TEST starlight-editor-workspace APPEND PROPERTY
         ENVIRONMENT "QT_PLUGIN_PATH=${SL_QT_ROOT}/plugins"

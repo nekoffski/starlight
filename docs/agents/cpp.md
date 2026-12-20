@@ -4,7 +4,7 @@ Use C++23 and follow the conventions of the subsystem you are editing. Match an 
 
 ## Formatting and files
 
-- Use the repository's [`.clang-format`](../../.clang-format) and format the files you change. Keep braces on control-flow bodies. `make fmt-check` checks tracked C++ files. Check new, untracked files with `clang-format --dry-run --Werror <file>`.
+- Use the repository's [`.clang-format`](../../.clang-format) and format the files you change. Keep braces on control-flow bodies. Use `clang-format --dry-run --Werror <file>` to check a focused scope, or `make fmt-check` to check existing tracked and non-ignored untracked C++ and Objective-C++ files.
 - Separate distinct steps within a function with a single blank line. Keep statements that serve the same purpose together. In a widget constructor, group each control's setup together and separate the layout, control groups, signal connections and initial refresh. Check these boundaries after formatting because clang-format cannot infer them.
 - Register new compiled sources in the owning CMake target.
 - Use `#pragma once`. Put the matching header first in its `.cpp`, then follow the file's include grouping. Give headers their own dependencies and forward-declare a type when a declaration only needs an incomplete type. Include dependencies used directly by the implementation in the `.cpp`. For example, a function that creates a `QMap` should include `<QMap>` even if a widget header happens to expose it.
@@ -67,4 +67,4 @@ Use C++23 and follow the conventions of the subsystem you are editing. Match an 
 - Treat production code called only by tests as a design smell. Check for a real production use or public contract before keeping it. Put fixtures, test helpers, and test-only controls in test targets.
 - Follow the [test naming rules](naming.md#tests).
 - Put GoogleTest coverage next to the relevant subsystem tests and register new files in the matching CMake target. Use `ASSERT_*` for prerequisites and `EXPECT_*` for outcomes. For failure cases, check the error code and any state the operation promises to preserve.
-- Use the [build and test guide](../build.md) to run the checks relevant to the change.
+- Follow the [verification scope](review.md#verification-scope) and use the [build and test guide](../build.md) for the relevant checks.

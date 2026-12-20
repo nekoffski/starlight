@@ -49,6 +49,6 @@ Keep hover neutral and preserve selection under the pointer. Keyboard focus must
 
 ## Verification before handoff
 
-1. Run the relevant editor tests using the [build guide](../build.md). Exercise keyboard navigation and activation for changed controls.
-2. Render affected widgets with the application theme applied. Check normal and narrow sizes, long names and paths, and applicable empty, selected, focused, disabled and error states. Check for clipped text, layout shifts and unreadable labels.
-3. For workspace changes, check dock resizing and layout restoration. For launcher changes, check both first launch and a populated list. Report what you tested and any unverified states.
+1. Run focused editor tests using the [build guide](../build.md). Exercise keyboard navigation and activation for changed controls. Use the native macOS smoke check when changes affect dialogs, modal behavior, focus, or integration with the running editor.
+2. Inspect affected widgets in the themed editor using approved Computer Use access or widget captures. Select the applicable states and sizes based on the change. Check for clipped text, layout shifts, unreadable labels, long names and paths, and relevant empty, selected, focused, disabled and error states.
+3. Use a disposable project for interactive testing. For workspace layout changes, check dock resizing and layout restoration. For launcher changes, check the affected first-launch and recent-project states. Report what was tested and any unverified states.

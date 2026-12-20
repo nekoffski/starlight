@@ -27,6 +27,8 @@
 #include <QToolButton>
 #include <QTreeView>
 #include <QTreeWidget>
+#include <QtEnvironmentVariables>
+#include <QtLogging>
 #include <algorithm>
 #include <kcore/io/FileSystem.hh>
 
@@ -869,8 +871,19 @@ TEST(WorkspaceAuthoring, EditsTheSelectedEntityAcrossLayoutReset) {
 
 int main(int argc, char** argv) {
     testing::InitGoogleTest(&argc, argv);
-    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+    const bool native = qEnvironmentVariableIsSet("SL_EDITOR_TEST_NATIVE");
+    if (native) {
+        qputenv("QT_QPA_PLATFORM", "cocoa");
+    } else {
+        QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+    }
     QApplication app(argc, argv);
     sl::editor::applyEditorTheme(app);
-    return RUN_ALL_TESTS();
+    const auto result = RUN_ALL_TESTS();
+    if (not GTEST_FLAG_GET(list_tests) &&
+        testing::UnitTest::GetInstance()->test_to_run_count() == 0) {
+        qCritical("No editor tests matched the test filter");
+        return 1;
+    }
+    return result;
 }
