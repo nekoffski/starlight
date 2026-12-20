@@ -4,6 +4,7 @@
 #include "TransformValues.hh"
 #include "ecs/Registry.hh"
 #include "starlight/asset/Model.hh"
+#include "starlight/core/Error.hh"
 #include "starlight/math/Math.hh"
 #include "starlight/renderer/lighting/DirectionalLight.hh"
 #include "starlight/renderer/lighting/PointLight.hh"

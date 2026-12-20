@@ -106,7 +106,7 @@ Result<void> ShadowDemo::update(const Window& window, f32 deltaTime) {
     modelToWorld = glm::rotate(
         modelToWorld, m_angle, glm::normalize(Vec3f{0.5f, 1.0f, 0.25f})
     );
-    return m_scene.setTransform(
+    return m_scene.setModelTransform(
         m_cube, glm::scale(modelToWorld, Vec3f{m_scale})
     );
 }

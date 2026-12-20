@@ -5,7 +5,13 @@
 #include <vector>
 
 #include "Scene.hh"
+#include "starlight/asset/Material.hh"
+#include "starlight/asset/Mesh.hh"
+#include "starlight/asset/Model.hh"
+#include "starlight/core/Error.hh"
+#include "starlight/math/Math.hh"
 #include "starlight/renderer/frame/RenderRequest.hh"
+#include "starlight/renderer/frame/RenderScene.hh"
 
 namespace sl {
 
@@ -63,6 +69,17 @@ class RenderRequestBuilder {
 
    private:
     using Draw = std::variant<PrimitiveBatchDraw, MeshDraw, ModelDraw>;
+
+    static std::vector<PrimitiveBatchDraw> resolveDraws(
+        const PrimitiveBatchDraw& draw
+    );
+    static Result<std::vector<PrimitiveBatchDraw>> resolveDraws(
+        const MeshDraw& draw
+    );
+    static Result<std::vector<PrimitiveBatchDraw>> resolveDraws(
+        const ModelDraw& draw
+    );
+    static Result<DrawGroup> prepareDraw(const PrimitiveBatchDraw& draw);
 
     RenderRequest m_request;
     std::vector<ModelDraw> m_sceneModels;

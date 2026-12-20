@@ -46,8 +46,8 @@ Result<TransformValues> TransformValues::fromMatrix(const Mat4f& matrix) {
         return invalid;
     }
 
-    glm::dmat3 rotation(matrix);
-    glm::dvec3 scale;
+    Mat3d rotation(matrix);
+    Vec3d scale;
     for (int i = 0; i < 3; ++i) {
         scale[i] = glm::length(rotation[i]);
         if (scale[i] == 0 || scale[i] > std::numeric_limits<f32>::max()) {
@@ -73,7 +73,7 @@ Result<TransformValues> TransformValues::fromMatrix(const Mat4f& matrix) {
                        : std::atan2(-rotation[1].x, rotation[1].y);
     const TransformValues values{
         .position = Vec3f(matrix[3]),
-        .rotationDegrees = Vec3f(glm::degrees(glm::dvec3{x, y, z})),
+        .rotationDegrees = Vec3f(glm::degrees(Vec3d{x, y, z})),
         .scale = Vec3f(scale)
     };
 
@@ -85,8 +85,7 @@ Result<TransformValues> TransformValues::fromMatrix(const Mat4f& matrix) {
         return invalid;
     }
     for (int i = 0; i < 3; ++i) {
-        const auto difference =
-            glm::dvec3((*recomposed)[i]) - glm::dvec3(matrix[i]);
+        const auto difference = Vec3d((*recomposed)[i]) - Vec3d(matrix[i]);
         if (glm::length(difference) > std::abs(scale[i]) * relativeTolerance) {
             return invalid;
         }

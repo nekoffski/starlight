@@ -30,6 +30,7 @@ Use C++23 and follow the conventions of the subsystem you are editing. Match an 
 ## Types and interfaces
 
 - Use the types the API already speaks. Engine interfaces use types such as `u32`, `f32`, `Opt<T>`, and `Vec3f` where their width or meaning matters. Preserve the types expected by standard-library and platform APIs at their boundaries.
+- Use Starlight's math type aliases from [`Math.hh`](../../src/engine/starlight/math/Math.hh) for concrete vector, matrix, and quaternion types. Add a matching alias when a required dimension or scalar type is missing. Spell underlying library types directly where needed to define aliases or generic math templates.
 - Use input structs for functions and methods with complex parameter lists, especially when several related values, repeated types, or options make positional arguments difficult to understand. Group inputs by their domain meaning and use designated initializers at call sites to make each value's purpose explicit. Keep required inputs and their ownership and lifetime guarantees clear.
 - Give plain data descriptions meaningful member defaults and use designated initializers where field names clarify a call. `ColorAttachment` and `PointLight` are examples. Use a checked factory when callers need a validated object. `Model::create` checks nodes before constructing a model.
 - Use `enum class` for named modes and `std::variant` for alternatives with different payloads. `GltfMaterialMode` names import modes, and `SceneBackground` represents distinct background types.

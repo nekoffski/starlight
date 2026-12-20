@@ -4,6 +4,7 @@
 
 #include "SceneValue.hh"
 #include "SceneWriteMode.hh"
+#include "starlight/core/Error.hh"
 
 namespace sl::details {
 

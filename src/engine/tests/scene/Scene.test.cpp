@@ -2,11 +2,17 @@
 
 #include <gtest/gtest.h>
 
+#include <concepts>
 #include <kcore/Random.hh>
 #include <kcore/io/FileSystem.hh>
 #include <limits>
+#include <memory>
 #include <stdexcept>
 #include <thread>
+#include <type_traits>
+#include <typeindex>
+#include <utility>
+#include <vector>
 
 #include "starlight/scene/RenderRequestBuilder.hh"
 #include "starlight/scene/SceneSerializer.hh"
@@ -53,6 +59,20 @@ concept CanReadComponent =
 
 static_assert(std::copyable<const ConstAssignable>);
 static_assert(not CanReadComponent<const ConstAssignable>);
+
+template <typename T>
+testing::AssertionResult hasInvalidArgument(const Result<T>& result) {
+    if (result) {
+        return testing::AssertionFailure()
+               << "Expected invalidArgument, got success";
+    }
+    if (result.error().code() == kc::ErrorCode::invalidArgument) {
+        return testing::AssertionSuccess();
+    }
+    return testing::AssertionFailure()
+           << "Expected invalidArgument, got " << result.error().code() << ": "
+           << result.error().message();
+}
 
 TEST(Scene, RetainsAuthoredTransformAcrossPositionEdits) {
     const TransformValues authored{
@@ -178,6 +198,7 @@ TEST_F(SceneFiles, SavesExactAuthoredValuesWithoutAssets) {
     EXPECT_EQ(
         entities.front().get<DirectionalLightComponent>().values(), angles
     );
+
     const auto bytes = fs.readFile(path);
     ASSERT_TRUE(bytes);
     const auto occupied =
@@ -255,7 +276,7 @@ TEST(Scene, ComponentTypesFollowCommittedMembership) {
     ASSERT_TRUE(entity->remove<Custom>());
     EXPECT_EQ(view.componentTypes(), std::vector<std::type_index>{});
     ASSERT_TRUE(entity->destroy());
-    EXPECT_FALSE(view.componentTypes());
+    EXPECT_TRUE(hasInvalidArgument(view.componentTypes()));
 }
 
 TEST(EcsRegistry, RejectsDuplicateInitialComponentsWithoutPublishing) {
@@ -329,7 +350,9 @@ TEST(Scene, SettingAnotherSceneReplacesLightsAndPreservesViews) {
 
 TEST(Scene, DirectionalLightEditsKeepEarlierSnapshotsImmutable) {
     Scene scene;
-    EXPECT_FALSE(scene.addDirectionalLight({.directionTo = Vec3f{0.0f}}));
+    EXPECT_TRUE(hasInvalidArgument(
+        scene.addDirectionalLight({.directionTo = Vec3f{0.0f}})
+    ));
     EXPECT_TRUE(scene.entitiesWith<>().empty());
 
     DirectionalLight settings{.intensity = 0.5f};
@@ -338,9 +361,9 @@ TEST(Scene, DirectionalLightEditsKeepEarlierSnapshotsImmutable) {
     RenderRequestBuilder beforeEdit;
     beforeEdit.setScene(scene);
 
-    EXPECT_FALSE(entity->set(
+    EXPECT_TRUE(hasInvalidArgument(entity->set(
         DirectionalLightComponent{DirectionalLight{.intensity = -1.0f}}
-    ));
+    )));
     const auto original = entity->read<DirectionalLightComponent>();
     ASSERT_TRUE(original);
     EXPECT_EQ(original->light()->intensity, 0.5f);
@@ -404,7 +427,7 @@ TEST(Scene, PointLightsShareEntityLifetimeAndRejectInvalidEdits) {
     Scene scene;
     const auto model = Model::create({{}});
     ASSERT_TRUE(model);
-    EXPECT_FALSE(scene.addPointLight({.range = 0.0f}));
+    EXPECT_TRUE(hasInvalidArgument(scene.addPointLight({.range = 0.0f})));
     EXPECT_TRUE(scene.entitiesWith<>().empty());
 
     const Vec3f position{1, 2, 3};
@@ -414,8 +437,12 @@ TEST(Scene, PointLightsShareEntityLifetimeAndRejectInvalidEdits) {
     ASSERT_TRUE(modelEntity);
     EXPECT_EQ(scene.entitiesWith<>(), (std::vector{*entity, *modelEntity}));
     const auto infinity = std::numeric_limits<f32>::infinity();
-    EXPECT_FALSE(scene.setPointLightPosition(*entity, {0, infinity, 0}));
-    EXPECT_FALSE(scene.setPointLightPosition(*modelEntity, position));
+    EXPECT_TRUE(hasInvalidArgument(
+        scene.setPointLightPosition(*entity, {0, infinity, 0})
+    ));
+    EXPECT_TRUE(
+        hasInvalidArgument(scene.setPointLightPosition(*modelEntity, position))
+    );
     const auto transform = entity->read<Transform>();
     ASSERT_TRUE(transform);
     EXPECT_EQ(Vec3f{transform->entityToWorld()[3]}, position);
@@ -424,8 +451,10 @@ TEST(Scene, PointLightsShareEntityLifetimeAndRejectInvalidEdits) {
     const auto replacement = scene.addPointLight({});
     ASSERT_TRUE(replacement);
     EXPECT_NE(*replacement, *entity);
-    EXPECT_FALSE(scene.setPointLightPosition(*entity, {0, 0, 0}));
-    EXPECT_FALSE(entity->destroy());
+    EXPECT_TRUE(
+        hasInvalidArgument(scene.setPointLightPosition(*entity, {0, 0, 0}))
+    );
+    EXPECT_TRUE(hasInvalidArgument(entity->destroy()));
 }
 
 TEST(
@@ -435,9 +464,9 @@ TEST(
     const auto entity = scene.createEntity();
     const auto model = Model::create({{}});
     ASSERT_TRUE(entity && model);
-    EXPECT_FALSE(
+    EXPECT_TRUE(hasInvalidArgument(
         entity->add<PointLightComponent>(PointLightComponent{.range = 0.0f})
-    );
+    ));
     ASSERT_TRUE(entity->add<PointLightComponent>());
     ASSERT_TRUE(entity->add<ModelComponent>(*model));
     const auto positionEdit = scene.setPointLightPosition(*entity, Vec3f{0.0f});
@@ -477,12 +506,14 @@ TEST(Scene, KeepsStableIdsAcrossRemovalAndNeverReusesThem) {
     EXPECT_NE(*first, *second);
     ASSERT_TRUE(first->destroy());
     const auto transform = glm::translate(Mat4f{1.0f}, Vec3f{1, 2, 3});
-    ASSERT_TRUE(scene.setTransform(*second, transform));
+    ASSERT_TRUE(scene.setModelTransform(*second, transform));
     const auto third = scene.addModel(*model);
     ASSERT_TRUE(third);
     EXPECT_NE(*third, *first);
-    EXPECT_FALSE(first->destroy());
-    EXPECT_FALSE(scene.setTransform(*first, Mat4f{1.0f}));
+    EXPECT_TRUE(hasInvalidArgument(first->destroy()));
+    EXPECT_TRUE(
+        hasInvalidArgument(scene.setModelTransform(*first, Mat4f{1.0f}))
+    );
     EXPECT_EQ(
         (scene.entitiesWith<Transform, ModelComponent>()),
         (std::vector{*second, *third})
@@ -526,22 +557,24 @@ TEST(Scene, RejectsInvalidInputsWithoutChangingStoredInstances) {
     const auto model = Model::create({{}});
     ASSERT_TRUE(model);
     Scene scene;
-    EXPECT_FALSE(scene.addModel({}));
+    EXPECT_TRUE(hasInvalidArgument(scene.addModel({})));
     for (const auto value :
          {std::numeric_limits<f32>::quiet_NaN(),
           std::numeric_limits<f32>::infinity()}) {
         Mat4f invalid{1.0f};
         invalid[0][0] = value;
-        EXPECT_FALSE(scene.addModel(*model, invalid));
+        EXPECT_TRUE(hasInvalidArgument(scene.addModel(*model, invalid)));
     }
     EXPECT_TRUE(scene.entitiesWith<>().empty());
     const auto entity = scene.addModel(*model);
     ASSERT_TRUE(entity);
     Mat4f invalid{1.0f};
     invalid[3][0] = std::numeric_limits<f32>::infinity();
-    EXPECT_FALSE(scene.setTransform(*entity, invalid));
-    EXPECT_FALSE(scene.setTransform(Entity{}, Mat4f{1.0f}));
-    EXPECT_FALSE(Entity{}.destroy());
+    EXPECT_TRUE(hasInvalidArgument(scene.setModelTransform(*entity, invalid)));
+    EXPECT_TRUE(
+        hasInvalidArgument(scene.setModelTransform(Entity{}, Mat4f{1.0f}))
+    );
+    EXPECT_TRUE(hasInvalidArgument(Entity{}.destroy()));
     EXPECT_EQ(scene.entitiesWith<>(), (std::vector{*entity}));
     const auto stored = entity->read<Transform>();
     ASSERT_TRUE(stored);
@@ -560,15 +593,15 @@ TEST(Scene, TypedComponentsHaveCheckedEditsAndOwnedQueryMembership) {
     const auto notYetAttached = first->find<Name>();
     ASSERT_TRUE(notYetAttached);
     EXPECT_EQ(*notYetAttached, nullptr);
-    EXPECT_FALSE(first->set(Name{"Missing"}));
+    EXPECT_TRUE(hasInvalidArgument(first->set(Name{"Missing"})));
 
     ASSERT_TRUE(second->add<Name>("Second"));
     ASSERT_TRUE(first->add<Name>("First"));
-    EXPECT_FALSE(first->add<Name>("Duplicate"));
+    EXPECT_TRUE(hasInvalidArgument(first->add<Name>("Duplicate")));
     const auto originalName = first->read<Name>();
     ASSERT_TRUE(originalName);
     EXPECT_EQ(originalName->get(), "First");
-    EXPECT_FALSE(first->add<ModelComponent>(ModelRef{}));
+    EXPECT_TRUE(hasInvalidArgument(first->add<ModelComponent>(ModelRef{})));
     ASSERT_TRUE(first->add<Transform>());
     EXPECT_EQ(scene.entitiesWith<Name>(), (std::vector{*first, *second}));
     const auto matches = std::as_const(scene).entitiesWith<Name, Transform>();
@@ -611,7 +644,9 @@ TEST(Scene, HandlesRetainSceneIdentityWithoutKeepingScenesAlive) {
         const auto foreign = other.addModel(*model);
         ASSERT_TRUE(foreign);
         EXPECT_NE(*foreign, expired);
-        EXPECT_FALSE(other.setTransform(expired, Mat4f{2.0f}));
+        EXPECT_TRUE(
+            hasInvalidArgument(other.setModelTransform(expired, Mat4f{2.0f}))
+        );
     }
     EXPECT_EQ(expired, expiredView);
     const auto expiredModel = expired.read<ModelComponent>();
@@ -620,9 +655,9 @@ TEST(Scene, HandlesRetainSceneIdentityWithoutKeepingScenesAlive) {
     const auto expiredViewModel = expiredView.find<ModelComponent>();
     ASSERT_FALSE(expiredViewModel);
     EXPECT_EQ(expiredViewModel.error().code(), kc::ErrorCode::invalidArgument);
-    EXPECT_FALSE(expired.add<Name>("Expired"));
-    EXPECT_FALSE(expired.remove<Name>());
-    EXPECT_FALSE(expired.destroy());
+    EXPECT_TRUE(hasInvalidArgument(expired.add<Name>("Expired")));
+    EXPECT_TRUE(hasInvalidArgument(expired.remove<Name>()));
+    EXPECT_TRUE(hasInvalidArgument(expired.destroy()));
 
     Scene replacement;
     const auto entity = replacement.createEntity();
@@ -678,6 +713,7 @@ TEST(Scene, InvalidTransactionKeepsTheFirstErrorAndDiscardsStagedChanges) {
     });
 
     ASSERT_FALSE(result);
+    EXPECT_EQ(result.error().code(), kc::ErrorCode::invalidArgument);
     EXPECT_EQ(result.error().message(), "Invalid point light");
     EXPECT_EQ(entity->get<Transform>().entityToWorld(), Mat4f{1.0f});
     EXPECT_FLOAT_EQ(entity->get<PointLightComponent>().range, 1.0f);
@@ -714,7 +750,7 @@ TEST(Scene, ReentrantMutationsAbortTheActiveTransaction) {
     const auto verifyBlocked = [&](auto&& attempt) {
         const auto result = entity->transaction([&](EntityWriter& writer) {
             writer.set(Name{"Draft"});
-            EXPECT_FALSE(attempt());
+            EXPECT_TRUE(hasInvalidArgument(attempt()));
         });
         ASSERT_FALSE(result);
         EXPECT_EQ(result.error().code(), kc::ErrorCode::invalidArgument);
@@ -751,13 +787,13 @@ TEST(Scene, ClosingDuringATransactionDiscardsTheEditAndExpiresHandles) {
     const auto result = entity->transaction([&](EntityWriter& writer) {
         writer.add<Retained>(std::move(value));
         scene.reset();
-        EXPECT_FALSE(entity->find<Retained>());
+        EXPECT_TRUE(hasInvalidArgument(entity->find<Retained>()));
     });
 
     ASSERT_FALSE(result);
     EXPECT_EQ(result.error().code(), kc::ErrorCode::invalidArgument);
     EXPECT_TRUE(weak.expired());
-    EXPECT_FALSE(entity->find<Retained>());
+    EXPECT_TRUE(hasInvalidArgument(entity->find<Retained>()));
 }
 
 TEST(Scene, SupportsGameDefinedComponentsInIndependentRegistries) {
@@ -778,13 +814,13 @@ TEST(Scene, SupportsGameDefinedComponentsInIndependentRegistries) {
     const auto removedAbsent = first->remove<Health>();
     ASSERT_TRUE(removedAbsent);
     EXPECT_FALSE(*removedAbsent);
-    EXPECT_FALSE(first->set(Health{10}));
+    EXPECT_TRUE(hasInvalidArgument(first->set(Health{10})));
     EXPECT_TRUE(scene.entitiesWith<Health>().empty());
 
     ASSERT_TRUE(second->add<Health>(20));
     ASSERT_TRUE(first->add<Health>(10));
     ASSERT_TRUE(first->add<Transform>());
-    EXPECT_FALSE(first->add<Health>(99));
+    EXPECT_TRUE(hasInvalidArgument(first->add<Health>(99)));
     EXPECT_EQ(scene.entitiesWith<Health>(), (std::vector{*first, *second}));
     EXPECT_EQ(
         (std::as_const(scene).entitiesWith<Transform, Health>()),
@@ -856,30 +892,30 @@ TEST(Scene, FailedCustomComponentReplacementKeepsTheOriginalValue) {
     EXPECT_EQ(updated->current, 20);
 }
 
-}  // namespace
-
 TEST(Scene, CapturesAndReplacesDiffuseIrradiance) {
-    sl::Scene scene;
-    sl::DiffuseIrradiance irradiance;
-    irradiance.coefficients[0] = sl::Vec3f{1.0f, 2.0f, 3.0f};
+    Scene scene;
+    DiffuseIrradiance irradiance;
+    irradiance.coefficients[0] = Vec3f{1.0f, 2.0f, 3.0f};
     ASSERT_TRUE(scene.setDiffuseIrradiance(irradiance));
 
-    sl::RenderRequestBuilder builder;
+    RenderRequestBuilder builder;
     builder.setScene(scene);
-    irradiance.coefficients[0].x = std::numeric_limits<float>::infinity();
-    EXPECT_FALSE(scene.setDiffuseIrradiance(irradiance));
-    EXPECT_EQ(scene.diffuseIrradiance().coefficients[0], sl::Vec3f(1, 2, 3));
+    irradiance.coefficients[0].x = std::numeric_limits<f32>::infinity();
+    EXPECT_TRUE(hasInvalidArgument(scene.setDiffuseIrradiance(irradiance)));
+    EXPECT_EQ(scene.diffuseIrradiance().coefficients[0], Vec3f(1, 2, 3));
     ASSERT_TRUE(scene.clearDiffuseIrradiance());
 
     const auto captured = builder.build();
     ASSERT_TRUE(captured);
     EXPECT_EQ(
-        captured->scene.diffuseIrradiance.coefficients[0], sl::Vec3f(1, 2, 3)
+        captured->scene.diffuseIrradiance.coefficients[0], Vec3f(1, 2, 3)
     );
     const auto replaced = builder.setScene(scene).build();
     ASSERT_TRUE(replaced);
     for (const auto& coefficient :
          replaced->scene.diffuseIrradiance.coefficients) {
-        EXPECT_EQ(coefficient, sl::Vec3f(0));
+        EXPECT_EQ(coefficient, Vec3f(0));
     }
 }
+
+}  // namespace

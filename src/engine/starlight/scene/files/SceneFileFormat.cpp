@@ -8,9 +8,11 @@ namespace sl::details {
 
 Result<SceneFileFormat> SceneFileFormat::forPath(const kc::Path& path) {
     static const SceneFileFormat formats[] = {
-        {".scene", JsonSceneFile::decode, JsonSceneFile::encode}
+        {.extension = ".scene",
+         .decode = JsonSceneFile::decode,
+         .encode = JsonSceneFile::encode}
     };
-    auto filename = path.filenameWithExtension();
+    const auto filename = path.filenameWithExtension();
     const auto stem = path.filename();
     auto extension = filename.substr(stem.size());
     for (auto& c : extension) {
@@ -47,6 +49,7 @@ Result<void> SceneFileFormat::write(
     if (not bytes) {
         return Error::unexpected(bytes.error());
     }
+
     // Rename is the commit point. FileSystem::writeFileAtomic can report
     // directory sync errors after replacing the destination.
     const kc::FileSystem fs;
@@ -56,6 +59,7 @@ Result<void> SceneFileFormat::write(
     if (not file) {
         return Error::unexpected(file.error());
     }
+
     auto result = (*file)->write(
         {reinterpret_cast<const Byte*>(bytes->data()), bytes->size()}
     );
@@ -63,13 +67,19 @@ Result<void> SceneFileFormat::write(
     if (result) {
         result = closed;
     }
+
     if (result) {
         result = mode == SceneWriteMode::createNew
                      ? fs.renameNoReplace(temporary, path)
                      : fs.rename(temporary, path);
     }
     if (not result) {
-        (void)fs.remove(temporary);
+        if (const auto removed = fs.remove(temporary); not removed) {
+            log::warn(
+                "Cannot remove temporary scene file '{}': {}", temporary.str(),
+                removed.error().message()
+            );
+        }
     }
     return result;
 }

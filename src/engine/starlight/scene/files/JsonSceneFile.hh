@@ -3,6 +3,7 @@
 #include <kcore/Concepts.hh>
 
 #include "SceneValue.hh"
+#include "starlight/core/Error.hh"
 
 namespace sl::details {
 

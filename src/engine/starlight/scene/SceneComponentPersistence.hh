@@ -2,9 +2,14 @@
 
 #include <kcore/Concepts.hh>
 
-#include "Scene.hh"
-#include "SceneResourceLoader.hh"
+#include "SceneResources.hh"
 #include "files/SceneValue.hh"
+#include "starlight/core/Error.hh"
+
+namespace sl {
+class Scene;
+class SceneResourceLoader;
+}  // namespace sl
 
 namespace sl::details {
 

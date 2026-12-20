@@ -7,7 +7,7 @@
 
 namespace sl {
 
-class Skybox : public kc::StaticClass {
+class SkyboxDrawBuilder : public kc::StaticClass {
    public:
     static Result<DrawGroup> makeDraw(
         const SkyboxBackground& skybox, const CameraMatrices& camera,

@@ -1,8 +1,13 @@
 #include "JsonSceneFile.hh"
 
+#include <concepts>
 #include <kcore/serialization/Json.hh>
 #include <limits>
 #include <set>
+#include <type_traits>
+#include <utility>
+#include <variant>
+#include <vector>
 
 namespace sl::details {
 namespace {
@@ -86,6 +91,7 @@ Result<SceneValue> JsonSceneFile::decode(const Str& bytes) {
             kc::ErrorCode::jsonParsingError, "Unexpected NUL in scene JSON"
         );
     }
+
     using Event = kc::Json::parse_event_t;
     std::vector<std::set<Str>> keys;
     Opt<Str> duplicate;
@@ -107,6 +113,7 @@ Result<SceneValue> JsonSceneFile::decode(const Str& bytes) {
         }
         return true;
     };
+
     try {
         const auto json = kc::Json::parse(bytes, check);
         if (tooDeep) {

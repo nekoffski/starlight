@@ -5,7 +5,9 @@
 #include <concepts>
 #include <string_view>
 #include <type_traits>
+#include <variant>
 
+#include "files/SceneField.hh"
 #include "starlight/core/Core.hh"
 
 namespace sl::details {
@@ -17,8 +19,8 @@ struct PrimitiveKind {
 };
 
 constexpr std::array primitiveKinds{
-    PrimitiveKind{PrimitiveShape::cube, "cube"},
-    PrimitiveKind{PrimitiveShape::sphere, "sphere"},
+    PrimitiveKind{.shape = PrimitiveShape::cube, .kind = "cube"},
+    PrimitiveKind{.shape = PrimitiveShape::sphere, .kind = "sphere"},
 };
 
 }  // namespace
@@ -29,22 +31,28 @@ SceneResourceDescriptions SceneResourceFields::read(const SceneField& field) {
         const auto item = field.child(value, key);
         const auto kind = item["kind"].text();
         if (kind == "gltf" || kind == "panorama") {
-            item.only({"kind", "path", "shader"});
+            item.rejectUnknownFields({"kind", "path", "shader"});
             const auto path = item["path"].text();
             const auto shader = item["shader"].text();
             if (kind == "gltf") {
-                result.emplace(key, GltfResource{path, shader});
+                result.emplace(
+                    key, GltfResource{.path = path, .shader = shader}
+                );
             } else {
-                result.emplace(key, PanoramaResource{path, shader});
+                result.emplace(
+                    key, PanoramaResource{.path = path, .shader = shader}
+                );
             }
         } else if (kind == "modelAsset") {
-            item.only({"kind", "guid", "shader"});
-            auto guid = AssetGuid::parse(item["guid"].text());
+            item.rejectUnknownFields({"kind", "guid", "shader"});
+            const auto guid = AssetGuid::parse(item["guid"].text());
             if (not guid) {
                 item["guid"].fail(guid.error().message());
             } else {
                 result.emplace(
-                    key, ModelAssetResource{*guid, item["shader"].text()}
+                    key, ModelAssetResource{
+                             .guid = *guid, .shader = item["shader"].text()
+                         }
                 );
             }
         } else if (
@@ -52,7 +60,7 @@ SceneResourceDescriptions SceneResourceFields::read(const SceneField& field) {
                 std::ranges::find(primitiveKinds, kind, &PrimitiveKind::kind);
             primitive != primitiveKinds.end()
         ) {
-            item.only(
+            item.rejectUnknownFields(
                 {"kind", "name", "shader", "baseColor", "perceptualRoughness",
                  "metallic", "emissiveRadiance"}
             );
@@ -69,7 +77,7 @@ SceneResourceDescriptions SceneResourceFields::read(const SceneField& field) {
                 }
             );
         } else if (kind == "attachment") {
-            item.only(
+            item.rejectUnknownFields(
                 {"kind", "base", "parent", "mesh", "name", "localToParent"}
             );
             result.emplace(

@@ -11,7 +11,7 @@
 #include "MetalTestPipeline.hh"
 #include "starlight/asset/loaders/ShaderLoader.hh"
 #include "starlight/platform/metal/MetalRenderPass.hh"
-#include "starlight/renderer/sky/Skybox.hh"
+#include "starlight/renderer/sky/SkyboxDrawBuilder.hh"
 
 namespace {
 
@@ -110,7 +110,7 @@ TEST(MetalSkybox, SamplesWorldDirectionsAndFillsUntouchedPixels) {
     const auto draw = [&](const CameraMatrices& camera,
                           Foreground foreground =
                               Foreground::hidden) -> Result<Pixels> {
-        const auto item = Skybox::makeDraw(sky, camera, *skyShader);
+        const auto item = SkyboxDrawBuilder::makeDraw(sky, camera, *skyShader);
         if (not item) {
             return Error::unexpected(item.error());
         }

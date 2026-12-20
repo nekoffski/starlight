@@ -76,9 +76,11 @@ class SceneResources {
     const SceneResourceDescriptions& descriptions() const {
         return m_descriptions;
     }
+
     Result<ModelRef> model(const Str& key) const;
     Opt<ModelRef> findModel(const AssetGuid& guid) const;
     Result<Skybox> skybox(const Str& key) const;
+
     Result<Str> keyFor(const ModelRef& model) const;
     Result<Str> keyFor(const Skybox& skybox) const;
 
@@ -117,4 +119,5 @@ class SceneResourceBatch {
     SceneResources m_resources;
     std::map<Str, ModelRef> m_dependencies;
 };
+
 }  // namespace sl

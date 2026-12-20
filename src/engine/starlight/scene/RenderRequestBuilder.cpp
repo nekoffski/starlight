@@ -5,13 +5,16 @@
 #include "starlight/renderer/core/TransformParameters.hh"
 
 namespace sl {
-namespace {
 
-std::vector<PrimitiveBatchDraw> resolveDraws(const PrimitiveBatchDraw& draw) {
+std::vector<PrimitiveBatchDraw> RenderRequestBuilder::resolveDraws(
+    const PrimitiveBatchDraw& draw
+) {
     return {draw};
 }
 
-Result<std::vector<PrimitiveBatchDraw>> resolveDraws(const MeshDraw& draw) {
+Result<std::vector<PrimitiveBatchDraw>> RenderRequestBuilder::resolveDraws(
+    const MeshDraw& draw
+) {
     if (not draw.mesh) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument, "Mesh draw requires a mesh"
@@ -36,7 +39,9 @@ Result<std::vector<PrimitiveBatchDraw>> resolveDraws(const MeshDraw& draw) {
     return draws;
 }
 
-Result<std::vector<PrimitiveBatchDraw>> resolveDraws(const ModelDraw& draw) {
+Result<std::vector<PrimitiveBatchDraw>> RenderRequestBuilder::resolveDraws(
+    const ModelDraw& draw
+) {
     if (not draw.model || not isFinite(draw.modelToWorld)) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument,
@@ -73,7 +78,7 @@ Result<std::vector<PrimitiveBatchDraw>> resolveDraws(const ModelDraw& draw) {
                 Str{TransformParameters::blockName}, *parameters
             )
         );
-        auto parts = resolveDraws(meshDraw);
+        auto parts = RenderRequestBuilder::resolveDraws(meshDraw);
         if (not parts) {
             return Error::unexpected(parts.error());
         }
@@ -85,7 +90,9 @@ Result<std::vector<PrimitiveBatchDraw>> resolveDraws(const ModelDraw& draw) {
     return draws;
 }
 
-Result<DrawGroup> prepareDraw(const PrimitiveBatchDraw& draw) {
+Result<DrawGroup> RenderRequestBuilder::prepareDraw(
+    const PrimitiveBatchDraw& draw
+) {
     if (not draw.material) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument,
@@ -97,10 +104,12 @@ Result<DrawGroup> prepareDraw(const PrimitiveBatchDraw& draw) {
     if (not r) {
         return Error::unexpected(r.error());
     }
+
     const auto shader = material.shader().handle();
     if (not shader) {
         return Error::unexpected(shader.error());
     }
+
     auto resources = material.parameters().resources;
     resources.mergeWith(draw.parameters.resources);
     return DrawGroup{
@@ -114,12 +123,11 @@ Result<DrawGroup> prepareDraw(const PrimitiveBatchDraw& draw) {
     };
 }
 
-}  // namespace
-
 RenderRequestBuilder& RenderRequestBuilder::setScene(const Scene& scene) {
     auto background = scene.background();
     RenderScene snapshot{.diffuseIrradiance = scene.diffuseIrradiance()};
     std::vector<ModelDraw> models;
+
     for (const auto& entity : scene.entitiesWith<DirectionalLightComponent>()) {
         snapshot.directionalLights.push_back(
             entity.get<DirectionalLightComponent>().light()
@@ -160,12 +168,12 @@ Result<RenderRequest> RenderRequestBuilder::build() const {
 
     const auto appendItems = [&](const auto& source) -> Result<void> {
         const Result<std::vector<PrimitiveBatchDraw>> draws =
-            resolveDraws(source);
+            RenderRequestBuilder::resolveDraws(source);
         if (not draws) {
             return Error::unexpected(draws.error());
         }
         for (const auto& draw : *draws) {
-            auto item = prepareDraw(draw);
+            auto item = RenderRequestBuilder::prepareDraw(draw);
             if (not item) {
                 return Error::unexpected(item.error());
             }
@@ -174,6 +182,7 @@ Result<RenderRequest> RenderRequestBuilder::build() const {
         }
         return {};
     };
+
     for (const auto& model : m_sceneModels) {
         if (const auto r = appendItems(model); not r) {
             return Error::unexpected(r.error());

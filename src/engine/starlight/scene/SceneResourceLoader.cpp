@@ -9,6 +9,8 @@
 #include <string_view>
 #include <type_traits>
 #include <utility>
+#include <variant>
+#include <vector>
 
 #include "starlight/asset/AssetSystem.hh"
 #include "starlight/asset/MaterialBuilder.hh"
@@ -29,7 +31,7 @@ bool validPath(const Str& value) {
 
 }  // namespace
 
-bool SceneResourceLoader::validInputs(const SceneResource& resource) {
+bool SceneResourceLoader::hasValidInputs(const SceneResource& resource) {
     return std::visit(
         [](const auto& item) {
             using T = std::remove_cvref_t<decltype(item)>;
@@ -70,8 +72,9 @@ Result<std::vector<Str>> SceneResourceLoader::buildOrder(
         }
         return nullptr;
     };
+
     for (const auto& [key, resource] : batch) {
-        if (not validInputs(resource)) {
+        if (not SceneResourceLoader::hasValidInputs(resource)) {
             return Error::unexpected(
                 kc::ErrorCode::invalidArgument, "Invalid resource '{}'", key
             );
@@ -98,6 +101,7 @@ Result<std::vector<Str>> SceneResourceLoader::buildOrder(
             order.push_back(key);
         }
     }
+
     const auto appendChildren = [&](const Str& key) {
         auto it = children.find(key);
         if (it != children.end()) {
@@ -179,7 +183,7 @@ Result<ModelRef> SceneResourceLoader::makeModel(
         }
 
         auto nodes = (*base)->nodes();
-        auto parent =
+        const auto parent =
             std::ranges::find(nodes, attachment->parent, &ModelNode::name);
         const bool uniqueParent =
             parent != nodes.end() &&
@@ -267,7 +271,7 @@ Result<ModelRef> SceneResourceLoader::makeModel(
     return Model::fromGeometry(*geometry, *material, description->name);
 }
 
-Result<Skybox> SceneResourceLoader::makePanorama(
+Result<Skybox> SceneResourceLoader::makeSkybox(
     const PanoramaResource& source
 ) const {
     auto texture = m_assets.loadTexture(source.path);
@@ -294,7 +298,12 @@ Result<Skybox> SceneResourceLoader::makePanorama(
         return Error::unexpected(r.error());
     }
 
-    Skybox sky{*texture, *sampler, *shader, *triangle};
+    Skybox sky{
+        .texture = *texture,
+        .sampler = *sampler,
+        .shader = *shader,
+        .fullscreenTriangle = *triangle
+    };
     if (auto r = sky.snapshot(); not r) {
         return Error::unexpected(r.error());
     }
@@ -332,7 +341,8 @@ Result<SceneResourceBatch> SceneResourceLoader::load(
     if (auto result = existing.validateAdditions(descriptions); not result) {
         return Error::unexpected(result.error());
     }
-    auto order = buildOrder(descriptions, existing.descriptions());
+    const auto order =
+        SceneResourceLoader::buildOrder(descriptions, existing.descriptions());
     if (not order) {
         return Error::unexpected(order.error());
     }
@@ -353,7 +363,7 @@ Result<SceneResourceBatch> SceneResourceLoader::load(
         };
         if (const auto* panorama =
                 std::get_if<PanoramaResource>(&description)) {
-            auto sky = makePanorama(*panorama);
+            auto sky = makeSkybox(*panorama);
             if (not sky) {
                 return failure(sky.error());
             }

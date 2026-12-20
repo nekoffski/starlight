@@ -5,6 +5,7 @@
 
 #include "SceneResources.hh"
 #include "starlight/asset/AssetGuid.hh"
+#include "starlight/core/Error.hh"
 
 namespace sl {
 
@@ -27,7 +28,7 @@ class SceneResourceLoader {
    private:
     struct PrimitiveAssets;
 
-    static bool validInputs(const SceneResource& resource);
+    static bool hasValidInputs(const SceneResource& resource);
     static Result<std::vector<Str>> buildOrder(
         const SceneResourceDescriptions& batch,
         const SceneResourceDescriptions& existing
@@ -44,7 +45,7 @@ class SceneResourceLoader {
         const Str& key, SceneResourceBatch& batch,
         const SceneResources& existing
     );
-    Result<Skybox> makePanorama(const PanoramaResource& source) const;
+    Result<Skybox> makeSkybox(const PanoramaResource& source) const;
 
     AssetSystem& m_assets;
     AssetLookup m_lookup;

@@ -1,6 +1,11 @@
 #pragma once
 
+#include <initializer_list>
+#include <string_view>
+#include <utility>
+
 #include "SceneValue.hh"
+#include "starlight/core/Error.hh"
 #include "starlight/math/Math.hh"
 
 namespace sl::details {
@@ -13,7 +18,9 @@ class SceneField {
         : m_value(value), m_status(status), m_path(std::move(path)) {}
 
     void fail(const Str& reason) const;
-    void only(std::initializer_list<std::string_view> names) const;
+    void rejectUnknownFields(
+        std::initializer_list<std::string_view> names
+    ) const;
 
     bool has(const Str& name) const;
     SceneField operator[](const Str& name) const;

@@ -4,7 +4,7 @@
 #include <span>
 #include <utility>
 
-#include "starlight/renderer/sky/Skybox.hh"
+#include "starlight/renderer/sky/SkyboxDrawBuilder.hh"
 
 namespace sl {
 namespace {
@@ -91,7 +91,7 @@ Result<FramePlan> appendScenePass(
                 kc::ErrorCode::invalidArgument, "Skybox requires a live shader"
             );
         }
-        auto skyDraw = Skybox::makeDraw(*skybox, *camera, *shader);
+        auto skyDraw = SkyboxDrawBuilder::makeDraw(*skybox, *camera, *shader);
         if (not skyDraw) {
             return Error::unexpected(skyDraw.error());
         }

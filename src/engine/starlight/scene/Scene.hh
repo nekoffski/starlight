@@ -3,9 +3,11 @@
 #include <kcore/Concepts.hh>
 #include <memory>
 #include <utility>
+#include <variant>
 
 #include "SceneComponents.hh"
 #include "SceneResources.hh"
+#include "starlight/core/Error.hh"
 #include "starlight/renderer/lighting/DiffuseIrradiance.hh"
 
 namespace sl {
@@ -34,7 +36,7 @@ class Scene : public kc::NonCopyable, public kc::NonMovable {
     }
 
     Result<Entity> addModel(ModelRef model, Mat4f modelToWorld = Mat4f{1.0f});
-    Result<void> setTransform(Entity entity, Mat4f modelToWorld);
+    Result<void> setModelTransform(Entity entity, Mat4f modelToWorld);
 
     Result<Entity> addDirectionalLight(const DirectionalLight& light);
 

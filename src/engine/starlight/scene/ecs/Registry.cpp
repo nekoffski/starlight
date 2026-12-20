@@ -4,14 +4,11 @@
 
 namespace sl::details {
 
-std::unexpected<Error> invalidEntityOperation(const char* message) {
-    return Error::unexpected(kc::ErrorCode::invalidArgument, message);
-}
-
-std::unexpected<Error> componentEditError(ComponentEdit edit) {
-    return invalidEntityOperation(
-        edit == ComponentEdit::add ? "Entity already has the component"
-                                   : "Entity is missing the component"
+std::unexpected<Error> Registry::componentEditError(ComponentEdit edit) {
+    return Error::unexpected(
+        kc::ErrorCode::invalidArgument, edit == ComponentEdit::add
+                                            ? "Entity already has the component"
+                                            : "Entity is missing the component"
     );
 }
 
@@ -34,12 +31,15 @@ Result<void> Registry::checkWrite() {
     expectEngineThread();
     if (m_activeWriter) {
         m_activeWriter->m_blocked = true;
-        return invalidEntityOperation(
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
             "Direct writes during an entity transaction"
         );
     }
     if (m_closed) {
-        return invalidEntityOperation("Scene has closed");
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Scene has closed"
+        );
     }
     return {};
 }
@@ -51,7 +51,9 @@ void Registry::close() {
 
 Result<u64> Registry::reserveId() {
     if (m_lastId == std::numeric_limits<u64>::max()) {
-        return invalidEntityOperation("Entity IDs exhausted");
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Entity IDs exhausted"
+        );
     }
     return ++m_lastId;
 }
@@ -84,12 +86,14 @@ Result<void> EntityWriter::commit() {
         return Error::unexpected(*m_error);
     }
     if (m_blocked) {
-        return invalidEntityOperation(
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
             "Entity transaction attempted a reentrant write"
         );
     }
     if (m_registry.m_closed) {
-        return invalidEntityOperation(
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
             "Scene closed during an entity transaction"
         );
     }

@@ -35,7 +35,7 @@ Choose a verb that makes caller-visible effects clear. For example, `attachSurfa
 
 Use `Type::create()` or `Type::make()` for a factory that produces `Type`, including an owning reference or a `Result` wrapping it. For example, `Model::create(nodes)` creates a model.
 
-Name a helper type for its responsibility. When it produces a different object, name the output in the operation and the receiving variable, as in `auto skyDraw = Skybox::makeDraw(*skybox, *camera, *shader);`.
+Name a helper type for its responsibility. When it produces a different object, name the output in the operation and the receiving variable, as in `auto skyDraw = SkyboxDrawBuilder::makeDraw(*skybox, *camera, *shader);`.
 
 ## Tests
 

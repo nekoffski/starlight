@@ -22,14 +22,16 @@ DirectionalLightValues DirectionalLightValues::fromLight(
     const DirectionalLight& light
 ) {
     DirectionalLightValues values;
-    const glm::dvec3 d(light.directionTo);
-    const auto horizontal = std::hypot(d.x, d.z);
+    const Vec3d direction(light.directionTo);
+    const auto horizontal = std::hypot(direction.x, direction.z);
     values.m_directionTo = light.directionTo;
     values.intensity = light.intensity;
     values.m_azimuthDegrees =
-        horizontal == 0 ? 0 : wrapDegrees(glm::degrees(std::atan2(d.x, d.z)));
+        horizontal == 0
+            ? 0
+            : wrapDegrees(glm::degrees(std::atan2(direction.x, direction.z)));
     values.m_elevationDegrees =
-        static_cast<f32>(glm::degrees(std::atan2(d.y, horizontal)));
+        static_cast<f32>(glm::degrees(std::atan2(direction.y, horizontal)));
     return values;
 }
 
@@ -58,8 +60,8 @@ Result<DirectionalLightValues> DirectionalLightValues::fromLightAndAngles(
     // normalized vector. Preserve the actual stored vector and magnitude.
     constexpr double directionTolerance = 2e-6;
     if (glm::distance(
-            glm::normalize(glm::dvec3(light.directionTo)),
-            glm::dvec3(values.directionTo())
+            glm::normalize(Vec3d(light.directionTo)),
+            Vec3d(values.directionTo())
         ) > directionTolerance) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument,
@@ -82,21 +84,25 @@ Result<void> DirectionalLightValues::setAnglesDegrees(
             "Enter finite angles with elevation between −90° and 90°"
         );
     }
-    const auto wrapped = wrapDegrees(azimuth);
-    const bool changed =
-        elevation != m_elevationDegrees ||
-        (wrapped != m_azimuthDegrees && std::abs(elevation) != 90);
-    m_azimuthDegrees = wrapped;
+
+    const auto wrappedAzimuthDegrees = wrapDegrees(azimuth);
+    const bool directionChanged = elevation != m_elevationDegrees ||
+                                  (wrappedAzimuthDegrees != m_azimuthDegrees &&
+                                   std::abs(elevation) != 90);
+    m_azimuthDegrees = wrappedAzimuthDegrees;
     m_elevationDegrees = elevation;
-    if (changed) {
-        const auto a = glm::radians(double(wrapped));
-        const auto e = glm::radians(double(elevation));
-        m_directionTo = std::abs(elevation) == 90
-                            ? Vec3f{0, elevation / 90, 0}
-                            : Vec3f{
-                                  std::cos(e) * std::sin(a), std::sin(e),
-                                  std::cos(e) * std::cos(a)
-                              };
+
+    if (directionChanged) {
+        const auto azimuthRadians = glm::radians(double(wrappedAzimuthDegrees));
+        const auto elevationRadians = glm::radians(double(elevation));
+        m_directionTo =
+            std::abs(elevation) == 90
+                ? Vec3f{0, elevation / 90, 0}
+                : Vec3f{
+                      std::cos(elevationRadians) * std::sin(azimuthRadians),
+                      std::sin(elevationRadians),
+                      std::cos(elevationRadians) * std::cos(azimuthRadians)
+                  };
     }
     return {};
 }

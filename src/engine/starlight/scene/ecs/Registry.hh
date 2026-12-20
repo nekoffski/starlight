@@ -23,11 +23,7 @@ concept Component = std::copyable<T> && std::same_as<T, std::remove_cvref_t<T>>;
 
 inline Result<void> validateComponent(const Component auto&) { return {}; }
 
-std::unexpected<Error> invalidEntityOperation(const char* message);
-
 enum class ComponentEdit { add, replace };
-
-std::unexpected<Error> componentEditError(ComponentEdit edit);
 
 template <bool>
 class EntityHandle;
@@ -75,6 +71,8 @@ class Registry : public std::enable_shared_from_this<Registry>,
     auto entitiesWith(this auto& self);
 
    private:
+    static std::unexpected<Error> componentEditError(ComponentEdit edit);
+
     Result<u64> reserveId();
 
     bool contains(u64 id) const;
@@ -118,6 +116,7 @@ class Registry : public std::enable_shared_from_this<Registry>,
         if (entry == pool->end()) {
             return false;
         }
+
         if constexpr (std::is_nothrow_assignable_v<Value&, T&&>) {
             entry->second = std::forward<T>(component);
         } else {
@@ -209,7 +208,7 @@ class EntityWriter : public kc::NonCopyable, public kc::NonMovable {
         }
         using Value = std::remove_cvref_t<T>;
         if (contains<Value>() == (edit == ComponentEdit::add)) {
-            m_error = componentEditError(edit).error();
+            m_error = Registry::componentEditError(edit).error();
             return;
         }
 
@@ -287,6 +286,9 @@ class EntityHandle {
         return types;
     }
 
+    // An absent component returns a null pointer. Invalid entities return an
+    // error. The borrow lasts until the component is edited or removed, or
+    // the entity or scene is destroyed. Access requires the engine thread.
     template <Component T>
     Result<const T*> find() const {
         const auto registry = liveRegistry();
@@ -296,6 +298,8 @@ class EntityHandle {
         return (*registry)->template find<T>(m_id);
     }
 
+    // Requires a live entity with the component attached. The reference has
+    // the same lifetime as a pointer returned by find().
     template <Component T>
     const T& get() const {
         const auto component = find<T>();
@@ -304,6 +308,8 @@ class EntityHandle {
         return **component;
     }
 
+    // Returns a component copy, or an error for an invalid entity or a missing
+    // component.
     template <Component T>
     Result<T> read() const {
         const auto component = find<T>();
@@ -325,7 +331,9 @@ class EntityHandle {
         }
         T component{std::forward<Args>(args)...};
         if (not(*registry)->contains(m_id)) {
-            return invalidEntityOperation("Unknown entity");
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument, "Unknown entity"
+            );
         }
         return write(**registry, std::move(component), ComponentEdit::add);
     }
@@ -361,6 +369,9 @@ class EntityHandle {
         return {};
     }
 
+    // The callback stages edits synchronously on the engine thread. Reads see
+    // committed components until publication. A failed edit or reentrant write
+    // aborts the transaction and discards all staged changes.
     template <kc::Callable<void(EntityWriter&)> Callback>
         requires(not readOnly)
     Result<void> transaction(Callback&& callback) const {
@@ -389,7 +400,7 @@ class EntityHandle {
                 ? registry.add(m_id, std::forward<T>(component))
                 : registry.replace(m_id, std::forward<T>(component));
         if (not written) {
-            return componentEditError(edit);
+            return Registry::componentEditError(edit);
         }
         return {};
     }
@@ -408,7 +419,9 @@ class EntityHandle {
                 return registry;
             }
         }
-        return invalidEntityOperation("Unknown entity");
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Unknown entity"
+        );
     }
 
     std::weak_ptr<RegistryState> m_registry;
@@ -420,10 +433,17 @@ Result<EntityHandle<false>> Registry::createEntity(Types... components) {
     if (const auto r = checkWrite(); not r) {
         return Error::unexpected(r.error());
     }
+
     Result<void> validation;
-    if (not(bool(validation = details::validateComponent(components)) && ...)) {
+    const bool allComponentsValid =
+        (static_cast<bool>(
+             validation = details::validateComponent(components)
+         ) &&
+         ...);
+    if (not allComponentsValid) {
         return Error::unexpected(validation.error());
     }
+
     const auto id = reserveId();
     if (not id) {
         return Error::unexpected(id.error());
@@ -439,7 +459,9 @@ Result<EntityHandle<false>> Registry::createEntity(Types... components) {
         throw;
     }
     erase(*id);
-    return invalidEntityOperation("Duplicate component");
+    return Error::unexpected(
+        kc::ErrorCode::invalidArgument, "Duplicate component"
+    );
 }
 
 template <Component T>

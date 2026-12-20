@@ -1,7 +1,13 @@
 #include "SceneSerializer.hh"
 
+#include <memory>
+#include <string>
+#include <utility>
+#include <variant>
+
 #include "SceneComponentPersistence.hh"
 #include "SceneResourceFields.hh"
+#include "files/SceneField.hh"
 #include "files/SceneFileFormat.hh"
 
 namespace sl {
@@ -17,7 +23,7 @@ Result<std::unique_ptr<Scene>> SceneSerializer::restore(
 ) const {
     Result<void> status;
     const SceneField root{value, status, "scene"};
-    root.only(
+    root.rejectUnknownFields(
         {"version", "entities", "resources", "background", "diffuseIrradiance"}
     );
     const auto version = root["version"].integer();
@@ -27,14 +33,16 @@ Result<std::unique_ptr<Scene>> SceneSerializer::restore(
     if (not status) {
         return Error::unexpected(status.error());
     }
+
     SceneResourceDescriptions resources;
     if (root.has("resources")) {
         resources = SceneResourceFields::read(root["resources"]);
     }
+
     Opt<Str> sky;
     if (root.has("background")) {
         const auto background = root["background"];
-        background.only({"skybox"});
+        background.rejectUnknownFields({"skybox"});
         sky = background["skybox"].text();
         const auto it = resources.find(*sky);
         if (it == resources.end() ||
@@ -42,6 +50,7 @@ Result<std::unique_ptr<Scene>> SceneSerializer::restore(
             background.fail("Unknown skybox " + *sky);
         }
     }
+
     DiffuseIrradiance irradiance;
     if (root.has("diffuseIrradiance")) {
         const auto field = root["diffuseIrradiance"];
@@ -52,10 +61,12 @@ Result<std::unique_ptr<Scene>> SceneSerializer::restore(
             ++i;
         }
     }
+
     const auto& entities = root["entities"].array();
     if (not status) {
         return Error::unexpected(status.error());
     }
+
     auto scene = std::make_unique<Scene>();
     if (auto r = SceneComponentPersistence::restoreEntities(
             *scene, m_loader ? &*m_loader : nullptr, std::move(resources),
@@ -64,6 +75,7 @@ Result<std::unique_ptr<Scene>> SceneSerializer::restore(
         not r) {
         return Error::unexpected(r.error());
     }
+
     if (sky) {
         const auto box = scene->resources().skybox(*sky);
         if (not box) {
@@ -92,7 +104,7 @@ Result<SceneValue> SceneSerializer::capture(const Scene& scene) {
         SceneResourceFields::write(scene.resources().descriptions())
     );
     if (const auto* sky = std::get_if<Skybox>(&scene.background())) {
-        auto key = scene.resources().keyFor(*sky);
+        const auto key = scene.resources().keyFor(*sky);
         if (not key) {
             return Error::unexpected(key.error());
         }
@@ -160,7 +172,7 @@ Result<void> SceneSerializer::save(
     if (not value) {
         return fileError(path, value.error());
     }
-    auto result = format->write(path, *value, mode);
+    const auto result = format->write(path, *value, mode);
     if (not result) {
         return fileError(path, result.error());
     }

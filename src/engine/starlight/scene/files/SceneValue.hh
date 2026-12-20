@@ -4,7 +4,7 @@
 #include <variant>
 #include <vector>
 
-#include "starlight/core/Error.hh"
+#include "starlight/core/Core.hh"
 
 namespace sl::details {
 

@@ -3,9 +3,11 @@
 #include <kcore/Concepts.hh>
 
 #include "SceneResources.hh"
-#include "files/SceneField.hh"
+#include "files/SceneValue.hh"
 
 namespace sl::details {
+
+class SceneField;
 
 class SceneResourceFields : public kc::StaticClass {
    public:

@@ -1,7 +1,10 @@
 #include "SceneField.hh"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
+#include <string>
+#include <variant>
 
 namespace sl::details {
 
@@ -26,7 +29,9 @@ const SceneObject& SceneField::object() const {
     return empty;
 }
 
-void SceneField::only(std::initializer_list<std::string_view> names) const {
+void SceneField::rejectUnknownFields(
+    std::initializer_list<std::string_view> names
+) const {
     for (const auto& [key, value] : object()) {
         if (std::ranges::find(names, key) == names.end()) {
             child(value, key).fail("Unknown field");
@@ -35,6 +40,7 @@ void SceneField::only(std::initializer_list<std::string_view> names) const {
 }
 
 bool SceneField::has(const Str& name) const { return object().contains(name); }
+
 SceneField SceneField::operator[](const Str& name) const {
     const auto& values = object();
     const auto it = values.find(name);
@@ -101,7 +107,7 @@ f32 SceneField::number() const {
 Vec3f SceneField::vec3() const {
     Vec3f value{};
     int i = 0;
-    for (const auto& item : array(3)) {
+    for (const auto& item : array(value.length())) {
         value[i] = child(item, std::to_string(i)).number();
         ++i;
     }
@@ -111,7 +117,7 @@ Vec3f SceneField::vec3() const {
 Vec4f SceneField::vec4() const {
     Vec4f value{};
     int i = 0;
-    for (const auto& item : array(4)) {
+    for (const auto& item : array(value.length())) {
         value[i] = child(item, std::to_string(i)).number();
         ++i;
     }
@@ -121,7 +127,7 @@ Vec4f SceneField::vec4() const {
 Mat4f SceneField::matrix() const {
     Mat4f value{1.0f};
     int i = 0;
-    for (const auto& item : array(4)) {
+    for (const auto& item : array(value.length())) {
         value[i] = child(item, std::to_string(i)).vec4();
         ++i;
     }

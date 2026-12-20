@@ -62,7 +62,9 @@ namespace details {
 template <>
 Result<void> validateComponent(const Transform& component) {
     if (not isFinite(component.entityToWorld())) {
-        return invalidEntityOperation("Scene transform must be finite");
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Scene transform must be finite"
+        );
     }
     return {};
 }
@@ -70,7 +72,9 @@ Result<void> validateComponent(const Transform& component) {
 template <>
 Result<void> validateComponent(const ModelComponent& component) {
     if (not component.model) {
-        return invalidEntityOperation("Scene model requires a model");
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Scene model requires a model"
+        );
     }
     return {};
 }
@@ -84,7 +88,10 @@ template <>
 Result<void> validateComponent(const DirectionalLightComponent& component) {
     const auto light = component.light();
     if (not light) {
-        return invalidEntityOperation("Missing directional light reference");
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Missing directional light reference"
+        );
     }
     return light->validate();
 }

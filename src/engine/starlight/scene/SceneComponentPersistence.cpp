@@ -1,10 +1,15 @@
 #include "SceneComponentPersistence.hh"
 
 #include <algorithm>
+#include <iterator>
+#include <string>
 #include <typeindex>
 #include <utility>
+#include <variant>
 #include <vector>
 
+#include "Scene.hh"
+#include "SceneResourceLoader.hh"
 #include "files/SceneField.hh"
 
 namespace sl::details {
@@ -35,18 +40,19 @@ struct ComponentRule {
 template <class T, auto readValue, auto writeValue>
 ComponentRule ComponentRule::make(Str key) {
     return {
-        std::move(key), typeid(T),
-        [](const SceneField& field, Entity entity,
-           ResourceBindings& pending) -> Result<void> {
+        .key = std::move(key),
+        .type = typeid(T),
+        .read = [](const SceneField& field, Entity entity,
+                   ResourceBindings& pending) -> Result<void> {
             Result<T> value = readValue(field, pending.version);
             if (not value) {
                 return Error::unexpected(value.error());
             }
             return entity.add<T>(std::move(*value));
         },
-        [](EntityView entity, const SceneResources&) -> Result<SceneValue> {
-            return writeValue(entity.get<T>());
-        }
+        .write = [](
+                     EntityView entity, const SceneResources&
+                 ) -> Result<SceneValue> { return writeValue(entity.get<T>()); }
     };
 }
 
@@ -62,10 +68,10 @@ const ComponentRule rules[] = {
         Transform,
         [](const SceneField& field, i64 version) -> Result<Transform> {
             if (version == 1 || field.has("entityToWorld")) {
-                field.only({"entityToWorld"});
+                field.rejectUnknownFields({"entityToWorld"});
                 return Transform{field["entityToWorld"].matrix()};
             }
-            field.only({"position", "rotationDegrees", "scale"});
+            field.rejectUnknownFields({"position", "rotationDegrees", "scale"});
             return Transform::fromValues(
                 {.position = field["position"].vec3(),
                  .rotationDegrees = field["rotationDegrees"].vec3(),
@@ -88,7 +94,9 @@ const ComponentRule rules[] = {
     ComponentRule::make<
         PointLightComponent,
         [](const SceneField& field, i64) {
-            field.only({"color", "intensity", "range", "castsShadows"});
+            field.rejectUnknownFields(
+                {"color", "intensity", "range", "castsShadows"}
+            );
             return PointLightComponent{
                 .color = field["color"].vec3(),
                 .intensity = field["intensity"].number(),
@@ -113,10 +121,10 @@ const ComponentRule rules[] = {
                 .intensity = field["intensity"].number()
             };
             if (version == 1) {
-                field.only({"directionTo", "intensity"});
+                field.rejectUnknownFields({"directionTo", "intensity"});
                 return DirectionalLightComponent{light};
             }
-            field.only(
+            field.rejectUnknownFields(
                 {"directionTo", "intensity", "azimuthDegrees",
                  "elevationDegrees"}
             );
@@ -138,9 +146,10 @@ const ComponentRule rules[] = {
                 {"elevationDegrees", component.values().elevationDegrees()}
             };
         }>("directionalLight"),
-    {"model", typeid(ModelComponent),
-     [](const SceneField& field, Entity entity,
-        ResourceBindings& pending) -> Result<void> {
+    {.key = "model",
+     .type = typeid(ModelComponent),
+     .read = [](const SceneField& field, Entity entity,
+                ResourceBindings& pending) -> Result<void> {
          auto key = field.text();
          const auto it = pending.descriptions.find(key);
          if (it == pending.descriptions.end() ||
@@ -149,32 +158,36 @@ const ComponentRule rules[] = {
                  kc::ErrorCode::invalidArgument, "Unknown model '{}'", key
              );
          }
-         pending.models.push_back({entity, std::move(key)});
+         pending.models.push_back({.entity = entity, .key = std::move(key)});
          return {};
      },
-     [](EntityView entity,
-        const SceneResources& resources) -> Result<SceneValue> {
+     .write = [](EntityView entity,
+                 const SceneResources& resources) -> Result<SceneValue> {
          return resources.keyFor(entity.get<ModelComponent>().model);
      }}
 };
+
 }  // namespace
 
 Result<void> SceneComponentPersistence::restoreEntities(
     Scene& scene, const SceneResourceLoader* loader,
     SceneResourceDescriptions resources, const SceneArray& entities, i64 version
 ) {
-    ResourceBindings pending{resources, {}, version};
+    ResourceBindings pending{
+        .descriptions = resources, .models = {}, .version = version
+    };
     for (size_t i = 0; i < entities.size(); ++i) {
         Result<void> status;
         const SceneField item{
             entities[i], status, "entities." + std::to_string(i)
         };
-        item.only({"components"});
+        item.rejectUnknownFields({"components"});
         const auto components = item["components"];
         const auto entity = scene.createEntity();
         if (not entity) {
             return Error::unexpected(entity.error());
         }
+
         for (const auto& [key, value] : components.object()) {
             const auto field = components.child(value, key);
             const auto rule =
@@ -194,6 +207,7 @@ Result<void> SceneComponentPersistence::restoreEntities(
             return status;
         }
     }
+
     if (resources.empty()) {
         return {};
     }
@@ -210,8 +224,9 @@ Result<void> SceneComponentPersistence::restoreEntities(
     if (auto r = scene.addResources(std::move(*batch)); not r) {
         return r;
     }
+
     for (const auto& binding : pending.models) {
-        auto model = scene.resources().model(binding.key);
+        const auto model = scene.resources().model(binding.key);
         if (not model) {
             return Error::unexpected(model.error());
         }

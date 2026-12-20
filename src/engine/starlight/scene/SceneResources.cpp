@@ -4,6 +4,36 @@
 
 namespace sl {
 
+Result<SkyboxBackground> Skybox::snapshot() const {
+    const auto cube = texture.handle();
+    if (not cube) {
+        return Error::unexpected(cube.error());
+    }
+    if (not texture.isCube()) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Skybox requires a color cubemap"
+        );
+    }
+    const auto sampling = sampler.handle();
+    if (not sampling) {
+        return Error::unexpected(sampling.error());
+    }
+    const auto program = shader.handle();
+    if (not program) {
+        return Error::unexpected(program.error());
+    }
+    const auto triangle = fullscreenTriangle.handle();
+    if (not triangle) {
+        return Error::unexpected(triangle.error());
+    }
+    return SkyboxBackground{
+        .texture = *cube,
+        .sampler = *sampling,
+        .shader = *program,
+        .fullscreenTriangle = *triangle,
+    };
+}
+
 Result<void> SceneResources::validateAdditions(
     const SceneResourceDescriptions& descriptions
 ) const {
@@ -53,7 +83,7 @@ Result<void> SceneResources::add(SceneResourceBatch&& batch) {
 }
 
 Result<ModelRef> SceneResources::model(const Str& key) const {
-    auto it = m_models.find(key);
+    const auto it = m_models.find(key);
     if (it == m_models.end()) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument, "Unknown model '{}'", key
@@ -86,7 +116,7 @@ bool SceneResources::removeUnreferencedModel(const Str& key) {
 }
 
 Result<Skybox> SceneResources::skybox(const Str& key) const {
-    auto it = m_skyboxes.find(key);
+    const auto it = m_skyboxes.find(key);
     if (it == m_skyboxes.end()) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument, "Unknown skybox '{}'", key

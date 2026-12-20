@@ -1,4 +1,4 @@
-#include "Skybox.hh"
+#include "SkyboxDrawBuilder.hh"
 
 #include <algorithm>
 #include <cmath>
@@ -6,14 +6,14 @@
 namespace sl {
 namespace {
 
-bool validUnprojection(const glm::dmat4& clipToSky) {
+bool validUnprojection(const Mat4d& clipToSky) {
     // W is affine in clip coordinates. A shared sign at the corners keeps
     // both unprojected planes clear of a pole across the viewport.
     const bool positiveW = clipToSky[3].w > 0.0;
     for (const f64 depth : {0.0, 0.5}) {
         for (const f64 y : {-1.0, 1.0}) {
             for (const f64 x : {-1.0, 1.0}) {
-                const auto point = clipToSky * glm::dvec4{x, y, depth, 1.0};
+                const auto point = clipToSky * Vec4d{x, y, depth, 1.0};
                 if (not isFinite(point) || point.w == 0.0 ||
                     (point.w > 0.0) != positiveW) {
                     return false;
@@ -34,9 +34,8 @@ Result<Mat4f> skyboxRays(const CameraMatrices& camera) {
         );
     }
 
-    const glm::dmat4 viewToSky{glm::inverse(glm::dmat3{view})};
-    const auto clipToSky =
-        viewToSky * glm::inverse(glm::dmat4{camera.viewToClip});
+    const Mat4d viewToSky{glm::inverse(Mat3d{view})};
+    const auto clipToSky = viewToSky * glm::inverse(Mat4d{camera.viewToClip});
     if (not validUnprojection(clipToSky)) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument, "Invalid skybox camera projection"
@@ -47,20 +46,20 @@ Result<Mat4f> skyboxRays(const CameraMatrices& camera) {
     // column. The direction is proportional to D.xyz * P.w - P.xyz * D.w.
     // This avoids subtracting two Cartesian points that may round together.
     const auto& depth = clipToSky[2];
-    const auto rayColumn = [&](const glm::dvec4& point) {
-        return glm::dvec3{depth} * point.w - glm::dvec3{point} * depth.w;
+    const auto rayColumn = [&](const Vec4d& point) {
+        return Vec3d{depth} * point.w - Vec3d{point} * depth.w;
     };
     const auto horizontal = rayColumn(clipToSky[0]);
     const auto vertical = rayColumn(clipToSky[1]);
     const auto center = rayColumn(clipToSky[3]);
     if (not isFinite(horizontal) || not isFinite(vertical) ||
-        not isFinite(center) || center == glm::dvec3{0.0}) {
+        not isFinite(center) || center == Vec3d{0.0}) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument, "Invalid skybox camera ray"
         );
     }
 
-    const auto magnitude = [](const glm::dvec3& column) {
+    const auto magnitude = [](const Vec3d& column) {
         return std::max(
             {std::abs(column.x), std::abs(column.y), std::abs(column.z)}
         );
@@ -87,7 +86,7 @@ Result<Mat4f> skyboxRays(const CameraMatrices& camera) {
 
 }  // namespace
 
-Result<DrawGroup> Skybox::makeDraw(
+Result<DrawGroup> SkyboxDrawBuilder::makeDraw(
     const SkyboxBackground& skybox, const CameraMatrices& camera,
     const ShaderDescription& shader
 ) {
