@@ -16,6 +16,7 @@ Review the changed code against the agreed behavior and trace a representative c
 
 ## Architecture and maintainability
 
+- Check the [structure of added and changed functions](cpp.md#function-structure). Review functions exceeding 50 lines of code for decomposition, and look for mixed levels of abstraction, deep nesting, and distinct steps that would benefit from named helpers.
 - Ask whether the chosen layer owns the responsibility and lifetime. Trace new dependencies to their actual callers. Flag duplicated sources of truth, sideways or upward dependencies that cross a boundary, and callers that have to construct or know about unrelated collaborators.
 - Inspect added or changed free functions for an owning type. For groups of stateless declarations in a header, including internal headers, check whether they belong on an existing type or a focused `kc::StaticClass`. For file-local helpers, check whether they should be private static members. Apply the [static helper rules](cpp.md#static-helpers-and-factories) when deciding whether a non-member is appropriate.
 - Walk through one plausible follow-up grounded in the subsystem. Evaluate which callers, modules, and tests would change. Raise a design issue when a local extension would force edits through unrelated layers or repeat the same decision in multiple places. Prefer the smallest design that keeps the right boundary.

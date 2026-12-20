@@ -21,6 +21,13 @@ Use C++23 and follow the conventions of the subsystem you are editing. Match an 
 - Extract long `if` conditions into named `const bool` values that explain the decision. Keep simple checks inline. Preserve short-circuit evaluation when later checks depend on earlier ones.
 - Avoid magic constants. Derive counts and sizes from their source when possible. Otherwise, define a named constant beside the contract it describes and reuse it across callers and tests.
 
+## Function structure
+
+- Keep functions and methods small and focused on one observable purpose. Keep steps that protect the same invariant together.
+- Keep orchestration at a consistent level of abstraction. Extract cohesive steps into meaningfully named helpers when their inputs, results, and effects can be expressed clearly. Follow the [static helper rules](#static-helpers-and-factories) when choosing where they belong.
+- Prefer early returns for validation and failure paths when they simplify the main path and reduce nesting.
+- Review function bodies exceeding 50 lines of code (excluding blank lines and comments) for opportunities to decompose them. Keep a longer cohesive algorithm or operation together when extraction would obscure its control flow, state changes, or invariants.
+
 ## Comments
 
 - Comment complex algorithms and non-obvious blocks where they are implemented. Explain the approach, the assumption it relies on, or why a particular order or calculation matters. In the HDR panorama loader, the comment on subtracting the sampled basis mean explains how it preserves uniform light on a coarse grid.
