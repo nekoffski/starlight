@@ -59,7 +59,7 @@ TEST(WorkspaceLayout, OpensPanelsAroundOneViewport) {
 
     auto* docks = workspace.findChild<ads::CDockManager*>();
     ASSERT_NE(docks, nullptr);
-    EXPECT_EQ(docks->dockWidgetsMap().size(), 6);
+    EXPECT_EQ(docks->dockWidgetsMap().size(), 7);
     auto* outliner = docks->findDockWidget(QStringLiteral("outliner"));
     auto* inspector = docks->findDockWidget(QStringLiteral("inspector"));
     auto* console = docks->findDockWidget(QStringLiteral("console"));
@@ -78,6 +78,10 @@ TEST(WorkspaceLayout, OpensPanelsAroundOneViewport) {
     EXPECT_EQ(sky->dockAreaWidget(), inspector->dockAreaWidget());
     EXPECT_EQ(inspector->dockAreaWidget()->currentDockWidget(), inspector);
     EXPECT_TRUE(panels.actions().contains(sky->toggleViewAction()));
+    auto* renderSettings = docks->findDockWidget("render-settings");
+    ASSERT_TRUE(renderSettings);
+    EXPECT_EQ(renderSettings->dockAreaWidget(), inspector->dockAreaWidget());
+    EXPECT_TRUE(panels.actions().contains(renderSettings->toggleViewAction()));
     ASSERT_NE(view, nullptr);
 
     EXPECT_LT(
@@ -99,9 +103,18 @@ TEST(WorkspaceLayout, OpensPanelsAroundOneViewport) {
     EXPECT_GT(view->width(), outliner->width());
     EXPECT_GT(view->width(), inspector->width());
     EXPECT_GT(view->height(), browser->height());
+    EXPECT_GT(view->width(), workspace.width() * 0.70);
+
+    renderSettings->toggleViewAction()->trigger();
+    QApplication::processEvents();
+    EXPECT_EQ(inspector->dockAreaWidget()->currentDockWidget(), renderSettings);
+    renderSettings->closeDockWidget();
+    renderSettings->toggleViewAction()->trigger();
+    EXPECT_FALSE(renderSettings->isClosed());
+    EXPECT_EQ(inspector->dockAreaWidget()->currentDockWidget(), renderSettings);
 }
 
-TEST(WorkspaceLayout, RestoresLayoutSavedWithoutAssetsPanel) {
+TEST(WorkspaceLayout, RestoresLayoutWithMissingPanels) {
     SceneSession session{defaultNearPlane};
     ProjectAssets assets{kc::Path{}};
     Workspace previous{session, assets, {}};
@@ -119,6 +132,12 @@ TEST(WorkspaceLayout, RestoresLayoutSavedWithoutAssetsPanel) {
     ASSERT_TRUE(sky);
     docks->removeDockWidget(sky);
     sky->deleteLater();
+
+    auto* renderSettings = docks->findDockWidget("render-settings");
+    ASSERT_TRUE(renderSettings);
+    docks->removeDockWidget(renderSettings);
+    renderSettings->deleteLater();
+
     Workspace restored{session, assets, previous.saveLayout()};
     restored.resize(900, 600);
     restored.show();
@@ -140,6 +159,12 @@ TEST(WorkspaceLayout, RestoresLayoutSavedWithoutAssetsPanel) {
     restoredSky->toggleView(true);
     QApplication::processEvents();
     EXPECT_TRUE(restoredSky->isVisible());
+
+    auto* restoredSettings = manager->findDockWidget("render-settings");
+    ASSERT_TRUE(restoredSettings);
+    restoredSettings->toggleView(true);
+    QApplication::processEvents();
+    EXPECT_TRUE(restoredSettings->isVisible());
 }
 
 TEST(WorkspaceLayout, RestoresSplitAndFloatingViewports) {
@@ -189,8 +214,45 @@ TEST(WorkspaceLayout, RestoresSplitAndFloatingViewports) {
     restored.resetLayout();
     auto* resetDocks = restored.findChild<ads::CDockManager*>();
     ASSERT_NE(resetDocks, nullptr);
-    EXPECT_EQ(resetDocks->dockWidgetsMap().size(), 6);
+    EXPECT_EQ(resetDocks->dockWidgetsMap().size(), 7);
     EXPECT_TRUE(resetDocks->floatingWidgets().isEmpty());
+}
+
+TEST(WorkspaceLayout, RestoresMovedAndClosedRenderSettingsDock) {
+    SceneSession session{defaultNearPlane};
+    ProjectAssets assets{kc::Path{}};
+    Workspace workspace{session, assets, {}};
+    workspace.resize(1200, 760);
+    workspace.show();
+    QApplication::processEvents();
+
+    auto* docks = workspace.findChild<ads::CDockManager*>();
+    ASSERT_TRUE(docks);
+    auto* renderSettings = docks->findDockWidget("render-settings");
+    ASSERT_TRUE(renderSettings);
+    renderSettings->toggleViewAction()->trigger();
+    renderSettings->setFloating();
+    QApplication::processEvents();
+    ASSERT_TRUE(renderSettings->isInFloatingContainer());
+
+    Workspace moved{session, assets, workspace.saveLayout()};
+    moved.show();
+    QApplication::processEvents();
+    auto* restored = moved.findChild<ads::CDockManager*>();
+    ASSERT_TRUE(restored);
+    auto* panel = restored->findDockWidget("render-settings");
+    ASSERT_TRUE(panel);
+    EXPECT_TRUE(panel->isInFloatingContainer());
+    panel->closeDockWidget();
+
+    Workspace closed{session, assets, moved.saveLayout()};
+    auto* closedDocks = closed.findChild<ads::CDockManager*>();
+    ASSERT_TRUE(closedDocks);
+    auto* closedPanel = closedDocks->findDockWidget("render-settings");
+    ASSERT_TRUE(closedPanel);
+    EXPECT_TRUE(closedPanel->isClosed());
+    closedPanel->toggleViewAction()->trigger();
+    EXPECT_FALSE(closedPanel->isClosed());
 }
 
 TEST(WorkspaceLayout, ResetsWhenSavedDockStateIsInvalid) {
@@ -207,7 +269,7 @@ TEST(WorkspaceLayout, ResetsWhenSavedDockStateIsInvalid) {
     };
     auto* docks = workspace.findChild<ads::CDockManager*>();
     ASSERT_NE(docks, nullptr);
-    EXPECT_EQ(docks->dockWidgetsMap().size(), 6);
+    EXPECT_EQ(docks->dockWidgetsMap().size(), 7);
     EXPECT_EQ(docks->findDockWidget(QStringLiteral("viewport-2")), nullptr);
 }
 

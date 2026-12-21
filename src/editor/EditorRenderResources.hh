@@ -1,17 +1,18 @@
 #pragma once
 
-#include <array>
 #include <memory>
 
+#include "RenderSettings.hh"
 #include "starlight/asset/Geometry.hh"
 #include "starlight/asset/Sampler.hh"
 #include "starlight/asset/Shader.hh"
 #include "starlight/core/Error.hh"
-#include "starlight/renderer/frame/RenderPath.hh"
+#include "starlight/renderer/lighting/ForwardLighting.hh"
 
 namespace sl {
 
 class AssetSystem;
+class RenderPath;
 
 namespace editor {
 
@@ -24,18 +25,47 @@ class EditorRenderResources final {
 
     EditorRenderResources(EditorRenderResources&&) = default;
 
-    // Keep this engine-thread owner alive while the path is in use.
-    const std::shared_ptr<const RenderPath>& path() const { return m_path; }
+    // Keep this engine-thread owner alive while its paths are in use.
+    std::shared_ptr<const RenderPath> path() const { return m_path; }
+    const RenderSettings& settings() const { return m_settings; }
+    const Str& bloomDiagnostic() const { return m_bloomDiagnostic; }
+
+    Result<void> apply(const RenderSettings& settings);
 
    private:
-    EditorRenderResources(
-        std::array<ShaderRef, 4> shaders, GeometryRef fullscreenTriangle,
-        SamplerRef pointSampler, std::shared_ptr<const RenderPath> path
-    );
+    struct Shaders {
+        ShaderRef model;
+        ShaderRef toneMapping;
+        ShaderRef rigidDepth;
+        ShaderRef shadowReceiver;
+    };
 
-    std::array<ShaderRef, 4> m_shaders;
+    struct BloomShaders {
+        ShaderRef extract;
+        ShaderRef blur;
+    };
+
+    EditorRenderResources(
+        Shaders shaders, GeometryRef fullscreenTriangle,
+        SamplerRef pointSampler, f32 pointShadowNearPlane
+    );
+    void loadBloomShaders(AssetSystem& assets);
+    Result<ForwardShadowSettings> makeShadowSettings(
+        const RenderSettings& settings
+    ) const;
+    Result<std::shared_ptr<const RenderPath>> buildPath(
+        const RenderSettings& settings
+    ) const;
+
+    Shaders m_shaders;
     GeometryRef m_fullscreenTriangle;
     SamplerRef m_pointSampler;
+    f32 m_pointShadowNearPlane;
+
+    Opt<BloomShaders> m_bloomShaders;
+    Str m_bloomDiagnostic;
+
+    RenderSettings m_settings;
     std::shared_ptr<const RenderPath> m_path;
 };
 

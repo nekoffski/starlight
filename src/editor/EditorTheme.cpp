@@ -96,7 +96,21 @@ void applyEditorTheme(QApplication& app) {
         QToolButton[transformAction="true"]:focus { border: 1px solid #82b4ef; }
         QLineEdit[numericField="true"]:focus { border: 1px solid #82b4ef; }
         QPushButton#pointColor { background: palette(button); border: 1px solid palette(shadow); border-radius: 3px; }
-        QCheckBox#castsShadows { border: 1px solid transparent; }
+        QCheckBox#castsShadows, QWidget#renderSettingsPanel QCheckBox { border: 1px solid transparent; }
+        QWidget#renderSettingsPanel QToolButton[renderSection="true"] {
+            background: palette(mid); border: 1px solid transparent; padding: 3px 8px;
+            font-weight: 600; text-align: left;
+        }
+        QWidget#renderSettingsPanel QToolButton[renderSection="true"]:hover { background: palette(button); }
+        QWidget#renderSettingsPanel QLabel[renderProperty="true"], QLabel#renderSettingsWarning { color: palette(placeholder-text); }
+        QWidget#renderSettingsPanel QLabel[renderProperty="true"]:disabled { color: #909090; }
+        QWidget#renderSettingsPanel QComboBox {
+            background: palette(base); border: 1px solid palette(shadow); border-radius: 3px;
+            padding: 3px 4px;
+        }
+        QWidget#renderSettingsPanel QComboBox:disabled, QWidget#renderSettingsPanel QLineEdit:disabled { color: #909090; }
+        QWidget#renderSettingsPanel QComboBox:focus, QWidget#renderSettingsPanel QCheckBox:focus,
+        QWidget#renderSettingsPanel QToolButton[renderSection="true"]:focus { border: 1px solid #82b4ef; }
         QPushButton#pointColor:focus, QCheckBox#castsShadows:focus { border: 1px solid #82b4ef; }
         QPushButton#changeModel { background: palette(button); border: 1px solid transparent; border-radius: 3px; padding: 3px 8px; }
         QPushButton#changeModel:hover { background: #595959; }

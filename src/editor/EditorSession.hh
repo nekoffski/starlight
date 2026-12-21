@@ -4,6 +4,7 @@
 #include <memory>
 
 #include "EditorRenderResources.hh"
+#include "RenderPreferences.hh"
 #include "project/Project.hh"
 #include "project/ProjectAssets.hh"
 #include "project/ProjectScenes.hh"
@@ -27,7 +28,9 @@ class EditorSession final {
 
    private:
     EditorSession(Project project, QSettings& settings, const Config& config);
-    QString initializeRendering(const kc::Path& assetDirectory);
+    QString initializeRendering(
+        const kc::Path& assetDirectory, const RenderSettings& settings
+    );
 
     Project m_project;
     ProjectAssets m_assets;
@@ -35,6 +38,7 @@ class EditorSession final {
     std::unique_ptr<Application> m_engine;
     SceneSession m_scene;
     SceneDocument m_document;
+    RenderPreferences m_renderPreferences;
     Opt<EditorRenderResources> m_renderResources;
     QTimer m_frameTimer;
     std::unique_ptr<MainWindow> m_window;

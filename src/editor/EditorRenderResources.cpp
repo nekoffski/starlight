@@ -4,39 +4,41 @@
 
 #include "starlight/asset/AssetSystem.hh"
 #include "starlight/geometry/ProceduralGeometry.hh"
+#include "starlight/renderer/core/Texture.hh"
 #include "starlight/renderer/frame/ForwardRenderPath.hh"
+#include "starlight/renderer/lighting/ForwardLighting.hh"
 
 namespace sl::editor {
 
 EditorRenderResources::EditorRenderResources(
-    std::array<ShaderRef, 4> shaders, GeometryRef fullscreenTriangle,
-    SamplerRef pointSampler, std::shared_ptr<const RenderPath> path
+    Shaders shaders, GeometryRef fullscreenTriangle, SamplerRef pointSampler,
+    f32 pointShadowNearPlane
 )
     : m_shaders(std::move(shaders)),
       m_fullscreenTriangle(std::move(fullscreenTriangle)),
       m_pointSampler(std::move(pointSampler)),
-      m_path(std::move(path)) {}
+      m_pointShadowNearPlane(pointShadowNearPlane) {}
 
 Result<EditorRenderResources> EditorRenderResources::create(
     AssetSystem& assets, const Str& modelShaderPath, f32 pointShadowNearPlane
 ) {
-    auto shader = assets.loadShader(modelShaderPath);
-    if (not shader) {
-        return Error::unexpected(shader.error());
+    auto modelShader = assets.loadShader(modelShaderPath);
+    if (not modelShader) {
+        return Error::unexpected(modelShader.error());
     }
-    auto toneShader =
+    auto toneMappingShader =
         assets.loadShader("shaders/postprocess/tone_mapping.metallib");
-    if (not toneShader) {
-        return Error::unexpected(toneShader.error());
+    if (not toneMappingShader) {
+        return Error::unexpected(toneMappingShader.error());
     }
-    auto depthShader = assets.loadShader("shaders/shadow_caster.metallib");
-    if (not depthShader) {
-        return Error::unexpected(depthShader.error());
+    auto rigidDepthShader = assets.loadShader("shaders/shadow_caster.metallib");
+    if (not rigidDepthShader) {
+        return Error::unexpected(rigidDepthShader.error());
     }
-    auto shadowShader =
+    auto shadowReceiverShader =
         assets.loadShader("shaders/metallic_roughness_shadowed.metallib");
-    if (not shadowShader) {
-        return Error::unexpected(shadowShader.error());
+    if (not shadowReceiverShader) {
+        return Error::unexpected(shadowReceiverShader.error());
     }
 
     auto triangle =
@@ -57,61 +59,158 @@ Result<EditorRenderResources> EditorRenderResources::create(
         return Error::unexpected(ready.error());
     }
 
-    const auto toneHandle = toneShader->handle();
-    if (not toneHandle) {
-        return Error::unexpected(toneHandle.error());
-    }
-    const auto triangleHandle = triangle->handle();
-    if (not triangleHandle) {
-        return Error::unexpected(triangleHandle.error());
-    }
-    const auto baseHandle = shader->handle();
-    if (not baseHandle) {
-        return Error::unexpected(baseHandle.error());
-    }
-    const auto depthHandle = depthShader->handle();
-    if (not depthHandle) {
-        return Error::unexpected(depthHandle.error());
-    }
-    const auto shadowHandle = shadowShader->handle();
-    if (not shadowHandle) {
-        return Error::unexpected(shadowHandle.error());
+    EditorRenderResources resources{
+        {.model = std::move(*modelShader),
+         .toneMapping = std::move(*toneMappingShader),
+         .rigidDepth = std::move(*rigidDepthShader),
+         .shadowReceiver = std::move(*shadowReceiverShader)},
+        std::move(*triangle),
+        std::move(*sampler),
+        pointShadowNearPlane
+    };
+    if (const auto applied = resources.apply({}); not applied) {
+        return Error::unexpected(applied.error());
     }
 
-    const auto samplerHandle = sampler->handle();
+    resources.loadBloomShaders(assets);
+    return resources;
+}
+
+void EditorRenderResources::loadBloomShaders(AssetSystem& assets) {
+    auto extract =
+        assets.loadShader("shaders/postprocess/bloom_extract.metallib");
+    auto blur = assets.loadShader("shaders/postprocess/bloom_blur.metallib");
+    const auto ready = assets.waitForPending();
+
+    if (not extract) {
+        m_bloomDiagnostic = extract.error().message();
+    } else if (not blur) {
+        m_bloomDiagnostic = blur.error().message();
+    } else if (not ready) {
+        m_bloomDiagnostic = ready.error().message();
+    } else if (const auto handle = extract->handle(); not handle) {
+        m_bloomDiagnostic = handle.error().message();
+    } else if (const auto handle = blur->handle(); not handle) {
+        m_bloomDiagnostic = handle.error().message();
+    } else {
+        m_bloomShaders = BloomShaders{
+            .extract = std::move(*extract), .blur = std::move(*blur)
+        };
+    }
+}
+
+Result<void> EditorRenderResources::apply(const RenderSettings& settings) {
+    if (m_path && settings == m_settings) {
+        return {};
+    }
+    if (const auto valid = settings.validate(); not valid) {
+        return valid;
+    }
+
+    auto path = buildPath(settings);
+    if (not path) {
+        return Error::unexpected(path.error());
+    }
+    // Publish the settings and their immutable path only after construction
+    // succeeds.
+    m_settings = settings;
+    m_path = std::move(*path);
+    return {};
+}
+
+Result<ForwardShadowSettings> EditorRenderResources::makeShadowSettings(
+    const RenderSettings& settings
+) const {
+    const auto modelHandle = m_shaders.model.handle();
+    if (not modelHandle) {
+        return Error::unexpected(modelHandle.error());
+    }
+    const auto rigidDepthHandle = m_shaders.rigidDepth.handle();
+    if (not rigidDepthHandle) {
+        return Error::unexpected(rigidDepthHandle.error());
+    }
+    const auto receiverHandle = m_shaders.shadowReceiver.handle();
+    if (not receiverHandle) {
+        return Error::unexpected(receiverHandle.error());
+    }
+    const auto samplerHandle = m_pointSampler.handle();
     if (not samplerHandle) {
         return Error::unexpected(samplerHandle.error());
     }
 
+    ForwardShadowSettings shadows{
+        .rigidDepth = *rigidDepthHandle,
+        .shaders =
+            {{*modelHandle,
+              {.supportsRigidDepth = true, .receiver = *receiverHandle}}},
+        .coverage =
+            {.shadowDistance = settings.shadowDistance,
+             .casterReach = settings.casterReach},
+        .resolution = settings.directionalResolution,
+    };
+    if (settings.pointShadowsEnabled) {
+        shadows.point = ForwardPointShadowSettings{
+            .sampler = *samplerHandle,
+            .resolution = settings.pointResolution,
+            .nearPlane = m_pointShadowNearPlane,
+            .receiverBias = settings.pointReceiverBias,
+        };
+    }
+    return shadows;
+}
+
+Result<std::shared_ptr<const RenderPath>> EditorRenderResources::buildPath(
+    const RenderSettings& settings
+) const {
     ForwardRenderPathBuilder path;
-    path.useToneMapping({
-                            .shader = *toneHandle,
-                            .fullscreenTriangle = *triangleHandle,
-                            .exposure = 0.85f,
-                        })
-        .enableShadows({
-            .rigidDepth = *depthHandle,
-            .shaders =
-                {{*baseHandle,
-                  {.supportsRigidDepth = true, .receiver = *shadowHandle}}},
-            .coverage = {.shadowDistance = 11.0f, .casterReach = 5.0f},
-            .resolution = 2048,
-            .point = ForwardPointShadowSettings{
-                .sampler = *samplerHandle, .nearPlane = pointShadowNearPlane
-            },
+    if (settings.hdrEnabled) {
+        const auto toneHandle = m_shaders.toneMapping.handle();
+        if (not toneHandle) {
+            return Error::unexpected(toneHandle.error());
+        }
+        const auto triangleHandle = m_fullscreenTriangle.handle();
+        if (not triangleHandle) {
+            return Error::unexpected(triangleHandle.error());
+        }
+
+        path.useToneMapping({
+            .shader = *toneHandle,
+            .fullscreenTriangle = *triangleHandle,
+            .exposure = settings.exposure,
         });
+
+        if (settings.bloomEnabled && m_bloomShaders) {
+            const auto extract = m_bloomShaders->extract.handle();
+            const auto blur = m_bloomShaders->blur.handle();
+            if (not extract) {
+                return Error::unexpected(extract.error());
+            }
+            if (not blur) {
+                return Error::unexpected(blur.error());
+            }
+
+            path.enableBloom(
+                {.filters = {.extract = *extract, .blur = *blur},
+                 .strength = settings.bloomStrength}
+            );
+        }
+    } else {
+        path.useSurfaceOutput();
+    }
+
+    if (settings.shadowsEnabled) {
+        const auto shadows = makeShadowSettings(settings);
+        if (not shadows) {
+            return Error::unexpected(shadows.error());
+        }
+        path.enableShadows(*shadows);
+    }
+
     auto builtPath = path.build();
     if (not builtPath) {
         return Error::unexpected(builtPath.error());
     }
-
-    return EditorRenderResources{
-        {std::move(*shader), std::move(*toneShader), std::move(*depthShader),
-         std::move(*shadowShader)},
-        std::move(*triangle),
-        std::move(*sampler),
-        std::make_shared<const ForwardRenderPath>(std::move(*builtPath)),
-    };
+    return std::make_shared<const ForwardRenderPath>(std::move(*builtPath));
 }
 
 }  // namespace sl::editor

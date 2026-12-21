@@ -19,7 +19,8 @@ class MainWindow final : public QMainWindow {
         SceneSession& session, ProjectAssets& assets, SceneDocument& document,
         const ProjectScenes& scenes, QSettings& settings,
         const QString& projectName,
-        Workspace::PanelFactory createPrimaryViewport = {}
+        Workspace::PanelFactory createPrimaryViewport = {},
+        Workspace::PanelFactory createRenderSettings = {}
     );
 
    protected:

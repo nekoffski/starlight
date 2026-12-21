@@ -3,6 +3,9 @@ find_package(GTest CONFIG REQUIRED)
 add_executable(starlight-editor-workspace-tests
     # -- startup
     "EditorStartup.test.cpp"
+    "RenderSettings.test.cpp"
+    "RenderPreferences.test.cpp"
+    "RenderSettingsWidget.test.cpp"
     # -- launcher
     "LauncherDialog.test.cpp"
     "RecentProjects.test.cpp"

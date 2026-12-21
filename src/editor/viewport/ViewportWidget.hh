@@ -11,18 +11,20 @@ class QWindow;
 
 namespace sl {
 class Application;
-class RenderPath;
 }  // namespace sl
 
 namespace sl::editor {
 
 class SceneSession;
+class EditorRenderResources;
 
 class ViewportWidget final : public QWidget {
    public:
+    // When rendering resources are available, the session keeps them alive
+    // until the viewport is destroyed.
     ViewportWidget(
         Application& app, const SceneSession& session,
-        std::shared_ptr<const RenderPath> path, QWidget* parent
+        const EditorRenderResources* resources, QWidget* parent
     );
     ~ViewportWidget() override;
 
@@ -39,7 +41,7 @@ class ViewportWidget final : public QWidget {
 
     Application& m_app;
     const SceneSession& m_session;
-    std::shared_ptr<const RenderPath> m_path;
+    const EditorRenderResources* m_resources;
     MetalViewportSurface m_surface;
     ViewportCamera m_camera;
     QPointer<QWindow> m_nativeWindow;

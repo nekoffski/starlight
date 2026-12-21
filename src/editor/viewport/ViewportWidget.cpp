@@ -4,6 +4,7 @@
 #include <QPlatformSurfaceEvent>
 #include <QWindow>
 
+#include "EditorRenderResources.hh"
 #include "scene/SceneSession.hh"
 #include "starlight/app/Application.hh"
 
@@ -18,12 +19,12 @@ constexpr f32 scrollPixelsPerStep = 48.0f;
 
 ViewportWidget::ViewportWidget(
     Application& app, const SceneSession& session,
-    std::shared_ptr<const RenderPath> path, QWidget* parent
+    const EditorRenderResources* resources, QWidget* parent
 )
     : QWidget(parent),
       m_app(app),
       m_session(session),
-      m_path(std::move(path)),
+      m_resources(resources),
       m_surface(app.renderer()) {
     setObjectName(QStringLiteral("perspectiveViewport"));
     setAttribute(Qt::WA_DontCreateNativeAncestors);
@@ -59,7 +60,9 @@ void ViewportWidget::drawFrame() {
     }
     const auto result = m_app.draw(
         (*target)->handle, (*target)->drawableSize, m_session.scene(),
-        m_camera.camera(), {.clearColor = viewportClearColor, .path = m_path}
+        m_camera.camera(),
+        {.clearColor = viewportClearColor,
+         .path = m_resources ? m_resources->path() : nullptr}
     );
     if (not result) {
         reportError(result.error());

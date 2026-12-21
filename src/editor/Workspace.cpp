@@ -33,6 +33,7 @@ const auto outlinerId = QStringLiteral("outliner");
 const auto inspectorId = QStringLiteral("inspector");
 const auto scenesId = QStringLiteral("scenes");
 const auto skyId = QStringLiteral("sky");
+const auto renderSettingsId = QStringLiteral("render-settings");
 const auto assetsId = QStringLiteral("assets");
 const auto consoleId = QStringLiteral("console");
 const auto viewportPrefix = QStringLiteral("viewport-");
@@ -69,6 +70,11 @@ QIcon panelIcon(const QString& id) {
                 painter.drawLine(x + 2, y, 14, y);
                 painter.drawEllipse(QPoint(x, y), 2, 2);
             }
+        } else if (id == renderSettingsId) {
+            painter.drawRoundedRect(QRectF(1.5, 2.5, 13, 9), 1, 1);
+            painter.drawEllipse(QRectF(5.5, 4.5, 5, 5));
+            painter.drawLine(QPointF(8, 11.5), QPointF(8, 14));
+            painter.drawLine(5, 14, 11, 14);
         } else if (id == consoleId) {
             painter.drawPolyline(QPolygonF{{2, 4}, {6, 8}, {2, 12}});
             painter.drawLine(8, 12, 14, 12);
@@ -125,13 +131,15 @@ QWidget* viewportControls(QWidget* parent) {
 Workspace::Workspace(
     SceneSession& session, ProjectAssets& assets,
     const QVariantMap& savedLayout, PanelFactory createPrimaryViewport,
-    PanelFactory createScenes, QWidget* parent
+    PanelFactory createScenes, PanelFactory createRenderSettings,
+    QWidget* parent
 )
     : QWidget(parent),
       m_session(session),
       m_assets(assets),
       m_createPrimaryViewport(std::move(createPrimaryViewport)),
-      m_createScenes(std::move(createScenes)) {
+      m_createScenes(std::move(createScenes)),
+      m_createRenderSettings(std::move(createRenderSettings)) {
     auto* hostLayout = new QVBoxLayout(this);
     hostLayout->setContentsMargins(0, 0, 0, 0);
     using DockManager = ads::CDockManager;
@@ -140,6 +148,7 @@ Workspace::Workspace(
     flags |= DockManager::DisableStylesheet |
              DockManager::EqualSplitOnInsertion |
              DockManager::DockAreaCloseButtonClosesTab |
+             DockManager::DisableTabTextEliding |
              DockManager::DockAreaDynamicTabsMenuButtonVisibility;
     DockManager::setConfigFlags(flags);
     configureDockIcons(palette().color(QPalette::PlaceholderText));
@@ -168,6 +177,7 @@ void Workspace::buildDefaultLayout() {
         inspectorId, QStringLiteral("Inspector"),
         new InspectorWidget(m_session, m_assets)
     );
+
     auto* messages = new QPlainTextEdit;
     messages->setObjectName(QStringLiteral("editorConsole"));
     messages->setReadOnly(true);
@@ -183,7 +193,19 @@ void Workspace::buildDefaultLayout() {
         skyId, QStringLiteral("Sky"), new SkyWidget(m_session, m_assets)
     );
     m_docks->addDockWidget(ads::CenterDockWidgetArea, sky, inspectorArea);
+
+    auto* renderSettings = makePanel(
+        renderSettingsId, QStringLiteral("Render Settings"),
+        m_createRenderSettings
+            ? m_createRenderSettings(this)
+            : new QLabel(QStringLiteral("Render settings unavailable"))
+    );
+    renderSettings->setToggleViewActionMode(ads::CDockWidget::ActionModeShow);
+    m_docks->addDockWidget(
+        ads::CenterDockWidgetArea, renderSettings, inspectorArea
+    );
     inspectorArea->setCurrentDockWidget(inspector);
+
     auto* bottom =
         m_docks->addDockWidget(ads::BottomDockWidgetArea, console, center);
     auto* assets = makePanel(
@@ -284,8 +306,8 @@ void Workspace::addViewport() {
 }
 
 void Workspace::addPanelActions(QMenu& menu) const {
-    const std::array ids{outlinerId, inspectorId, skyId,        consoleId,
-                         assetsId,   scenesId,    viewportId(1)};
+    const std::array ids{outlinerId, inspectorId, skyId,    renderSettingsId,
+                         consoleId,  assetsId,    scenesId, viewportId(1)};
     for (const auto& id : ids) {
         if (auto* panel = m_docks->findDockWidget(id)) {
             menu.addAction(panel->toggleViewAction());

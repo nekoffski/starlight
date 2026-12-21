@@ -12,10 +12,12 @@
 #include <functional>
 #include <kcore/io/FileSystem.hh>
 #include <memory>
+#include <utility>
 #include <vector>
 
 #include "EditorRenderResources.hh"
 #include "ModelFixture.hh"
+#include "RenderSettings.hh"
 #include "ShaderFixture.hh"
 #include "panels/InspectorWidget.hh"
 #include "project/Project.hh"
@@ -25,6 +27,9 @@
 #include "scene/SceneSession.hh"
 #include "starlight/app/Application.hh"
 #include "starlight/platform/metal/MetalRenderSurfaceProvider.hh"
+#include "starlight/renderer/lighting/ForwardLighting.hh"
+#include "starlight/scene/Scene.hh"
+#include "starlight/scene/SceneResourceLoader.hh"
 #include "starlight/scene/SceneSerializer.hh"
 #include "viewport/ViewportCamera.hh"
 
@@ -467,6 +472,111 @@ TEST(ModelViewport, ProjectSkyboxChangesBackgroundAndDiffuseLightingTogether) {
     EXPECT_EQ(finalFrame->differentPixels(*clear), 0u);
 }
 
+TEST(ModelViewport, RenderSettingsChangeExposureAndBloomAcrossAcceptedFrames) {
+    constexpr size_t minimumChangedPixels = 500;
+    constexpr size_t minimumHaloPixels = 20;
+    constexpr int haloRedDifference = 5;
+
+    id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+    if (not device || not[device supportsFamily:MTLGPUFamilyMetal3]) {
+        GTEST_SKIP() << "A Metal 3 device is required";
+    }
+    Config config;
+    config.paths.assets = kc::Path{SL_EDITOR_TEST_ASSET_DIR};
+    const kc::FileSystem files;
+    for (const Str shader :
+         {test::testModelShader, "shaders/shadow_caster.metallib",
+          "shaders/metallic_roughness_shadowed.metallib",
+          "shaders/postprocess/tone_mapping.metallib", "shaders/postprocess/bloom_extract.metallib",
+          "shaders/postprocess/bloom_blur.metallib"}) {
+        if (not files.isFile(kc::Path::join(config.paths.assets, shader))) {
+            GTEST_SKIP() << "Compile the bundled editor shaders";
+        }
+    }
+
+    Application application{config};
+    auto resources = EditorRenderResources::create(
+        application.assets(), test::testModelShader, ForwardPointShadowSettings{}.nearPlane
+    );
+    ASSERT_TRUE(resources) << resources.error().message();
+    ASSERT_TRUE(resources->bloomDiagnostic().empty()) << resources->bloomDiagnostic();
+
+    Scene scene;
+    const ViewportCamera camera;
+    const auto draw = [&] { return drawAndRead(application, scene, camera, *resources); };
+    const auto clear = draw();
+    if (not clear && clear.error().code() == ErrorCode::renderSurfaceNotDrawable) {
+        GTEST_SKIP() << clear.error().message();
+    }
+    ASSERT_TRUE(clear) << clear.error().message();
+
+    auto batch = SceneResourceLoader{application.assets()}.load(
+        {{"emissive",
+          PrimitiveResource{
+              .name = "Highlight",
+              .shader = test::testModelShader,
+              .emissiveRadiance = {8.0f, 4.0f, 2.0f}
+          }}},
+        scene.resources()
+    );
+    ASSERT_TRUE(batch) << batch.error().message();
+    ASSERT_TRUE(scene.addResources(std::move(*batch)));
+    const auto model = scene.resources().model("emissive");
+    ASSERT_TRUE(model);
+    ASSERT_TRUE(scene.addModel(*model));
+
+    const auto baseline = draw();
+    ASSERT_TRUE(baseline) << baseline.error().message();
+
+    auto settings = resources->settings();
+    settings.exposure = 0.125f;
+    const auto accepted = drawAndRead(application, scene, camera, *resources, [&] {
+        return resources->apply(settings);
+    });
+    ASSERT_TRUE(accepted);
+    EXPECT_EQ(accepted->differentPixels(*baseline), 0u);
+    const auto dark = draw();
+    ASSERT_TRUE(dark);
+    EXPECT_GT(dark->differentPixels(*baseline), minimumChangedPixels);
+
+    settings.exposure = 0.85f;
+    settings.bloomEnabled = true;
+    settings.bloomStrength = 1.0f;
+    ASSERT_TRUE(resources->apply(settings));
+    const auto glow = draw();
+    ASSERT_TRUE(glow);
+    size_t haloPixels = 0;
+    for (size_t i = 0; i < glow->pixels.size(); ++i) {
+        const auto redDifference =
+            int(glow->pixels[i][redChannel]) - int(baseline->pixels[i][redChannel]);
+        const bool backgroundBrightened =
+            baseline->pixels[i] == clear->pixels[i] && redDifference > haloRedDifference;
+        if (backgroundBrightened) {
+            ++haloPixels;
+        }
+    }
+    EXPECT_GT(haloPixels, minimumHaloPixels);
+
+    settings.bloomStrength = 0.0f;
+    ASSERT_TRUE(resources->apply(settings));
+    const auto zero = draw();
+    ASSERT_TRUE(zero);
+    EXPECT_EQ(zero->differentPixels(*baseline), 0u);
+
+    settings.bloomStrength = 1.0f;
+    settings.hdrEnabled = false;
+    ASSERT_TRUE(resources->apply(settings));
+    const auto direct = draw();
+    ASSERT_TRUE(direct);
+    EXPECT_GT(direct->differentPixels(*glow), minimumChangedPixels);
+
+    settings.hdrEnabled = true;
+    ASSERT_TRUE(resources->apply(settings));
+    const auto restored = draw();
+    ASSERT_TRUE(restored);
+    EXPECT_EQ(restored->differentPixels(*glow), 0u);
+}
+
 TEST(ModelViewport, BuiltinModelsCastPointLightShadows) {
     constexpr size_t minimumShadowPixels = 50;
     constexpr size_t minimumStableLitPixels = 100;
@@ -488,7 +598,7 @@ TEST(ModelViewport, BuiltinModelsCastPointLightShadows) {
     }
     Application application{config};
     constexpr f32 pointShadowNearPlane = 0.1f;
-    const auto resources = EditorRenderResources::create(
+    auto resources = EditorRenderResources::create(
         application.assets(), test::testModelShader, pointShadowNearPlane
     );
     ASSERT_TRUE(resources) << resources.error().message();
@@ -558,6 +668,29 @@ TEST(ModelViewport, BuiltinModelsCastPointLightShadows) {
     EXPECT_GT(shadowPixels, minimumShadowPixels);
     EXPECT_GT(stableLitPixels, minimumStableLitPixels);
     EXPECT_EQ(on->differentPixels(*restored), 0u);
+
+    const bool wasDirty = document.isDirty();
+    auto settings = resources->settings();
+    settings.pointShadowsEnabled = false;
+    ASSERT_TRUE(resources->apply(settings));
+    const auto pointDisabled = drawAndRead(application, session.scene(), camera, *resources);
+    ASSERT_TRUE(pointDisabled);
+    EXPECT_EQ(pointDisabled->differentPixels(*off), 0u);
+
+    settings.pointShadowsEnabled = true;
+    settings.shadowsEnabled = false;
+    ASSERT_TRUE(resources->apply(settings));
+    const auto allDisabled = drawAndRead(application, session.scene(), camera, *resources);
+    ASSERT_TRUE(allDisabled);
+    EXPECT_EQ(allDisabled->differentPixels(*off), 0u);
+
+    settings.shadowsEnabled = true;
+    ASSERT_TRUE(resources->apply(settings));
+    const auto shadowsRestored = drawAndRead(application, session.scene(), camera, *resources);
+    ASSERT_TRUE(shadowsRestored);
+    EXPECT_EQ(shadowsRestored->differentPixels(*on), 0u);
+    EXPECT_TRUE(shadows->isChecked());
+    EXPECT_EQ(document.isDirty(), wasDirty);
 }
 
 }  // namespace

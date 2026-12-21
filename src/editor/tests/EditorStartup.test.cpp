@@ -4,6 +4,9 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QEventLoop>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QListWidget>
@@ -11,17 +14,23 @@
 #include <QSettings>
 #include <QStatusBar>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QTreeView>
 #include <QTreeWidget>
 #include <kcore/io/FileSystem.hh>
 #include <utility>
 
+#include "EditorRenderResources.hh"
 #include "EditorSession.hh"
+#include "RenderPreferences.hh"
+#include "RenderSettings.hh"
 #include "SceneDialogFixture.hh"
 #include "ShaderFixture.hh"
 #include "TestAssetRenderer.hh"
 #include "launcher/LauncherDialog.hh"
 #include "launcher/RecentProjects.hh"
+#include "panels/NumericField.hh"
+#include "project/Project.hh"
 #include "starlight/asset/AssetSystem.hh"
 #include "starlight/renderer/lighting/ForwardLighting.hh"
 
@@ -79,6 +88,7 @@ TEST(EditorStartup, BuildsRenderPathFromShadersAlone) {
         );
         ASSERT_TRUE(resources) << resources.error().message();
         EXPECT_TRUE(resources->path());
+        EXPECT_FALSE(resources->bloomDiagnostic().empty());
         EXPECT_EQ(renderer.samplerCount(), 1u);
         EXPECT_EQ(renderer.shaderCount(), 4u);
         EXPECT_EQ(renderer.primitiveCount(), 1u);
@@ -215,6 +225,249 @@ TEST(EditorStartup, RestoresSavedSceneWhenReopeningARecentProject) {
     ASSERT_NE(title, nullptr);
     EXPECT_EQ(title->text(), "start.scene");
     EXPECT_TRUE(outliner->selectionModel()->selectedRows().empty());
+    EXPECT_TRUE(window->close());
+}
+
+Result<void> saveActiveLitScene(Project& project) {
+    constexpr auto relativePath = "scenes/lit.scene";
+    const auto path =
+        kc::Path::join(project.rootDirectory().toStdString(), relativePath);
+    const Str scene = R"({
+    "version": 2,
+    "diffuseIrradiance": [
+        [0, 0, 0],
+        [0, 0, 0],
+        [0, 0, 0],
+        [0, 0, 0],
+        [0, 0, 0],
+        [0, 0, 0],
+        [0, 0, 0],
+        [0, 0, 0],
+        [0, 0, 0]
+    ],
+    "resources": {
+        "cube": {
+            "kind": "cube",
+            "name": "Cube",
+            "shader": "shaders/metallic_roughness.metallib",
+            "baseColor": [1, 1, 1, 1],
+            "emissiveRadiance": [0, 0, 0],
+            "metallic": 0,
+            "perceptualRoughness": 1
+        }
+    },
+    "entities": [
+        {
+            "components": {
+                "name": "Caster",
+                "model": "cube",
+                "transform": {
+                    "position": [0, 0, 0],
+                    "scale": [1, 1, 1],
+                    "rotationDegrees": [0, 0, 0]
+                }
+            }
+        },
+        {
+            "components": {
+                "name": "Receiver",
+                "model": "cube",
+                "transform": {
+                    "position": [0, -0.5, 0],
+                    "scale": [4, 0.1, 4],
+                    "rotationDegrees": [0, 0, 0]
+                }
+            }
+        },
+        {
+            "components": {
+                "name": "Point",
+                "pointLight": {
+                    "color": [1, 1, 1],
+                    "intensity": 8,
+                    "range": 5,
+                    "castsShadows": true
+                },
+                "transform": {
+                    "position": [1, 1, 1],
+                    "scale": [1, 1, 1],
+                    "rotationDegrees": [0, 0, 0]
+                }
+            }
+        },
+        {
+            "components": {
+                "name": "Sun",
+                "directionalLight": {
+                    "directionTo": [0, 1, 0],
+                    "intensity": 1,
+                    "azimuthDegrees": 0,
+                    "elevationDegrees": 90
+                }
+            }
+        }
+    ]
+})";
+    if (const auto written = kc::FileSystem{}.writeFile(path, scene);
+        not written) {
+        return written;
+    }
+    return project.setActiveScene(Str{relativePath});
+}
+
+void exerciseLiveRenderSettings(
+    QWidget& window, ads::CDockManager& docks, ads::CDockWidget& renderDock
+) {
+    auto* hdr = renderDock.findChild<QCheckBox*>("hdrEnabled");
+    auto* shadows = renderDock.findChild<QCheckBox*>("shadowsEnabled");
+    auto* directionalResolution =
+        renderDock.findChild<QComboBox*>("directionalResolution");
+    auto* pointResolution = renderDock.findChild<QComboBox*>("pointResolution");
+    auto* view = docks.findDockWidget("viewport-1");
+    ASSERT_TRUE(
+        hdr && shadows && directionalResolution && pointResolution && view
+    );
+    ASSERT_GT(directionalResolution->count(), 0);
+    ASSERT_GT(pointResolution->count(), 0);
+
+    // Keep the frame timer running while changing settings and resizing or
+    // hiding the Perspective. The wait allows a viewport draw between edits.
+    constexpr int frameWaitMs = 40;
+    for (int i = 0; i < 6; ++i) {
+        hdr->click();
+        shadows->click();
+        if (directionalResolution->isEnabled()) {
+            directionalResolution->setCurrentIndex(
+                i % directionalResolution->count()
+            );
+            pointResolution->setCurrentIndex(
+                (i + 1) % pointResolution->count()
+            );
+        }
+
+        view->toggleView(i % 2 == 0);
+        window.resize(1000 + 20 * i, 650 + 10 * i);
+        QEventLoop frame;
+        QTimer::singleShot(frameWaitMs, &frame, &QEventLoop::quit);
+        frame.exec();
+    }
+    view->toggleView(true);
+}
+
+TEST(EditorStartup, RetainsRenderSettingsAcrossSceneChangesAndLayoutReset) {
+    QTemporaryDir directory;
+    ASSERT_TRUE(directory.isValid());
+    auto project = Project::create(directory.path(), "Render preferences");
+    ASSERT_TRUE(project);
+    const auto root = project->rootDirectory();
+    const bool native = QApplication::platformName() == "cocoa";
+    if (native) {
+        ASSERT_TRUE(saveActiveLitScene(*project));
+    }
+
+    QSettings storage{directory.filePath("render.ini"), QSettings::IniFormat};
+    RenderPreferences preferences{storage, root};
+    RenderSettings expected{
+        .hdrEnabled = false,
+        .exposure = 1.5f,
+        .bloomEnabled = true,
+        .shadowsEnabled = false
+    };
+    preferences.save(expected);
+    {
+        EditorSession editor{std::move(*project), storage};
+        auto* window = findProjectWindow("Render preferences");
+        ASSERT_TRUE(window);
+        auto* dockManager = window->findChild<ads::CDockManager*>();
+        ASSERT_TRUE(dockManager);
+        auto* renderDock = dockManager->findDockWidget("render-settings");
+        ASSERT_TRUE(renderDock);
+        renderDock->toggleView(true);
+        renderDock->setAsCurrentTab();
+        QApplication::processEvents();
+
+        auto* hdr = renderDock->findChild<QCheckBox*>("hdrEnabled");
+        auto* exposure = renderDock->findChild<NumericField*>("exposure");
+        auto* bloom = renderDock->findChild<QCheckBox*>("bloomEnabled");
+        auto* shadows = renderDock->findChild<QCheckBox*>("shadowsEnabled");
+        ASSERT_TRUE(hdr && exposure && bloom && shadows);
+        if (native) {
+            ASSERT_TRUE(hdr->isEnabled());
+            EXPECT_FALSE(hdr->isChecked());
+            EXPECT_EQ(exposure->text().toFloat(), expected.exposure);
+            EXPECT_TRUE(bloom->isChecked());
+            EXPECT_FALSE(bloom->isEnabled());
+            EXPECT_FALSE(shadows->isChecked());
+            ASSERT_NO_FATAL_FAILURE(
+                exerciseLiveRenderSettings(*window, *dockManager, *renderDock)
+            );
+            expected = preferences.load();
+        } else {
+            EXPECT_FALSE(hdr->isEnabled());
+        }
+
+        auto* title = window->findChild<QLabel*>("sceneTitle");
+        ASSERT_TRUE(title);
+        EXPECT_EQ(title->text(), native ? "lit.scene" : "Untitled Scene");
+        auto* newScene = window->findChild<QAction*>("newScene");
+        ASSERT_TRUE(newScene);
+        if (native) {
+            newScene->trigger();
+            EXPECT_EQ(title->text(), "Untitled Scene");
+        }
+
+        auto* save = window->findChild<QAction*>("saveScene");
+        ASSERT_TRUE(save);
+        {
+            test::SceneDialogSequence dialogs{
+                test::SceneDialogSequence::file(root + "/scenes/test.scene")
+            };
+            save->trigger();
+        }
+        EXPECT_EQ(title->text(), "test.scene");
+
+        newScene->trigger();
+        EXPECT_EQ(title->text(), "Untitled Scene");
+        EXPECT_EQ(preferences.load(), expected);
+
+        auto* reset = window->findChild<QPushButton*>("resetWorkspace");
+        ASSERT_TRUE(reset);
+        reset->click();
+        QApplication::processEvents();
+        dockManager = window->findChild<ads::CDockManager*>();
+        ASSERT_TRUE(dockManager);
+        renderDock = dockManager->findDockWidget("render-settings");
+        ASSERT_TRUE(renderDock);
+        renderDock->toggleView(true);
+        renderDock->setAsCurrentTab();
+        EXPECT_EQ(preferences.load(), expected);
+        if (native) {
+            const auto* resetHdr =
+                renderDock->findChild<QCheckBox*>("hdrEnabled");
+            ASSERT_TRUE(resetHdr);
+            EXPECT_EQ(resetHdr->isChecked(), expected.hdrEnabled);
+        }
+        EXPECT_TRUE(window->close());
+    }
+
+    auto reopened = Project::open(root);
+    ASSERT_TRUE(reopened);
+    EditorSession editor{std::move(*reopened), storage};
+    auto* window = findProjectWindow("Render preferences");
+    ASSERT_TRUE(window);
+    auto* dockManager = window->findChild<ads::CDockManager*>();
+    ASSERT_TRUE(dockManager);
+    auto* renderDock = dockManager->findDockWidget("render-settings");
+    ASSERT_TRUE(renderDock);
+    EXPECT_FALSE(renderDock->isClosed());
+    EXPECT_EQ(preferences.load(), expected);
+    if (native) {
+        const auto* hdr = renderDock->findChild<QCheckBox*>("hdrEnabled");
+        const auto* exposure = renderDock->findChild<NumericField*>("exposure");
+        ASSERT_TRUE(hdr && exposure);
+        EXPECT_EQ(hdr->isChecked(), expected.hdrEnabled);
+        EXPECT_EQ(exposure->text().toFloat(), expected.exposure);
+    }
     EXPECT_TRUE(window->close());
 }
 

@@ -23,7 +23,8 @@ class Workspace final : public QWidget {
     explicit Workspace(
         SceneSession& session, ProjectAssets& assets,
         const QVariantMap& savedLayout, PanelFactory createPrimaryViewport = {},
-        PanelFactory createScenes = {}, QWidget* parent = nullptr
+        PanelFactory createScenes = {}, PanelFactory createRenderSettings = {},
+        QWidget* parent = nullptr
     );
 
     void addViewport();
@@ -44,6 +45,7 @@ class Workspace final : public QWidget {
     ProjectAssets& m_assets;
     PanelFactory m_createPrimaryViewport;
     PanelFactory m_createScenes;
+    PanelFactory m_createRenderSettings;
     ads::CDockManager* m_docks{};
 };
 

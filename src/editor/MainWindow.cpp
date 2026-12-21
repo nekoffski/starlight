@@ -42,7 +42,8 @@ const auto workspaceLayoutKey = QStringLiteral("workspace/layout");
 MainWindow::MainWindow(
     SceneSession& session, ProjectAssets& assets, SceneDocument& document,
     const ProjectScenes& scenes, QSettings& settings,
-    const QString& projectName, Workspace::PanelFactory createPrimaryViewport
+    const QString& projectName, Workspace::PanelFactory createPrimaryViewport,
+    Workspace::PanelFactory createRenderSettings
 )
     : m_settings(settings),
       m_document(document),
@@ -58,7 +59,7 @@ MainWindow::MainWindow(
                   parent
               );
           },
-          this
+          std::move(createRenderSettings), this
       )) {
     setWindowTitle(QStringLiteral("%1 — %2").arg(
         projectName, QGuiApplication::applicationDisplayName()

@@ -5,7 +5,10 @@
 #include <utility>
 
 #include "MainWindow.hh"
+#include "RenderSettings.hh"
+#include "panels/RenderSettingsWidget.hh"
 #include "starlight/app/Application.hh"
+#include "starlight/core/Config.hh"
 #include "starlight/renderer/lighting/ForwardLighting.hh"
 
 #if defined(SL_USE_METAL)
@@ -85,12 +88,16 @@ EditorSession::EditorSession(
       ),
       m_document(
           m_project, m_scenes, m_scene, makeSerializer(m_engine.get(), m_assets)
-      ) {
+      ),
+      m_renderPreferences(settings, m_project.rootDirectory()) {
     m_assets.refresh();
     m_scenes.refresh();
+
+    const auto renderSettings = m_renderPreferences.load();
     QString startupError;
     if (m_engine) {
-        startupError = initializeRendering(config.paths.assets);
+        startupError = initializeRendering(config.paths.assets, renderSettings);
+
         QObject::connect(
             &m_frameTimer, &QTimer::timeout, &m_frameTimer, [this] {
                 if (const auto update = m_engine->assets().update();
@@ -107,7 +114,7 @@ EditorSession::EditorSession(
         createPerspective = [this](QWidget* parent) {
             auto* view = new ViewportWidget(
                 *m_engine, m_scene,
-                m_renderResources ? m_renderResources->path() : nullptr, parent
+                m_renderResources ? &*m_renderResources : nullptr, parent
             );
             QObject::connect(
                 &m_frameTimer, &QTimer::timeout, view,
@@ -119,8 +126,14 @@ EditorSession::EditorSession(
 #endif
     m_window = std::make_unique<MainWindow>(
         m_scene, m_assets, m_document, m_scenes, settings, m_project.name(),
-        std::move(createPerspective)
+        std::move(createPerspective), [this](QWidget* parent) {
+            return new RenderSettingsWidget(
+                m_renderResources ? &*m_renderResources : nullptr,
+                m_renderPreferences, parent
+            );
+        }
     );
+
     if (const auto restored = m_document.restoreActiveScene(); not restored) {
         if (not startupError.isEmpty()) {
             startupError += QStringLiteral("\n");
@@ -139,12 +152,21 @@ EditorSession::EditorSession(
 
 EditorSession::~EditorSession() { m_frameTimer.stop(); }
 
-QString EditorSession::initializeRendering(const kc::Path& assetDirectory) {
+QString EditorSession::initializeRendering(
+    const kc::Path& assetDirectory, const RenderSettings& settings
+) {
     auto loaded = EditorRenderResources::create(
         m_engine->assets(), modelShaderPath, pointShadowNearPlane
     );
     if (loaded) {
         m_renderResources.emplace(std::move(*loaded));
+        if (const auto restored = m_renderResources->apply(settings);
+            not restored) {
+            return QStringLiteral(
+                       "Could not restore render settings. Using defaults. %1"
+            )
+                .arg(QString::fromStdString(restored.error().message()));
+        }
         return {};
     }
     const auto error =

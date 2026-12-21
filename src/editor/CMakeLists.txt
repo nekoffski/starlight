@@ -5,6 +5,8 @@ add_library(starlight-editor-widgets STATIC
     # -- session
     "EditorSession.cpp"
     "EditorRenderResources.cpp"
+    "RenderSettings.cpp"
+    "RenderPreferences.cpp"
     # -- launcher
     "launcher/LauncherDialog.cpp"
     "launcher/NewProjectDialog.cpp"
@@ -25,6 +27,7 @@ add_library(starlight-editor-widgets STATIC
     "panels/ModelPickerDialog.cpp"
     "panels/PanoramaPickerDialog.cpp"
     "panels/SkyWidget.cpp"
+    "panels/RenderSettingsWidget.cpp"
     "panels/NumericField.cpp"
     "panels/NumericField.hh"
     "panels/OutlinerWidget.cpp"
