@@ -18,6 +18,7 @@ add_executable(starlight-editor-workspace-tests
     "ViewportCamera.test.cpp"
     # -- workspace
     "AssetsWidget.test.cpp"
+    "SkyWidget.test.cpp"
     "ScenesWidget.test.cpp"
     "NumericField.test.cpp"
     "Workspace.test.cpp"
@@ -26,6 +27,9 @@ target_link_libraries(starlight-editor-workspace-tests PRIVATE
     starlight-editor-widgets
     ads::qtadvanceddocking-qt6
     GTest::gtest
+)
+target_include_directories(starlight-editor-workspace-tests PRIVATE
+    "${PROJECT_SOURCE_DIR}/src/engine/tests/fixtures"
 )
 
 if(APPLE)

@@ -59,7 +59,7 @@ TEST(WorkspaceLayout, OpensPanelsAroundOneViewport) {
 
     auto* docks = workspace.findChild<ads::CDockManager*>();
     ASSERT_NE(docks, nullptr);
-    EXPECT_EQ(docks->dockWidgetsMap().size(), 5);
+    EXPECT_EQ(docks->dockWidgetsMap().size(), 6);
     auto* outliner = docks->findDockWidget(QStringLiteral("outliner"));
     auto* inspector = docks->findDockWidget(QStringLiteral("inspector"));
     auto* console = docks->findDockWidget(QStringLiteral("console"));
@@ -73,6 +73,11 @@ TEST(WorkspaceLayout, OpensPanelsAroundOneViewport) {
     QMenu panels;
     workspace.addPanelActions(panels);
     EXPECT_TRUE(panels.actions().contains(browser->toggleViewAction()));
+    auto* sky = docks->findDockWidget("sky");
+    ASSERT_TRUE(sky);
+    EXPECT_EQ(sky->dockAreaWidget(), inspector->dockAreaWidget());
+    EXPECT_EQ(inspector->dockAreaWidget()->currentDockWidget(), inspector);
+    EXPECT_TRUE(panels.actions().contains(sky->toggleViewAction()));
     ASSERT_NE(view, nullptr);
 
     EXPECT_LT(
@@ -110,6 +115,10 @@ TEST(WorkspaceLayout, RestoresLayoutSavedWithoutAssetsPanel) {
     ASSERT_NE(browser, nullptr);
     docks->removeDockWidget(browser);
     browser->deleteLater();
+    auto* sky = docks->findDockWidget("sky");
+    ASSERT_TRUE(sky);
+    docks->removeDockWidget(sky);
+    sky->deleteLater();
     Workspace restored{session, assets, previous.saveLayout()};
     restored.resize(900, 600);
     restored.show();
@@ -122,6 +131,15 @@ TEST(WorkspaceLayout, RestoresLayoutSavedWithoutAssetsPanel) {
     panel->toggleView(true);
     QApplication::processEvents();
     EXPECT_TRUE(panel->isVisible());
+    auto* restoredSky = manager->findDockWidget("sky");
+    ASSERT_TRUE(restoredSky);
+    restoredSky->toggleView(true);
+    QApplication::processEvents();
+    EXPECT_TRUE(restoredSky->isVisible());
+    restoredSky->toggleView(false);
+    restoredSky->toggleView(true);
+    QApplication::processEvents();
+    EXPECT_TRUE(restoredSky->isVisible());
 }
 
 TEST(WorkspaceLayout, RestoresSplitAndFloatingViewports) {
@@ -171,7 +189,7 @@ TEST(WorkspaceLayout, RestoresSplitAndFloatingViewports) {
     restored.resetLayout();
     auto* resetDocks = restored.findChild<ads::CDockManager*>();
     ASSERT_NE(resetDocks, nullptr);
-    EXPECT_EQ(resetDocks->dockWidgetsMap().size(), 5);
+    EXPECT_EQ(resetDocks->dockWidgetsMap().size(), 6);
     EXPECT_TRUE(resetDocks->floatingWidgets().isEmpty());
 }
 
@@ -189,7 +207,7 @@ TEST(WorkspaceLayout, ResetsWhenSavedDockStateIsInvalid) {
     };
     auto* docks = workspace.findChild<ads::CDockManager*>();
     ASSERT_NE(docks, nullptr);
-    EXPECT_EQ(docks->dockWidgetsMap().size(), 5);
+    EXPECT_EQ(docks->dockWidgetsMap().size(), 6);
     EXPECT_EQ(docks->findDockWidget(QStringLiteral("viewport-2")), nullptr);
 }
 
@@ -256,9 +274,11 @@ TEST(WorkspaceAuthoring, PicksModelsAndObservesCatalogChanges) {
     SceneSession session{
         defaultNearPlane,
         {},
-        SceneModelLoading{
+        SceneAssetLoading{
             assets,
-            [&catalog](const AssetGuid& guid) { return catalog.resolve(guid); },
+            [&catalog](const AssetGuid& guid, AssetKind expected) {
+                return catalog.resolve(guid, expected);
+            },
             test::testModelShader
         }
     };

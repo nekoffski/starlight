@@ -1,10 +1,13 @@
 #include "SkyboxDrawBuilder.hh"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace sl {
 namespace {
+constexpr auto viewBlockName = "skyboxView";
+constexpr auto texturesBlockName = "skyboxTextures";
 
 bool validUnprojection(const Mat4d& clipToSky) {
     // W is affine in clip coordinates. A shared sign at the corners keeps
@@ -86,15 +89,67 @@ Result<Mat4f> skyboxRays(const CameraMatrices& camera) {
 
 }  // namespace
 
-Result<DrawGroup> SkyboxDrawBuilder::makeDraw(
-    const SkyboxBackground& skybox, const CameraMatrices& camera,
-    const ShaderDescription& shader
+Result<void> SkyboxDrawBuilder::validateGraphicsStages(
+    ShaderInterfaceView shader
 ) {
     if (not shader.entryPoints.contains(ShaderStage::vertex) ||
         not shader.entryPoints.contains(ShaderStage::fragment)) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument, "Skybox requires a graphics shader"
         );
+    }
+    return {};
+}
+
+Result<void> SkyboxDrawBuilder::validateShader(
+    const SkyboxBackground& skybox, const VertexLayout& layout,
+    ShaderInterfaceView shader
+) {
+    if (const auto stages = SkyboxDrawBuilder::validateGraphicsStages(shader);
+        not stages) {
+        return stages;
+    }
+    if (not shader.vertexInputs) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Skybox shader does not declare vertex inputs"
+        );
+    }
+    if (const auto vertices =
+            validateVertexCompatibility(layout, *shader.vertexInputs);
+        not vertices) {
+        return vertices;
+    }
+    using Block = ShaderParameterValidator::BlockLayout;
+    constexpr std::array blocks{
+        Block{viewBlockName, sizeof(Mat4f)},
+        Block{texturesBlockName, sizeof(Vec4u)}
+    };
+    if (const auto parameters = ShaderParameterValidator::validateBlockLayouts(
+            shader.uniforms, blocks
+        );
+        not parameters) {
+        return parameters;
+    }
+    if (const auto cube = shader.validateSampledResourceIndex(
+            ShaderResourceKind::colorCube, skybox.texture.id
+        );
+        not cube) {
+        return cube;
+    }
+    return shader.validateSampledResourceIndex(
+        ShaderResourceKind::sampler, skybox.sampler.id
+    );
+}
+
+Result<DrawGroup> SkyboxDrawBuilder::makeDraw(
+    const SkyboxBackground& skybox, const CameraMatrices& camera,
+    const ShaderDescription& shader
+) {
+    if (const auto stages =
+            SkyboxDrawBuilder::validateGraphicsStages(shader.interface());
+        not stages) {
+        return Error::unexpected(stages.error());
     }
     const auto rays = skyboxRays(camera);
     if (not rays) {
@@ -105,8 +160,8 @@ Result<DrawGroup> SkyboxDrawBuilder::makeDraw(
         .primitives = {{.primitive = skybox.fullscreenTriangle}},
         .shader = skybox.shader,
         .parameters =
-            {ShaderParameterBlock::fromValue("skyboxView", *rays),
-             ShaderParameterBlock::fromValue("skyboxTextures", indices)},
+            {ShaderParameterBlock::fromValue(viewBlockName, *rays),
+             ShaderParameterBlock::fromValue(texturesBlockName, indices)},
         .sampledResources =
             {.textures = {skybox.texture}, .samplers = {skybox.sampler}},
         .textureRequirements = {

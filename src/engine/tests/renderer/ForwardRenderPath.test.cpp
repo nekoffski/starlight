@@ -27,6 +27,7 @@
 #include "starlight/renderer/lighting/PointShadowParameters.hh"
 #include "starlight/renderer/postprocess/Bloom.hh"
 #include "starlight/renderer/postprocess/ToneMapping.hh"
+#include "starlight/renderer/sky/SkyboxDrawBuilder.hh"
 
 namespace {
 
@@ -1169,6 +1170,49 @@ TEST(ForwardSkybox, DrawsIntoHdrBeforeBloomAndPreservesShadowPasses) {
         const FrameColorId bloomInput{bloom ? 3u : 0u};
         EXPECT_EQ(compositeReads[1].id, bloomInput);
     }
+}
+
+TEST(ForwardSkybox, ValidatesUploadedShaderInterfaceBeforeDrawing) {
+    using namespace sl;
+    const auto layout = ProceduralGeometry::fullscreenTriangle().vertexLayout;
+    const SkyboxBackground sky{.texture = {3}, .sampler = {4}};
+    const ShaderDescription valid{
+        .entryPoints =
+            {{ShaderStage::vertex, "vertexMain"},
+             {ShaderStage::fragment, "fragmentMain"}},
+        .vertexInputs = ShaderVertexInputs{{0, ValueType::f32_2x1}},
+        .uniforms =
+            {{1, sizeof(Mat4f), "skyboxView"},
+             {2, sizeof(Vec4u), "skyboxTextures"}},
+        .resourceTables = {
+            {"resources",
+             0,
+             1024,
+             {{ShaderResourceKind::colorCube, 64, 0, 8, 0},
+              {ShaderResourceKind::sampler, 64, 512, 8, 0}}}
+        }
+    };
+    const auto validate = [&](const ShaderDescription& shader) {
+        return SkyboxDrawBuilder::validateShader(
+            sky, layout, shader.interface()
+        );
+    };
+    EXPECT_TRUE(validate(valid));
+    auto shader = valid;
+    shader.entryPoints.erase(ShaderStage::fragment);
+    EXPECT_FALSE(validate(shader));
+    shader = valid;
+    shader.vertexInputs = ShaderVertexInputs{{0, ValueType::f32_3x1}};
+    EXPECT_FALSE(validate(shader));
+    shader = valid;
+    shader.uniforms[0].size = sizeof(Vec4f);
+    EXPECT_FALSE(validate(shader));
+    shader = valid;
+    shader.resourceTables[0].arrays[0].count = sky.texture.id;
+    EXPECT_FALSE(validate(shader));
+    shader = valid;
+    shader.resourceTables[0].arrays[1].count = sky.sampler.id;
+    EXPECT_FALSE(validate(shader));
 }
 
 TEST(ForwardSkybox, RejectsInvalidCameraRaysAndShader) {

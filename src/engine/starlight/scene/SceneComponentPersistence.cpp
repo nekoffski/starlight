@@ -153,7 +153,7 @@ const ComponentRule rules[] = {
          auto key = field.text();
          const auto it = pending.descriptions.find(key);
          if (it == pending.descriptions.end() ||
-             std::holds_alternative<PanoramaResource>(it->second)) {
+             SceneResources::isSkybox(it->second)) {
              return Error::unexpected(
                  kc::ErrorCode::invalidArgument, "Unknown model '{}'", key
              );

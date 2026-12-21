@@ -43,14 +43,20 @@ SceneResourceDescriptions SceneResourceFields::read(const SceneField& field) {
                     key, PanoramaResource{.path = path, .shader = shader}
                 );
             }
-        } else if (kind == "modelAsset") {
+        } else if (kind == "modelAsset" || kind == "panoramaAsset") {
             item.rejectUnknownFields({"kind", "guid", "shader"});
             const auto guid = AssetGuid::parse(item["guid"].text());
             if (not guid) {
                 item["guid"].fail(guid.error().message());
-            } else {
+            } else if (kind == "modelAsset") {
                 result.emplace(
                     key, ModelAssetResource{
+                             .guid = *guid, .shader = item["shader"].text()
+                         }
+                );
+            } else {
+                result.emplace(
+                    key, PanoramaAssetResource{
                              .guid = *guid, .shader = item["shader"].text()
                          }
                 );
@@ -137,6 +143,14 @@ SceneObject SceneResourceFields::write(
                     } else if constexpr (std::same_as<T, ModelAssetResource>) {
                         return {
                             {"kind", "modelAsset"},
+                            {"guid", item.guid.text()},
+                            {"shader", item.shader}
+                        };
+                    } else if constexpr (
+                        std::same_as<T, PanoramaAssetResource>
+                    ) {
+                        return {
+                            {"kind", "panoramaAsset"},
                             {"guid", item.guid.text()},
                             {"shader", item.shader}
                         };

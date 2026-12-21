@@ -38,15 +38,17 @@ std::unique_ptr<Application> createEngine(const Config& config) {
     return {};
 }
 
-Opt<SceneModelLoading> makeSceneModelLoading(
+Opt<SceneAssetLoading> makeSceneAssetLoading(
     Application* engine, ProjectAssets& catalog
 ) {
     if (not engine) {
         return {};
     }
-    return SceneModelLoading{
+    return SceneAssetLoading{
         engine->assets(),
-        [&catalog](const AssetGuid& guid) { return catalog.resolve(guid); },
+        [&catalog](const AssetGuid& guid, AssetKind expected) {
+            return catalog.resolve(guid, expected);
+        },
         modelShaderPath
     };
 }
@@ -55,9 +57,12 @@ SceneSerializer makeSerializer(Application* engine, ProjectAssets& catalog) {
     if (not engine) {
         return SceneSerializer{};
     }
-    return SceneSerializer{engine->assets(), [&catalog](const AssetGuid& guid) {
-                               return catalog.resolve(guid);
-                           }};
+    return SceneSerializer{
+        engine->assets(),
+        [&catalog](const AssetGuid& guid, AssetKind expected) {
+            return catalog.resolve(guid, expected);
+        }
+    };
 }
 
 }  // namespace
@@ -76,7 +81,7 @@ EditorSession::EditorSession(
       m_engine(createEngine(config)),
       m_scene(
           pointShadowNearPlane, config.renderer,
-          makeSceneModelLoading(m_engine.get(), m_assets)
+          makeSceneAssetLoading(m_engine.get(), m_assets)
       ),
       m_document(
           m_project, m_scenes, m_scene, makeSerializer(m_engine.get(), m_assets)

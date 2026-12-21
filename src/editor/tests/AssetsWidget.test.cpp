@@ -102,7 +102,7 @@ TEST_F(AssetsWidgetTest, ImportsIntoSelectedFolderAndHonorsCancellation) {
     panel.show();
 
     auto* tree = panel.findChild<QTreeWidget*>();
-    auto* add = panel.findChild<QPushButton*>("importModel");
+    auto* add = panel.findChild<QPushButton*>("importAsset");
     ASSERT_TRUE(tree && add);
     press(*tree, Qt::Key_Down);
     ASSERT_EQ(tree->currentItem()->text(0), "props");
@@ -148,6 +148,23 @@ TEST_F(AssetsWidgetTest, ImportsIntoSelectedFolderAndHonorsCancellation) {
     EXPECT_TRUE(assets.findByPath("desk/desk.gltf"));
     ASSERT_NE(tree->currentItem(), nullptr);
     EXPECT_EQ(tree->currentItem()->text(0), "desk.gltf");
+
+    const auto hdr = kc::Path::join(root, "sky.hdr");
+    ASSERT_TRUE(files.writeFile(hdr, "undecoded panorama"));
+    QTimer::singleShot(0, &panel, [&] {
+        auto* dialog =
+            qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+        ASSERT_TRUE(dialog);
+        dialog->selectFile(QString::fromStdString(hdr.str()));
+        static_cast<QDialog*>(dialog)->accept();
+    });
+    press(*add, Qt::Key_Space);
+    const auto sky = assets.findByPath("desk/sky.hdr");
+    ASSERT_TRUE(sky);
+    EXPECT_EQ(sky->kind, AssetKind::panorama);
+    EXPECT_EQ(tree->currentItem()->text(0), "sky.hdr");
+    assets.refresh();
+    EXPECT_EQ(tree->currentItem()->text(0), "sky.hdr");
 }
 }  // namespace
 }  // namespace sl::editor

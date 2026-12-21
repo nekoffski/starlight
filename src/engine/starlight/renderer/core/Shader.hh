@@ -15,12 +15,27 @@ enum class ShaderStage { vertex, fragment, compute, geometry };
 
 using ShaderEntryPoints = std::unordered_map<ShaderStage, Str>;
 
+struct ShaderInterfaceView {
+    const ShaderEntryPoints& entryPoints;
+    const Opt<ShaderVertexInputs>& vertexInputs;
+    std::span<const ShaderUniform> uniforms;
+    std::span<const ShaderResourceTable> resourceTables;
+
+    Result<void> validateSampledResourceIndex(
+        ShaderResourceKind kind, u32 index, bool requireArray = true
+    ) const;
+};
+
 struct ShaderDescription {
     ShaderEntryPoints entryPoints;
     std::vector<Byte> byteCode;
     Opt<ShaderVertexInputs> vertexInputs;
     std::vector<ShaderUniform> uniforms;
     std::vector<ShaderResourceTable> resourceTables;
+
+    ShaderInterfaceView interface() const {
+        return {entryPoints, vertexInputs, uniforms, resourceTables};
+    }
 
     Result<void> validateParameterNames() const;
 };

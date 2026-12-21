@@ -1,7 +1,6 @@
 #include "SceneModelResources.hh"
 
 #include <algorithm>
-#include <format>
 #include <functional>
 #include <utility>
 #include <variant>
@@ -9,9 +8,6 @@
 #include "starlight/scene/SceneResourceLoader.hh"
 
 namespace sl::editor {
-
-SceneModelResources::SceneModelResources(SceneModelLoading loading)
-    : m_loading(std::move(loading)) {}
 
 Result<ModelResourceCandidate> SceneModelResources::prepare(
     const ModelSource& source, const SceneResources& resources
@@ -31,7 +27,7 @@ Result<ModelResourceCandidate> SceneModelResources::prepare(
                     "Missing project asset lookup"
                 );
             }
-            const auto resolved = m_loading.lookup(*guid);
+            const auto resolved = m_loading.lookup(*guid, AssetKind::model);
             if (not resolved) {
                 return Error::unexpected(resolved.error());
             }
@@ -39,7 +35,7 @@ Result<ModelResourceCandidate> SceneModelResources::prepare(
         return ModelResourceCandidate{.key = *key, .model = *model};
     }
 
-    const auto key = newKey(resources, description->keyPrefix);
+    const auto key = resources.availableKey(description->keyPrefix);
     // Both loading and reuse consult the same project lookup.
     AssetLookup lookup;
     if (m_loading.lookup) {
@@ -121,16 +117,6 @@ Opt<ModelRef> SceneModelResources::findModel(
         }
     }
     return {};
-}
-
-Str SceneModelResources::newKey(
-    const SceneResources& resources, const Str& prefix
-) {
-    Str key = prefix;
-    for (size_t suffix = 2; resources.descriptions().contains(key); ++suffix) {
-        key = std::format("{}/{}", prefix, suffix);
-    }
-    return key;
 }
 
 }  // namespace sl::editor

@@ -18,7 +18,7 @@ class AssetsWidget final : public QWidget {
     Selection selection() const;
     void rebuildTree(const Selection& selected);
     void showErrors(const QString& error = {});
-    void importModel();
+    void importAsset();
 
     ProjectAssets& m_assets;
     QTreeWidget* m_tree;

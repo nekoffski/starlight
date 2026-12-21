@@ -12,6 +12,15 @@
 
 namespace sl {
 
+enum class DisplacedEnvironment { retain, retireUnusedProjectPanorama };
+
+struct PreparedEnvironment {
+    Str key;
+    SceneResourceBatch batch;
+};
+
+using EnvironmentTarget =
+    std::variant<ClearBackground, Str, PreparedEnvironment>;
 using SceneBackground = std::variant<ClearBackground, Skybox>;
 
 class Scene : public kc::NonCopyable, public kc::NonMovable {
@@ -43,19 +52,30 @@ class Scene : public kc::NonCopyable, public kc::NonMovable {
     Result<Entity> addPointLight(const PointLight& light);
     Result<void> setPointLightPosition(Entity entity, Vec3f position);
 
+    Result<bool> replaceEnvironment(
+        EnvironmentTarget target, DisplacedEnvironment displaced
+    );
+
     Result<void> setSkybox(const Skybox& skybox);
     Result<void> clearSkybox();
     const SceneBackground& background() const;
 
     Result<void> setDiffuseIrradiance(const DiffuseIrradiance& irradiance);
     Result<void> clearDiffuseIrradiance();
+    // Borrow valid until the next environment or lighting mutation.
     const DiffuseIrradiance& diffuseIrradiance() const;
+    bool usesPanoramaLighting() const;
 
    private:
+    struct PanoramaLighting {
+        Str key;
+    };
+    using Lighting = std::variant<DiffuseIrradiance, PanoramaLighting>;
+
     std::shared_ptr<details::Registry> m_registry{details::Registry::create()};
     SceneResources m_resources;
     SceneBackground m_background;
-    DiffuseIrradiance m_diffuseIrradiance;
+    Lighting m_lighting;
 };
 
 }  // namespace sl

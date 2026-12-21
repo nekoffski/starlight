@@ -23,6 +23,7 @@
 #include "panels/AssetsWidget.hh"
 #include "panels/InspectorWidget.hh"
 #include "panels/OutlinerWidget.hh"
+#include "panels/SkyWidget.hh"
 
 namespace sl::editor {
 namespace {
@@ -31,6 +32,7 @@ constexpr int layoutVersion = 1;
 const auto outlinerId = QStringLiteral("outliner");
 const auto inspectorId = QStringLiteral("inspector");
 const auto scenesId = QStringLiteral("scenes");
+const auto skyId = QStringLiteral("sky");
 const auto assetsId = QStringLiteral("assets");
 const auto consoleId = QStringLiteral("console");
 const auto viewportPrefix = QStringLiteral("viewport-");
@@ -45,6 +47,9 @@ QIcon panelIcon(const QString& id) {
     const auto color = QGuiApplication::palette().color(QPalette::Text);
     if (id == assetsId) {
         return WorkspaceIcon::folder(color);
+    }
+    if (id == skyId) {
+        return WorkspaceIcon::panorama(color);
     }
     if (id == scenesId) {
         return WorkspaceIcon::scene(color);
@@ -172,7 +177,13 @@ void Workspace::buildDefaultLayout() {
     auto* center =
         m_docks->addDockWidget(ads::LeftDockWidgetArea, makeViewport(1));
     auto* right = m_docks->addDockWidget(ads::RightDockWidgetArea, outliner);
-    m_docks->addDockWidget(ads::BottomDockWidgetArea, inspector, right);
+    auto* inspectorArea =
+        m_docks->addDockWidget(ads::BottomDockWidgetArea, inspector, right);
+    auto* sky = makePanel(
+        skyId, QStringLiteral("Sky"), new SkyWidget(m_session, m_assets)
+    );
+    m_docks->addDockWidget(ads::CenterDockWidgetArea, sky, inspectorArea);
+    inspectorArea->setCurrentDockWidget(inspector);
     auto* bottom =
         m_docks->addDockWidget(ads::BottomDockWidgetArea, console, center);
     auto* assets = makePanel(
@@ -273,7 +284,7 @@ void Workspace::addViewport() {
 }
 
 void Workspace::addPanelActions(QMenu& menu) const {
-    const std::array ids{outlinerId, inspectorId, consoleId,
+    const std::array ids{outlinerId, inspectorId, skyId,        consoleId,
                          assetsId,   scenesId,    viewportId(1)};
     for (const auto& id : ids) {
         if (auto* panel = m_docks->findDockWidget(id)) {

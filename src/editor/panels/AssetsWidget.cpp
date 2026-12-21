@@ -31,7 +31,8 @@ constexpr int folderIndent = 16;
 
 struct AssetsWidget::Selection {
     Str folder;
-    Opt<ModelSource> model;
+    Opt<AssetGuid> asset;
+    Opt<PrimitiveShape> primitive;
 };
 
 AssetsWidget::AssetsWidget(ProjectAssets& assets, QWidget* parent)
@@ -48,8 +49,8 @@ AssetsWidget::AssetsWidget(ProjectAssets& assets, QWidget* parent)
     auto* commands = new QHBoxLayout;
     commands->setContentsMargins(8, 4, 8, 0);
     commands->setSpacing(4);
-    auto* add = new QPushButton(QStringLiteral("Import Model…"), this);
-    add->setObjectName(QStringLiteral("importModel"));
+    auto* add = new QPushButton(QStringLiteral("Import…"), this);
+    add->setObjectName(QStringLiteral("importAsset"));
     auto* refresh = new QPushButton(QStringLiteral("Refresh"), this);
     refresh->setObjectName(QStringLiteral("refreshAssets"));
     commands->addWidget(add);
@@ -76,7 +77,7 @@ AssetsWidget::AssetsWidget(ProjectAssets& assets, QWidget* parent)
     m_errors->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
     layout->addWidget(m_errors, 1);
 
-    connect(add, &QPushButton::clicked, this, &AssetsWidget::importModel);
+    connect(add, &QPushButton::clicked, this, &AssetsWidget::importAsset);
     connect(refresh, &QPushButton::clicked, &m_assets, &ProjectAssets::refresh);
     connect(&m_assets, &ProjectAssets::catalogChanged, this, [this] {
         rebuildTree(selection());
@@ -96,6 +97,8 @@ void AssetsWidget::rebuildTree(const Selection& selected) {
     const auto folderIcon =
         WorkspaceIcon::folder(palette().color(QPalette::Text));
     const auto modelIcon = WorkspaceIcon::model();
+    const auto panoramaIcon =
+        WorkspaceIcon::panorama(palette().color(QPalette::Text));
 
     m_tree->clear();
     auto* root = new QTreeWidgetItem(m_tree, {QStringLiteral("assets")});
@@ -120,7 +123,8 @@ void AssetsWidget::rebuildTree(const Selection& selected) {
     for (const auto& folder : m_assets.folders()) {
         auto* row = addRow(folder, folderIcon, {.folder = folder});
         folders.insert(folder, row);
-        if (not selected.model && folder == selected.folder) {
+        if (not selected.asset && not selected.primitive &&
+            folder == selected.folder) {
             current = row;
         }
     }
@@ -128,10 +132,10 @@ void AssetsWidget::rebuildTree(const Selection& selected) {
     for (const auto& entry : m_assets.entries()) {
         const kc::Path path{entry.path};
         auto* row = addRow(
-            path, modelIcon,
-            {.folder = path.parent().str(), .model = ModelSource{entry.guid}}
+            path, entry.kind == AssetKind::model ? modelIcon : panoramaIcon,
+            {.folder = path.parent().str(), .asset = entry.guid}
         );
-        if (selected.model == ModelSource{entry.guid}) {
+        if (selected.asset == entry.guid) {
             current = row;
         }
     }
@@ -139,16 +143,16 @@ void AssetsWidget::rebuildTree(const Selection& selected) {
     auto* builtins = new QTreeWidgetItem(m_tree, {QStringLiteral("Built-in")});
     builtins->setIcon(0, folderIcon);
     for (const auto& builtin : builtinModels) {
-        const ModelSource source = builtin.shape;
+        const auto source = builtin.shape;
         auto* row = new QTreeWidgetItem(
             builtins, {QString::fromStdString(Str{builtin.label})}
         );
         row->setData(
-            0, Qt::UserRole, QVariant::fromValue(Selection{.model = source})
+            0, Qt::UserRole, QVariant::fromValue(Selection{.primitive = source})
         );
         row->setIcon(0, modelIcon);
         row->setToolTip(0, QStringLiteral("Built-in / ") + row->text(0));
-        if (selected.model == source) {
+        if (selected.primitive == source) {
             current = row;
         }
     }
@@ -171,20 +175,20 @@ void AssetsWidget::showErrors(const QString& error) {
     m_errors->setVisible(not messages.isEmpty());
 }
 
-void AssetsWidget::importModel() {
+void AssetsWidget::importAsset() {
     const auto selected = selection();
     const auto source = QFileDialog::getOpenFileName(
         this,
         QStringLiteral("Import into assets/%1")
             .arg(QString::fromStdString(selected.folder)),
-        {}, QStringLiteral("glTF models (*.glb *.gltf)")
+        {}, QString::fromStdString(ProjectAssets::importFilter())
     );
     if (source.isEmpty()) {
         return;
     }
 
-    const auto imported =
-        m_assets.importModel(source.toStdString(), selected.folder);
+    const kc::Path path{source.toStdString()};
+    const auto imported = m_assets.importAsset(path, selected.folder);
     if (not imported) {
         showErrors(QString::fromStdString(imported.error().message()));
         return;
@@ -192,7 +196,7 @@ void AssetsWidget::importModel() {
 
     for (QTreeWidgetItemIterator row(m_tree); *row; ++row) {
         const auto value = (*row)->data(0, Qt::UserRole).value<Selection>();
-        if (value.model == ModelSource{*imported}) {
+        if (value.asset == *imported) {
             m_tree->setCurrentItem(*row);
             m_tree->scrollToItem(*row);
             break;

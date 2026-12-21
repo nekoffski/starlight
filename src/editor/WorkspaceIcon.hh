@@ -47,6 +47,16 @@ class WorkspaceIcon final : public kc::StaticClass {
         });
     }
 
+    static QIcon panorama(const QColor& color) {
+        return draw(color, [](QPainter& painter) {
+            painter.drawRoundedRect(QRectF{1.5, 3.5, 13, 9}, 1, 1);
+            painter.drawPolyline(
+                QPolygonF{{2, 11}, {6, 7}, {9, 10}, {12, 8}, {14, 10}}
+            );
+            painter.drawEllipse(QPointF{11, 6}, 1, 1);
+        });
+    }
+
     static QIcon model() {
         return draw(modelIconColor, [](QPainter& painter) {
             painter.drawPolygon(

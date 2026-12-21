@@ -17,6 +17,9 @@ class AssetGuid {
     Str m_text;
 };
 
+enum class AssetKind { model, panorama };
+
 // Resolve on the engine thread. Return a complete source path for this load.
-using AssetLookup = std::function<Result<kc::Path>(const AssetGuid&)>;
+using AssetLookup =
+    std::function<Result<kc::Path>(const AssetGuid&, AssetKind expected)>;
 }  // namespace sl

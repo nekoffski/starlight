@@ -177,13 +177,45 @@ Result<TextureRef> AssetSystem::loadTexture(const kc::Path& path) {
 }
 
 Result<EnvironmentMap> AssetSystem::loadEnvironmentMap(const kc::Path& path) {
+    return loadEnvironmentFile(kc::Path::join(m_assetPath, path));
+}
+
+Result<EnvironmentMap> AssetSystem::loadEnvironmentMap(
+    const AssetLookup& lookup, const AssetGuid& guid
+) {
+    checkThread();
+    if (not lookup) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Missing asset lookup for {}",
+            guid.text()
+        );
+    }
+    const auto file = lookup(guid, AssetKind::panorama);
+    if (not file) {
+        return Error::unexpected(
+            file.error().code(), "Cannot resolve panorama '{}': {}",
+            guid.text(), file.error().message()
+        );
+    }
+    auto result = loadEnvironmentFile(*file);
+    if (not result) {
+        return Error::unexpected(
+            result.error().code(), "Panorama '{}' at '{}': {}", guid.text(),
+            file->str(), result.error().message()
+        );
+    }
+    return result;
+}
+
+Result<EnvironmentMap> AssetSystem::loadEnvironmentFile(
+    const kc::Path& fullPath
+) {
     checkThread();
     if (m_closed) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument, "Asset system is closed"
         );
     }
-    const auto fullPath = kc::Path::join(m_assetPath, path);
     if (not fullPath.endsWith(".hdr")) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument,
@@ -252,7 +284,7 @@ Result<ModelRef> AssetSystem::loadModel(
             guid.text()
         );
     }
-    const auto file = lookup(guid);
+    const auto file = lookup(guid, AssetKind::model);
     if (not file) {
         return Error::unexpected(
             file.error().code(), "Cannot resolve model '{}': {}", guid.text(),

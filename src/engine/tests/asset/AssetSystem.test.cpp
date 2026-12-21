@@ -19,6 +19,7 @@
 #include <variant>
 
 #include "EmbeddedImageFixture.hh"
+#include "SkyboxShaderFixture.hh"
 #include "starlight/asset/MaterialBuilder.hh"
 #include "starlight/asset/loaders/GltfFiles.hh"
 #include "starlight/asset/loaders/GltfLoader.hh"
@@ -352,6 +353,14 @@ class Assets : public testing::Test {
         std::ofstream(
             directory / "shader.bin.json"
         ) << R"({"entryPoints":[{"stage":"vertex","name":"vertexMain","parameters":[]}]})";
+    }
+    void writeSkyShader() {
+        ASSERT_TRUE(
+            kc::FileSystem{}.writeFile(
+                kc::Path::join(cfg.paths.assets, "shader.bin.json"),
+                test::skyboxShaderReflection
+            )
+        );
     }
     void publish() {
         ASSERT_TRUE(proxy.flushPendingFrames());
@@ -1340,8 +1349,10 @@ TEST_F(GlbModels, ResolvesSharedGuidAfterRelocationAndRejectsBadReferences) {
     const auto id = AssetGuid::parse("a842fbce753c4db9b098675ef341bc32");
     ASSERT_TRUE(id);
     int calls = 0;
-    const AssetLookup lookup = [&](const AssetGuid& guid) -> Result<kc::Path> {
+    const AssetLookup lookup = [&](const AssetGuid& guid,
+                                   AssetKind expected) -> Result<kc::Path> {
         ++calls;
+        EXPECT_EQ(expected, AssetKind::model);
         if (guid != *id) {
             return Error::unexpected(
                 kc::ErrorCode::fileNotFound, "Unknown asset {}", guid.text()
@@ -2324,8 +2335,10 @@ TEST_F(GlbModels, LoadsGuidWithBundledShaderAndRetriesFailedUpload) {
     ASSERT_TRUE(
         files.rename(kc::Path::join(directory.string(), "model.glb"), path)
     );
-    const AssetLookup lookup = [&](const AssetGuid& guid) -> Result<kc::Path> {
+    const AssetLookup lookup = [&](const AssetGuid& guid,
+                                   AssetKind expected) -> Result<kc::Path> {
         EXPECT_EQ(guid, *id);
+        EXPECT_EQ(expected, AssetKind::model);
         return path;
     };
     const auto shader = assets->loadShader("shader.bin");
@@ -3640,42 +3653,210 @@ TEST_F(Assets, LoadsRadianceAndDiffuseIrradianceFromOneEnvironmentMap) {
     EXPECT_FLOAT_EQ(dc.b, 4.0f * dc.r);
 }
 
+TEST_F(Assets, ProjectPanoramaReplacementAndLightingRoundTrip) {
+    writeSkyShader();
+    const kc::FileSystem files;
+    const auto project = kc::Path::join(cfg.paths.assets, "project");
+    ASSERT_TRUE(files.createDirectory(project));
+    const auto warm = kc::Path::join(project, "warm.hdr");
+    const auto cool = kc::Path::join(project, "cool.hdr");
+    const auto writeHdr = [&](const kc::Path& path, std::array<Byte, 8> bytes) {
+        Str hdr = "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 1 +X 2\n";
+        hdr.append(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+        return files.writeFile(path, hdr);
+    };
+    ASSERT_TRUE(writeHdr(warm, {8, 4, 2, 136, 8, 4, 2, 136}));
+    ASSERT_TRUE(writeHdr(cool, {2, 4, 8, 136, 2, 4, 8, 136}));
+    const auto warmGuid = AssetGuid::parse("00000000000000000000000000000001");
+    const auto coolGuid = AssetGuid::parse("00000000000000000000000000000002");
+    ASSERT_TRUE(warmGuid && coolGuid);
+    auto warmPath = warm;
+    const AssetLookup lookup = [&](const AssetGuid& guid,
+                                   AssetKind expected) -> Result<kc::Path> {
+        EXPECT_EQ(expected, AssetKind::panorama);
+        if (guid == *warmGuid) {
+            return warmPath;
+        }
+        if (guid == *coolGuid) {
+            return cool;
+        }
+        return Error::unexpected(
+            kc::ErrorCode::fileNotFound, "Unknown panorama"
+        );
+    };
+    Scene scene;
+    SceneResourceLoader loader{*assets, lookup};
+    const auto assign = [&](const Str& key, const AssetGuid& guid,
+                            DisplacedEnvironment policy) -> Result<bool> {
+        auto batch = loader.load(
+            {{key, PanoramaAssetResource{guid, "shader.bin"}}},
+            scene.resources()
+        );
+        if (not batch) {
+            return Error::unexpected(batch.error());
+        }
+        return scene.replaceEnvironment(
+            PreparedEnvironment{key, std::move(*batch)}, policy
+        );
+    };
+
+    EXPECT_FALSE(assets->loadEnvironmentMap({}, *warmGuid));
+    ASSERT_TRUE(assign("warm", *warmGuid, DisplacedEnvironment::retain));
+    EXPECT_EQ(scene.resources().findPanoramaKey(*warmGuid), Opt<Str>{"warm"});
+    EXPECT_FALSE(scene.resources().findPanoramaKey(*coolGuid));
+    EXPECT_FALSE(scene.resources().findModel(*warmGuid));
+    EXPECT_TRUE(scene.usesPanoramaLighting());
+    EXPECT_GT(
+        scene.diffuseIrradiance().coefficients[0].r,
+        scene.diffuseIrradiance().coefficients[0].b
+    );
+    const auto snapshot = RenderRequestBuilder{}.setScene(scene).build();
+    ASSERT_TRUE(snapshot);
+    EXPECT_EQ(
+        snapshot->scene.diffuseIrradiance.coefficients,
+        scene.diffuseIrradiance().coefficients
+    );
+    EXPECT_TRUE(
+        std::holds_alternative<SkyboxBackground>(snapshot->scene.background)
+    );
+
+    auto output = kc::Path::join(project, "saved.scene");
+    ASSERT_TRUE(SceneSerializer::save(scene, output));
+    warmPath = kc::Path::join(project, "moved.hdr");
+    ASSERT_TRUE(files.rename(warm, warmPath));
+    ASSERT_TRUE(writeHdr(warmPath, {2, 4, 8, 136, 2, 4, 8, 136}));
+    SceneSerializer serializer{*assets, lookup};
+    {
+        auto restored = serializer.load(output);
+        ASSERT_TRUE(restored) << restored.error().message();
+        EXPECT_TRUE((*restored)->usesPanoramaLighting());
+        EXPECT_GT(
+            (*restored)->diffuseIrradiance().coefficients[0].b,
+            (*restored)->diffuseIrradiance().coefficients[0].r
+        );
+    }
+    // Both registered and prepared panoramas must survive shader revalidation.
+    {
+        const auto box = scene.resources().skybox("warm");
+        ASSERT_TRUE(box);
+        auto prepared = loader.load(
+            {{"cool", PanoramaAssetResource{*coolGuid, "shader.bin"}}},
+            scene.resources()
+        );
+        ASSERT_TRUE(prepared);
+        const auto lighting = scene.diffuseIrradiance().coefficients;
+        auto shader = box->shader;
+        writeShader('B');
+        ASSERT_TRUE(shader.reload());
+        publish();
+        EXPECT_FALSE(scene.replaceEnvironment(
+            PreparedEnvironment{"cool", std::move(*prepared)},
+            DisplacedEnvironment::retireUnusedProjectPanorama
+        ));
+        EXPECT_EQ(std::get<Skybox>(scene.background()), *box);
+        EXPECT_EQ(scene.diffuseIrradiance().coefficients, lighting);
+        EXPECT_EQ(scene.resources().descriptions().size(), 1u);
+        EXPECT_FALSE(scene.resources().findPanoramaKey(*coolGuid));
+        EXPECT_FALSE(
+            scene.replaceEnvironment(Str{"warm"}, DisplacedEnvironment::retain)
+        );
+        EXPECT_FALSE(serializer.load(output));
+        EXPECT_TRUE(scene.usesPanoramaLighting());
+        writeSkyShader();
+        ASSERT_TRUE(shader.reload());
+        publish();
+    }
+
+    const auto duplicate = loader.load(
+        {{"model", ModelAssetResource{*warmGuid, "shader.bin"}}},
+        scene.resources()
+    );
+    EXPECT_FALSE(duplicate);
+    EXPECT_FALSE(scene.replaceEnvironment(
+        Str{"unknown"}, DisplacedEnvironment::retireUnusedProjectPanorama
+    ));
+    const auto previous = scene.diffuseIrradiance().coefficients;
+    device.failTextureCreation = true;
+    EXPECT_FALSE(assign(
+        "cool", *coolGuid, DisplacedEnvironment::retireUnusedProjectPanorama
+    ));
+    device.failTextureCreation = false;
+    EXPECT_EQ(scene.diffuseIrradiance().coefficients, previous);
+    EXPECT_EQ(scene.resources().descriptions().size(), 1u);
+    EXPECT_TRUE(scene.resources().skybox("warm"));
+
+    ASSERT_TRUE(assign(
+        "cool", *coolGuid, DisplacedEnvironment::retireUnusedProjectPanorama
+    ));
+    EXPECT_FALSE(scene.resources().skybox("warm"));
+    EXPECT_FALSE(scene.resources().findPanoramaKey(*warmGuid));
+    EXPECT_EQ(scene.resources().findPanoramaKey(*coolGuid), Opt<Str>{"cool"});
+    EXPECT_GT(
+        scene.diffuseIrradiance().coefficients[0].b,
+        scene.diffuseIrradiance().coefficients[0].r
+    );
+    ASSERT_TRUE(files.remove(warmPath));
+    const auto coolBox = scene.resources().skybox("cool");
+    ASSERT_TRUE(coolBox);
+    ASSERT_TRUE(scene.setSkybox(*coolBox));
+    EXPECT_TRUE(scene.usesPanoramaLighting());
+    const DiffuseIrradiance independent = scene.diffuseIrradiance();
+    ASSERT_TRUE(scene.clearSkybox());
+    EXPECT_FALSE(scene.usesPanoramaLighting());
+    EXPECT_EQ(scene.diffuseIrradiance().coefficients, independent.coefficients);
+    EXPECT_TRUE(scene.resources().skybox("cool"));
+    ASSERT_TRUE(
+        scene.replaceEnvironment(Str{"cool"}, DisplacedEnvironment::retain)
+    );
+    EXPECT_TRUE(scene.usesPanoramaLighting());
+    const auto identical =
+        scene.replaceEnvironment(Str{"cool"}, DisplacedEnvironment::retain);
+    ASSERT_TRUE(identical);
+    EXPECT_FALSE(*identical);
+    ASSERT_TRUE(scene.setDiffuseIrradiance(independent));
+    ASSERT_TRUE(SceneSerializer::save(scene, output));
+    {
+        auto restored = serializer.load(output);
+        ASSERT_TRUE(restored);
+        EXPECT_FALSE((*restored)->usesPanoramaLighting());
+        ASSERT_TRUE((*restored)->replaceEnvironment(
+            ClearBackground{}, DisplacedEnvironment::retireUnusedProjectPanorama
+        ));
+        EXPECT_EQ(
+            (*restored)->diffuseIrradiance().coefficients,
+            independent.coefficients
+        );
+    }
+
+    ASSERT_TRUE(scene.clearDiffuseIrradiance());
+    ASSERT_TRUE(SceneSerializer::save(scene, output));
+    {
+        auto restored = serializer.load(output);
+        ASSERT_TRUE(restored) << restored.error().message();
+        EXPECT_FALSE((*restored)->usesPanoramaLighting());
+        EXPECT_EQ(
+            (*restored)->diffuseIrradiance().coefficients,
+            DiffuseIrradiance{}.coefficients
+        );
+    }
+    ASSERT_TRUE(
+        scene.replaceEnvironment(Str{"cool"}, DisplacedEnvironment::retain)
+    );
+    EXPECT_TRUE(scene.usesPanoramaLighting());
+    ASSERT_TRUE(scene.replaceEnvironment(
+        ClearBackground{}, DisplacedEnvironment::retireUnusedProjectPanorama
+    ));
+    EXPECT_TRUE(scene.resources().descriptions().empty());
+    EXPECT_EQ(
+        scene.diffuseIrradiance().coefficients, DiffuseIrradiance{}.coefficients
+    );
+    EXPECT_TRUE(files.remove(cool));
+    ASSERT_TRUE(SceneSerializer::save(scene, output));
+    EXPECT_TRUE(serializer.load(output));
+}
+
 TEST_F(Assets, SkyboxCollectionRetainsAssetsAndSnapshotsPublishedHandles) {
-    std::ofstream(directory / "shader.bin.json") << R"({
-        "entryPoints": [
-            {"stage": "vertex", "name": "vertexMain", "parameters": []},
-            {"stage": "fragment", "name": "fragmentMain"}
-        ],
-        "globalScope": {"parameters": [
-            {"name": "skyboxView", "binding": {"index": 1}, "type": {
-                "kind": "constantBuffer", "elementVarLayout": {"type": {
-                    "sizes": [{"kind": "uniform", "value": 64}], "fields": []
-                }}
-            }},
-            {"name": "skyboxTextures", "binding": {"index": 2}, "type": {
-                "kind": "constantBuffer", "elementVarLayout": {"type": {
-                    "sizes": [{"kind": "uniform", "value": 16}], "fields": []
-                }}
-            }},
-            {"name": "resources", "binding": {"index": 0}, "type": {
-                "kind": "parameterBlock", "elementVarLayout": {"type": {
-                    "sizes": [{"kind": "uniform", "value": 1024}], "fields": [
-                        {"binding": {"offset": 0}, "type": {
-                            "kind": "array", "elementCount": 64, "uniformStride": 8,
-                            "elementType": {"kind": "resource", "baseShape": "textureCube",
-                                "resultType": {"kind": "vector", "elementCount": 4,
-                                    "elementType": {"kind": "scalar", "scalarType": "float32"}}
-                            }
-                        }},
-                        {"binding": {"offset": 512}, "type": {
-                            "kind": "array", "elementCount": 64, "uniformStride": 8,
-                            "elementType": {"kind": "samplerState"}
-                        }}
-                    ]
-                }}
-            }}
-        ]}
-    })";
+    writeSkyShader();
     const TextureUploadData upload{
         .width = 1,
         .height = 1,
@@ -3753,13 +3934,26 @@ TEST_F(Assets, ReloadReadsShaderAgainAndPreservesTheLastGoodVersionOnFailure) {
     EXPECT_EQ(shader->reload().error().code(), ErrorCode::assetBusy);
     publish();
     const auto original = *shader->handle();
+    const auto prior = shader->interface();
+    ASSERT_TRUE(prior);
+    EXPECT_FALSE(prior->entryPoints.contains(ShaderStage::fragment));
     writeShader('B');
+    writeSkyShader();
     ASSERT_TRUE(shader->reload());
+    ASSERT_TRUE(shader->interface());
+    EXPECT_FALSE(
+        shader->interface()->entryPoints.contains(ShaderStage::fragment)
+    );
     EXPECT_EQ(*shader->handle(), original);
     publish();
     EXPECT_FALSE(device.shaders.contains(original));
     EXPECT_EQ(device.shaders.at(*shader->handle()).byteCode, Bytes{'B'});
     EXPECT_EQ(shader->version(), 2);
+    ASSERT_TRUE(shader->interface());
+    EXPECT_TRUE(
+        shader->interface()->entryPoints.contains(ShaderStage::fragment)
+    );
+    EXPECT_EQ(shader->interface()->uniforms.size(), 2u);
 
     const auto current = *shader->handle();
     writeShader('!');
@@ -3767,6 +3961,10 @@ TEST_F(Assets, ReloadReadsShaderAgainAndPreservesTheLastGoodVersionOnFailure) {
     publish();
     EXPECT_EQ(*shader->handle(), current);
     EXPECT_EQ(shader->version(), 2);
+    ASSERT_TRUE(shader->interface());
+    EXPECT_TRUE(
+        shader->interface()->entryPoints.contains(ShaderStage::fragment)
+    );
     EXPECT_EQ(shader->error().code(), ErrorCode::deviceOperationFailed);
     std::filesystem::remove(directory / "shader.bin.json");
     const auto r = shader->reload();

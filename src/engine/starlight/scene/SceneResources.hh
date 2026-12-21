@@ -13,6 +13,7 @@
 #include "starlight/core/Error.hh"
 #include "starlight/geometry/PrimitiveShape.hh"
 #include "starlight/math/Math.hh"
+#include "starlight/renderer/lighting/DiffuseIrradiance.hh"
 #include "starlight/renderer/sky/Background.hh"
 
 namespace sl {
@@ -27,6 +28,7 @@ struct Skybox {
     GeometryRef fullscreenTriangle;
 
     Result<SkyboxBackground> snapshot() const;
+    bool operator==(const Skybox&) const = default;
 };
 
 struct ModelAssetResource {
@@ -64,9 +66,14 @@ struct PanoramaResource {
     Str shader;
 };
 
+struct PanoramaAssetResource {
+    AssetGuid guid;
+    Str shader;
+};
+
 using SceneResource = std::variant<
     GltfResource, ModelAssetResource, PrimitiveResource, AttachmentResource,
-    PanoramaResource>;
+    PanoramaResource, PanoramaAssetResource>;
 using SceneResourceDescriptions = std::map<Str, SceneResource>;
 
 // Retains the inputs and published assets together, including inactive
@@ -77,9 +84,13 @@ class SceneResources {
         return m_descriptions;
     }
 
+    static bool isSkybox(const SceneResource& resource);
+    Str availableKey(const Str& prefix) const;
+
     Result<ModelRef> model(const Str& key) const;
     Opt<ModelRef> findModel(const AssetGuid& guid) const;
     Result<Skybox> skybox(const Str& key) const;
+    Opt<Str> findPanoramaKey(const AssetGuid& guid) const;
 
     Result<Str> keyFor(const ModelRef& model) const;
     Result<Str> keyFor(const Skybox& skybox) const;
@@ -94,9 +105,25 @@ class SceneResources {
     Result<void> add(SceneResourceBatch&& batch);
     bool removeUnreferencedModel(const Str& key);
 
+    struct LoadedEnvironment {
+        Skybox skybox;
+        DiffuseIrradiance irradiance;
+        VertexLayout triangleLayout;
+
+        Result<void> validate() const;
+    };
+    using LoadedSkybox = std::variant<Skybox, LoadedEnvironment>;
+    Result<const LoadedEnvironment*> environment(const Str& key) const;
+    static Result<const LoadedEnvironment*> preparedEnvironment(
+        const SceneResourceBatch& batch, const Str& key
+    );
+    Opt<Str> projectPanoramaKeyFor(const Skybox& skybox) const;
+    void removePanorama(const Str& key);
+    static const Skybox& skybox(const LoadedSkybox& value);
+
     SceneResourceDescriptions m_descriptions;
     std::map<Str, ModelRef> m_models;
-    std::map<Str, Skybox> m_skyboxes;
+    std::map<Str, LoadedSkybox> m_skyboxes;
 };
 
 // A prepared addition. External attachment dependencies retain the models

@@ -7,6 +7,33 @@
 
 namespace sl {
 
+Result<void> ShaderInterfaceView::validateSampledResourceIndex(
+    ShaderResourceKind kind, u32 index, bool requireArray
+) const {
+    bool hasArray = false;
+    for (const auto& table : resourceTables) {
+        for (const auto& array : table.arrays) {
+            if (array.kind != kind) {
+                continue;
+            }
+            hasArray = true;
+            if (index >= array.count) {
+                return Error::unexpected(
+                    kc::ErrorCode::invalidArgument,
+                    "Sampled resource index exceeds shader array capacity"
+                );
+            }
+        }
+    }
+    if (requireArray && not hasArray) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Shader lacks sampled resource array"
+        );
+    }
+    return {};
+}
+
 Result<void> ShaderDescription::validateParameterNames() const {
     std::unordered_set<std::string_view> names;
     for (const auto& uniform : uniforms) {

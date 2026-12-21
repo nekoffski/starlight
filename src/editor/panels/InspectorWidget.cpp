@@ -703,9 +703,10 @@ void InspectorWidget::refreshModelSource() {
         } else {
             const auto& guid = std::get<AssetGuid>(*source);
             const auto asset = m_assets.findByGuid(guid);
-            label = asset ? QString::fromStdString(asset->path)
-                          : QStringLiteral("Missing model (%1)")
-                                .arg(QString::fromStdString(guid.text()));
+            label = asset && asset->kind == AssetKind::model
+                        ? QString::fromStdString(asset->path)
+                        : QStringLiteral("Missing model (%1)")
+                              .arg(QString::fromStdString(guid.text()));
         }
     }
     m_modelAsset->setText(1, label);

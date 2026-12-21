@@ -57,7 +57,9 @@ ModelPickerDialog::ModelPickerDialog(
             QString::fromStdString(Str{builtin.label}));
     }
     for (const auto& entry : assets.entries()) {
-        add(project, entry.guid, QString::fromStdString(entry.path));
+        if (entry.kind == AssetKind::model) {
+            add(project, entry.guid, QString::fromStdString(entry.path));
+        }
     }
 
     m_models->setCurrentItem(current);

@@ -284,7 +284,7 @@ TEST_F(ScenesWidgetTest, RestoresDockVisibilityAndAddsPanelToOlderLayout) {
     auto* assetsDock = docks->findDockWidget("assets");
     ASSERT_NE(scenesDock, nullptr);
     ASSERT_NE(assetsDock, nullptr);
-    EXPECT_EQ(docks->dockWidgetsMap().size(), 6);
+    EXPECT_EQ(docks->dockWidgetsMap().size(), 7);
     EXPECT_EQ(scenesDock->dockAreaWidget(), assetsDock->dockAreaWidget());
     scenesDock->toggleView(false);
     EXPECT_TRUE(window->close());

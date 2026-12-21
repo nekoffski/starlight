@@ -3,6 +3,7 @@
 #include <kcore/Concepts.hh>
 #include <kcore/io/FileSystem.hh>
 
+#include "SkyboxShaderFixture.hh"
 #include "starlight/core/Error.hh"
 
 namespace sl::editor::test {
@@ -23,6 +24,14 @@ class ShaderFixture final : public kc::StaticClass {
         return files.writeFile(
             path + ".json",
             R"({"entryPoints":[{"stage":"vertex","name":"vertexMain","parameters":[]}]})"
+        );
+    }
+    static Result<void> writeSkybox(const kc::Path& path) {
+        if (auto result = write(path); not result) {
+            return result;
+        }
+        return kc::FileSystem{}.writeFile(
+            path + ".json", sl::test::skyboxShaderReflection
         );
     }
 };

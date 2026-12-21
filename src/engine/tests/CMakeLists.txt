@@ -58,6 +58,9 @@ add_starlight_test(starlight-asset-tests
     "asset/AssetSystem.test.cpp"
     "asset/Model.test.cpp"
 )
+target_include_directories(starlight-asset-tests PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+)
 
 # Keep the allocation-failure injector in its own executable.
 add_starlight_test(starlight-asset-allocation-tests

@@ -23,6 +23,8 @@ add_library(starlight-editor-widgets STATIC
     "panels/AssetsWidget.cpp"
     "panels/InspectorWidget.cpp"
     "panels/ModelPickerDialog.cpp"
+    "panels/PanoramaPickerDialog.cpp"
+    "panels/SkyWidget.cpp"
     "panels/NumericField.cpp"
     "panels/NumericField.hh"
     "panels/OutlinerWidget.cpp"

@@ -45,7 +45,10 @@ bool SceneResourceLoader::hasValidInputs(const SceneResource& resource) {
                        isFinite(item.emissiveRadiance) && item.metallic >= 0 &&
                        item.metallic <= 1 && item.perceptualRoughness >= 0 &&
                        item.perceptualRoughness <= 1;
-            } else if constexpr (std::same_as<T, ModelAssetResource>) {
+            } else if constexpr (
+                std::same_as<T, ModelAssetResource> ||
+                std::same_as<T, PanoramaAssetResource>
+            ) {
                 return validPath(item.shader);
             } else {
                 return validPath(item.path) && validPath(item.shader);
@@ -87,8 +90,7 @@ Result<std::vector<Str>> SceneResourceLoader::buildOrder(
                 mesh ? std::get_if<PrimitiveResource>(mesh) : nullptr;
             const bool validMesh =
                 primitive && primitive->shape == PrimitiveShape::cube;
-            const bool validBase =
-                base && not std::holds_alternative<PanoramaResource>(*base);
+            const bool validBase = base && not SceneResources::isSkybox(*base);
             if (not validMesh || not validBase) {
                 return Error::unexpected(
                     kc::ErrorCode::invalidArgument,
@@ -272,14 +274,31 @@ Result<ModelRef> SceneResourceLoader::makeModel(
     return Model::fromGeometry(*geometry, *material, description->name);
 }
 
-Result<Skybox> SceneResourceLoader::makeSkybox(
-    const PanoramaResource& source
+Result<SceneResources::LoadedSkybox> SceneResourceLoader::makeSkybox(
+    const SceneResource& source
 ) const {
-    auto texture = m_assets.loadTexture(source.path);
-    if (not texture) {
-        return Error::unexpected(texture.error());
+    Opt<DiffuseIrradiance> irradiance;
+    TextureRef texture;
+    Str shaderPath;
+    if (const auto* project = std::get_if<PanoramaAssetResource>(&source)) {
+        auto environment = m_assets.loadEnvironmentMap(m_lookup, project->guid);
+        if (not environment) {
+            return Error::unexpected(environment.error());
+        }
+        texture = std::move(environment->radiance);
+        irradiance = environment->diffuseIrradiance;
+        shaderPath = project->shader;
+    } else {
+        const auto& panorama = std::get<PanoramaResource>(source);
+        auto loaded = m_assets.loadTexture(panorama.path);
+        if (not loaded) {
+            return Error::unexpected(loaded.error());
+        }
+        texture = std::move(*loaded);
+        shaderPath = panorama.shader;
     }
-    auto shader = m_assets.loadShader(source.shader);
+
+    auto shader = m_assets.loadShader(shaderPath);
     if (not shader) {
         return Error::unexpected(shader.error());
     }
@@ -290,8 +309,8 @@ Result<Skybox> SceneResourceLoader::makeSkybox(
     if (not sampler) {
         return Error::unexpected(sampler.error());
     }
-    auto triangle =
-        m_assets.createGeometry(ProceduralGeometry::fullscreenTriangle());
+    const auto geometry = ProceduralGeometry::fullscreenTriangle();
+    auto triangle = m_assets.createGeometry(geometry);
     if (not triangle) {
         return Error::unexpected(triangle.error());
     }
@@ -300,11 +319,20 @@ Result<Skybox> SceneResourceLoader::makeSkybox(
     }
 
     Skybox sky{
-        .texture = *texture,
+        .texture = std::move(texture),
         .sampler = *sampler,
         .shader = *shader,
         .fullscreenTriangle = *triangle
     };
+    if (irradiance) {
+        SceneResources::LoadedEnvironment environment{
+            std::move(sky), *irradiance, geometry.vertexLayout
+        };
+        if (auto valid = environment.validate(); not valid) {
+            return Error::unexpected(valid.error());
+        }
+        return environment;
+    }
     if (auto r = sky.snapshot(); not r) {
         return Error::unexpected(r.error());
     }
@@ -362,9 +390,8 @@ Result<SceneResourceBatch> SceneResourceLoader::load(
                 e.code(), "Resource '{}': {}", key, e.message()
             );
         };
-        if (const auto* panorama =
-                std::get_if<PanoramaResource>(&description)) {
-            auto sky = makeSkybox(*panorama);
+        if (SceneResources::isSkybox(description)) {
+            auto sky = makeSkybox(description);
             if (not sky) {
                 return failure(sky.error());
             }

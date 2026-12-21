@@ -112,34 +112,6 @@ Result<void> validateFrameTextureTable(
     return {};
 }
 
-Result<void> validateSampledResourceIndex(
-    const ShaderDescription& shader, ShaderResourceKind kind, u32 index,
-    bool requireArray = true
-) {
-    bool hasArray = false;
-    for (const auto& table : shader.resourceTables) {
-        for (const auto& array : table.arrays) {
-            if (array.kind != kind) {
-                continue;
-            }
-            hasArray = true;
-            if (index >= array.count) {
-                return Error::unexpected(
-                    kc::ErrorCode::invalidArgument,
-                    "Sampled resource index exceeds shader array capacity"
-                );
-            }
-        }
-    }
-    if (requireArray && not hasArray) {
-        return Error::unexpected(
-            kc::ErrorCode::invalidArgument,
-            "Shader lacks sampled resource array"
-        );
-    }
-    return {};
-}
-
 }  // namespace
 
 FramePlanValidator::FramePlanValidator(
@@ -322,16 +294,17 @@ Result<void> FramePlanValidator::validateSampledResourceBindings(
             );
         }
 
-        const auto r =
-            validateSampledResourceIndex(shader, *kind, requirement.texture.id);
+        const auto r = shader.interface().validateSampledResourceIndex(
+            *kind, requirement.texture.id
+        );
         if (not r) {
             return r;
         }
     }
     const bool requireSamplerArray = not group.textureRequirements.empty();
     for (const auto sampler : group.sampledResources.samplers) {
-        const auto r = validateSampledResourceIndex(
-            shader, ShaderResourceKind::sampler, sampler.id, requireSamplerArray
+        const auto r = shader.interface().validateSampledResourceIndex(
+            ShaderResourceKind::sampler, sampler.id, requireSamplerArray
         );
         if (not r) {
             return r;

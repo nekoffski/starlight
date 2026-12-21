@@ -45,7 +45,9 @@ class SceneResourceLoader {
         const Str& key, SceneResourceBatch& batch,
         const SceneResources& existing
     );
-    Result<Skybox> makeSkybox(const PanoramaResource& source) const;
+    Result<SceneResources::LoadedSkybox> makeSkybox(
+        const SceneResource& source
+    ) const;
 
     AssetSystem& m_assets;
     AssetLookup m_lookup;

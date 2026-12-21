@@ -287,12 +287,12 @@ class SceneModels : public testing::Test {
         assets = std::make_unique<AssetSystem>(config, renderer.proxy());
     }
 
-    SceneModelLoading loading() {
-        return SceneModelLoading{
+    SceneAssetLoading loading() {
+        return SceneAssetLoading{
             *assets,
-            [this](const AssetGuid& guid) {
+            [this](const AssetGuid& guid, AssetKind expected) {
                 ++lookups;
-                return catalog->resolve(guid);
+                return catalog->resolve(guid, expected);
             },
             test::testModelShader
         };
@@ -312,11 +312,12 @@ TEST_F(SceneModels, SharesProjectModelsAndRetiresOnlyTheLastAssignment) {
     ASSERT_TRUE(entry);
     std::vector<int> lookupOrder;
     auto parameters = loading();
-    parameters.lookup = [resolve = std::move(parameters.lookup), &lookupOrder,
-                         sequence = 0](const AssetGuid& guid) mutable {
-        lookupOrder.push_back(++sequence);
-        return resolve(guid);
-    };
+    parameters.lookup =
+        [resolve = std::move(parameters.lookup), &lookupOrder,
+         sequence = 0](const AssetGuid& guid, AssetKind expected) mutable {
+            lookupOrder.push_back(++sequence);
+            return resolve(guid, expected);
+        };
     SceneSession session{defaultNearPlane, {}, std::move(parameters)};
     ASSERT_TRUE(session.addEntity());
     ASSERT_TRUE(session.selectedEntity());
@@ -398,7 +399,8 @@ TEST_F(
     bool editDuringLookup = false;
     bool attemptedReplacement = false;
     SceneDocument* current = nullptr;
-    auto lookup = [&](const AssetGuid& guid) -> Result<kc::Path> {
+    auto lookup = [&](const AssetGuid& guid,
+                      AssetKind expected) -> Result<kc::Path> {
         if (editDuringLookup) {
             editDuringLookup = false;
             EXPECT_TRUE(session.addEntity());
@@ -413,7 +415,7 @@ TEST_F(
             }
             attemptedReplacement = true;
         }
-        return catalog->resolve(guid);
+        return catalog->resolve(guid, expected);
     };
     SceneDocument document(
         *project, scenes, session, SceneSerializer{*assets, lookup}
@@ -535,6 +537,41 @@ TEST_F(SceneModels, RejectsMissingInvalidAndFailedModelsAndAllowsRetry) {
     EXPECT_TRUE(entity.read<ModelComponent>());
 }
 
+TEST_F(SceneModels, RejectsPanoramaGuidForFreshAndCachedModels) {
+    const auto modelFile = projectFile("ship.glb");
+    ASSERT_TRUE(test::ModelFixture::write(modelFile));
+    ASSERT_TRUE(kc::FileSystem{}.touch(projectFile("sky.hdr")));
+    catalog->refresh();
+    const auto model = catalog->findByPath("ship.glb");
+    const auto panorama = catalog->findByPath("sky.hdr");
+    ASSERT_TRUE(model && panorama);
+    SceneSession session{defaultNearPlane, {}, loading()};
+    ASSERT_TRUE(session.addEntity());
+    const auto entity = *session.selectedEntity();
+    EXPECT_FALSE(session.addModel(entity, panorama->guid));
+    ASSERT_TRUE(session.addModel(entity, model->guid));
+
+    const kc::FileSystem files;
+    const auto metadata = files.readFile(modelFile + ".meta");
+    ASSERT_TRUE(metadata);
+    auto json = kc::Json::parse(*metadata);
+    json["importer"] = "hdr";
+    ASSERT_TRUE(files.remove(modelFile));
+    ASSERT_TRUE(files.remove(modelFile + ".meta"));
+    ASSERT_TRUE(files.writeFile(projectFile("sky.hdr.meta"), json.dump()));
+    catalog->refresh();
+    ASSERT_TRUE(catalog->findByGuid(model->guid));
+    EXPECT_EQ(catalog->findByGuid(model->guid)->kind, AssetKind::panorama);
+
+    ASSERT_TRUE(session.addEntity());
+    const auto target = *session.selectedEntity();
+    const auto revision = session.revision();
+    EXPECT_FALSE(session.addModel(target, model->guid));
+    EXPECT_EQ(session.revision(), revision);
+    EXPECT_FALSE(target.read<ModelComponent>());
+    EXPECT_TRUE(entity.read<ModelComponent>());
+}
+
 TEST_F(SceneModels, ValidatesTheProposedModelTogetherWithItsTransform) {
     const auto modelFile = projectFile("scaled/model.gltf");
     ASSERT_TRUE(test::ModelFixture::write(modelFile));
@@ -583,7 +620,8 @@ TEST_F(SceneModels, DiscardsCandidateWhenSelectionChangesDuringLookup) {
     Opt<EntityView> redirected;
     auto parameters = loading();
     const auto resolve = parameters.lookup;
-    parameters.lookup = [&](const AssetGuid& guid) -> Result<kc::Path> {
+    parameters.lookup = [&](const AssetGuid& guid,
+                            AssetKind expected) -> Result<kc::Path> {
         const auto replacement =
             document->newScene({document->revision(), UnsavedChanges::discard});
         EXPECT_FALSE(replacement);
@@ -601,7 +639,7 @@ TEST_F(SceneModels, DiscardsCandidateWhenSelectionChangesDuringLookup) {
         if (auto changed = active->selectEntity(redirected); not changed) {
             return Error::unexpected(changed.error());
         }
-        return resolve(guid);
+        return resolve(guid, expected);
     };
     SceneSession session{defaultNearPlane, {}, std::move(parameters)};
     active = &session;

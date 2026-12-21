@@ -6,9 +6,10 @@
 #include <kcore/Concepts.hh>
 #include <memory>
 #include <utility>
+#include <variant>
 #include <vector>
 
-#include "SceneModelResources.hh"
+#include "SceneAssetLoading.hh"
 #include "models/ModelSource.hh"
 #include "starlight/core/Config.hh"
 #include "starlight/core/Core.hh"
@@ -18,6 +19,8 @@
 
 namespace sl::editor {
 
+using SkyboxSource = std::variant<AssetGuid, Str>;
+
 enum class ComponentKind { transform, pointLight, directionalLight };
 
 class SceneSession final : public QObject {
@@ -26,7 +29,7 @@ class SceneSession final : public QObject {
    public:
     explicit SceneSession(
         f32 pointShadowNearPlane, const Config::Renderer& limits = {},
-        Opt<SceneModelLoading> modelLoading = {}
+        Opt<SceneAssetLoading> assetLoading = {}
     );
 
     // The returned scene reference remains valid until the next scene
@@ -49,6 +52,11 @@ class SceneSession final : public QObject {
     Result<void> setModel(EntityView target, const ModelSource& source);
     Opt<ModelSource> modelSource(EntityView entity) const;
 
+    Opt<SkyboxSource> skyboxSource() const;
+    bool canSetSkybox() const;
+    Result<void> setSkybox(const AssetGuid& guid, u64 expectedRevision);
+    Result<void> clearSkybox();
+
     Opt<TransformValues> transformValues(EntityView entity) const;
     Result<void> setTransform(EntityView target, const TransformValues& values);
     Result<void> setTransformComponent(
@@ -65,6 +73,7 @@ class SceneSession final : public QObject {
 
    signals:
     void sceneEdited();
+    void skyboxChanged();
     void entitiesChanged();
     void selectionChanged();
     void componentsChanged();
@@ -109,6 +118,7 @@ class SceneSession final : public QObject {
 
         emit entitiesChanged();
         emit selectionChanged();
+        emit skyboxChanged();
         notifyDocument();
     }
 
@@ -116,6 +126,8 @@ class SceneSession final : public QObject {
         EntityView target, const ModelSource& source, ModelEdit edit
     );
 
+    Result<EnvironmentTarget> prepareEnvironment(const AssetGuid& guid) const;
+    Result<void> publishEnvironment(EnvironmentTarget target);
     Result<void> canEdit() const;
     Result<void> canReplaceScene() const;
 
@@ -128,13 +140,13 @@ class SceneSession final : public QObject {
 
     std::unique_ptr<Scene> m_scene{std::make_unique<Scene>()};
     u64 m_revision{};
-    bool m_preparingModel{};
+    bool m_preparingResources{};
     bool m_notifyingEdit{};
     bool m_publishingReplacement{};
     Opt<Entity> m_selection;
     Config::Renderer m_limits;
     f32 m_pointShadowNearPlane;
-    Opt<SceneModelResources> m_modelResources;
+    Opt<SceneAssetLoading> m_assetLoading;
     u64 m_nextEntityNumber{1};
 };
 

@@ -45,8 +45,7 @@ Result<std::unique_ptr<Scene>> SceneSerializer::restore(
         background.rejectUnknownFields({"skybox"});
         sky = background["skybox"].text();
         const auto it = resources.find(*sky);
-        if (it == resources.end() ||
-            not std::holds_alternative<PanoramaResource>(it->second)) {
+        if (it == resources.end() || not SceneResources::isSkybox(it->second)) {
             background.fail("Unknown skybox " + *sky);
         }
     }
@@ -77,16 +76,27 @@ Result<std::unique_ptr<Scene>> SceneSerializer::restore(
     }
 
     if (sky) {
-        const auto box = scene->resources().skybox(*sky);
-        if (not box) {
-            return Error::unexpected(box.error());
-        }
-        if (auto r = scene->setSkybox(*box); not r) {
-            return Error::unexpected(r.error());
+        const auto& description = scene->resources().descriptions().at(*sky);
+        if (std::holds_alternative<PanoramaAssetResource>(description)) {
+            auto result =
+                scene->replaceEnvironment(*sky, DisplacedEnvironment::retain);
+            if (not result) {
+                return Error::unexpected(result.error());
+            }
+        } else {
+            const auto box = scene->resources().skybox(*sky);
+            if (not box) {
+                return Error::unexpected(box.error());
+            }
+            if (auto result = scene->setSkybox(*box); not result) {
+                return Error::unexpected(result.error());
+            }
         }
     }
-    if (auto r = scene->setDiffuseIrradiance(irradiance); not r) {
-        return Error::unexpected(r.error());
+    if (root.has("diffuseIrradiance") || not scene->usesPanoramaLighting()) {
+        if (auto result = scene->setDiffuseIrradiance(irradiance); not result) {
+            return Error::unexpected(result.error());
+        }
     }
     return scene;
 }
@@ -110,11 +120,13 @@ Result<SceneValue> SceneSerializer::capture(const Scene& scene) {
         }
         root.emplace("background", SceneObject{{"skybox", *key}});
     }
-    SceneArray coefficients;
-    for (const auto& coefficient : scene.diffuseIrradiance().coefficients) {
-        coefficients.push_back(SceneField::encode(coefficient));
+    if (not scene.usesPanoramaLighting()) {
+        SceneArray coefficients;
+        for (const auto& coefficient : scene.diffuseIrradiance().coefficients) {
+            coefficients.push_back(SceneField::encode(coefficient));
+        }
+        root.emplace("diffuseIrradiance", std::move(coefficients));
     }
-    root.emplace("diffuseIrradiance", std::move(coefficients));
     return root;
 }
 

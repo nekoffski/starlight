@@ -25,6 +25,9 @@ class AssetSystem : public kc::NonCopyable, public kc::NonMovable {
     Result<TextureRef> createTexture(const TextureUploadData& data);
     Result<TextureRef> loadTexture(const kc::Path& path);
     Result<EnvironmentMap> loadEnvironmentMap(const kc::Path& path);
+    Result<EnvironmentMap> loadEnvironmentMap(
+        const AssetLookup& lookup, const AssetGuid& guid
+    );
     Result<SamplerRef> createSampler(const SamplerDescription& description);
     Result<GeometryRef> createGeometry(const GeometryData& data);
 
@@ -61,6 +64,8 @@ class AssetSystem : public kc::NonCopyable, public kc::NonMovable {
     using GeometryStore = AssetStore<GeometryAsset, GeometryRef>;
     using ShaderPaths = std::unordered_map<Str, std::weak_ptr<ShaderAsset>>;
     using ModelMaterialSource = std::variant<MaterialRef, ShaderRef>;
+
+    Result<EnvironmentMap> loadEnvironmentFile(const kc::Path& fullPath);
 
     Result<ModelRef> loadGltfModel(
         const kc::Path& path, const ModelMaterialSource& material

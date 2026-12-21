@@ -9,6 +9,7 @@
 #include <array>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <kcore/io/FileSystem.hh>
 #include <memory>
 #include <vector>
@@ -96,7 +97,8 @@ class ReadbackSurface final : public MetalRenderSurfaceProvider {
 
 Result<CapturedFrame> drawAndRead(
     Application& application, const Scene& scene, const ViewportCamera& camera,
-    const EditorRenderResources& resources
+    const EditorRenderResources& resources,
+    const std::function<Result<void>()>& afterAcceptance = {}
 ) {
     auto* layer = [ModelReadbackLayer layer];
     layer.framebufferOnly = NO;
@@ -111,6 +113,10 @@ Result<CapturedFrame> drawAndRead(
         *surface, extent, scene, camera.camera(),
         {.clearColor = {0.025f, 0.045f, 0.075f, 1.0f}, .path = resources.path()}
     );
+    Result<void> edit;
+    if (drawn && *drawn == DrawOutcome::accepted && afterAcceptance) {
+        edit = afterAcceptance();
+    }
     // Detachment drains queued frames and waits for GPU completion.
     const auto detached = renderer.detachSurface(*surface);
     if (not detached) {
@@ -118,6 +124,9 @@ Result<CapturedFrame> drawAndRead(
     }
     if (not drawn) {
         return Error::unexpected(drawn.error());
+    }
+    if (not edit) {
+        return Error::unexpected(edit.error());
     }
     if (*drawn != DrawOutcome::accepted) {
         return Error::unexpected(ErrorCode::deviceOperationFailed, "Editor frame was not accepted");
@@ -203,9 +212,11 @@ TEST(ModelViewport, RendersAuthoredModelsAndTransformChanges) {
     ASSERT_TRUE(resources) << resources.error().message();
     SceneSession session{
         pointShadowNearPlane, config.renderer,
-        SceneModelLoading{
+        SceneAssetLoading{
             application.assets(),
-            [&catalog](const AssetGuid& guid) { return catalog.resolve(guid); },
+            [&catalog](const AssetGuid& guid, AssetKind expected) {
+                return catalog.resolve(guid, expected);
+            },
             test::testModelShader
         }
     };
@@ -333,9 +344,11 @@ TEST(ModelViewport, RendersAuthoredModelsAndTransformChanges) {
     ProjectScenes scenes{project->rootDirectory().toStdString()};
     SceneDocument document(
         *project, scenes, session,
-        SceneSerializer{application.assets(), [&catalog](const AssetGuid& guid) {
-                            return catalog.resolve(guid);
-                        }}
+        SceneSerializer{
+            application.assets(), [&catalog](const AssetGuid& guid, AssetKind expected) {
+                return catalog.resolve(guid, expected);
+            }
+        }
     );
     ASSERT_TRUE(
         document.saveAs(document.revision(), {"scenes/model.scene", SceneWriteMode::createNew})
@@ -351,6 +364,107 @@ TEST(ModelViewport, RendersAuthoredModelsAndTransformChanges) {
     const auto expired = modelEntity.read<ModelComponent>();
     ASSERT_FALSE(expired);
     EXPECT_EQ(expired.error().code(), kc::ErrorCode::invalidArgument);
+}
+
+TEST(ModelViewport, ProjectSkyboxChangesBackgroundAndDiffuseLightingTogether) {
+    id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+    if (not device || not[device supportsFamily:MTLGPUFamilyMetal3]) {
+        GTEST_SKIP() << "A Metal 3 device is required";
+    }
+    Config config;
+    config.paths.assets = kc::Path{SL_EDITOR_TEST_ASSET_DIR};
+    const kc::FileSystem files;
+    for (const Str shader :
+         {test::testModelShader, "shaders/shadow_caster.metallib",
+          "shaders/metallic_roughness_shadowed.metallib",
+          "shaders/postprocess/tone_mapping.metallib", "shaders/sky/skybox.metallib"}) {
+        if (not files.isFile(kc::Path::join(config.paths.assets, shader))) {
+            GTEST_SKIP() << "Compile the bundled editor shaders";
+        }
+    }
+
+    QTemporaryDir directory;
+    ASSERT_TRUE(directory.isValid());
+    const kc::Path root{directory.path().toStdString()};
+    const auto writeHdr = [&](const Str& name, const std::array<Byte, 8>& bytes) {
+        Str hdr = "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 1 +X 2\n";
+        hdr.append(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+        return files.writeFile(kc::Path::join(root, name), hdr);
+    };
+    ASSERT_TRUE(writeHdr("warm.hdr", {12, 3, 1, 134, 3, 1, 1, 134}));
+    ASSERT_TRUE(writeHdr("cool.hdr", {1, 3, 12, 134, 1, 1, 3, 134}));
+    ProjectAssets catalog{root};
+    catalog.refresh();
+    const auto warm = catalog.findByPath("warm.hdr");
+    const auto cool = catalog.findByPath("cool.hdr");
+    ASSERT_TRUE(warm && cool);
+
+    Application application{config};
+    constexpr f32 pointShadowNearPlane = 0.1f;
+    const auto resources = EditorRenderResources::create(
+        application.assets(), test::testModelShader, pointShadowNearPlane
+    );
+    ASSERT_TRUE(resources) << resources.error().message();
+    SceneSession session{
+        pointShadowNearPlane, config.renderer,
+        SceneAssetLoading{
+            application.assets(),
+            [&catalog](const AssetGuid& guid, AssetKind expected) {
+                return catalog.resolve(guid, expected);
+            },
+            test::testModelShader
+        }
+    };
+    ASSERT_TRUE(session.addEntity());
+    ASSERT_TRUE(session.addModel(*session.selectedEntity(), PrimitiveShape::cube));
+    ViewportCamera camera;
+    const auto clear = drawAndRead(application, session.scene(), camera, *resources);
+    if (not clear && clear.error().code() == ErrorCode::renderSurfaceNotDrawable) {
+        GTEST_SKIP() << clear.error().message();
+    }
+    ASSERT_TRUE(clear) << clear.error().message();
+    ASSERT_TRUE(session.setSkybox(warm->guid, session.revision()));
+    const auto warmFrame = drawAndRead(application, session.scene(), camera, *resources, [&] {
+        return session.setSkybox(cool->guid, session.revision());
+    });
+    ASSERT_TRUE(warmFrame) << warmFrame.error().message();
+    const auto coolFrame = drawAndRead(application, session.scene(), camera, *resources);
+    ASSERT_TRUE(coolFrame) << coolFrame.error().message();
+
+    constexpr auto center = (extent.y / 2) * extent.x + extent.x / 2;
+    constexpr auto corner = 4 * extent.x + 4;
+    const auto intensity = [](const Pixel& pixel) {
+        return int(pixel[redChannel]) + int(pixel[greenChannel]) + int(pixel[blueChannel]);
+    };
+    ASSERT_LT(intensity(clear->pixels[center]), darkThreshold);
+    ASSERT_GT(intensity(clear->pixels[corner]), darkThreshold);
+    EXPECT_NE(warmFrame->pixels[center], warmFrame->pixels[corner]);
+    EXPECT_NE(coolFrame->pixels[center], coolFrame->pixels[corner]);
+    for (const auto index : {center, corner}) {
+        const auto& warmPixel = warmFrame->pixels[index];
+        const auto& coolPixel = coolFrame->pixels[index];
+        EXPECT_GT(int(warmPixel[redChannel]) - int(warmPixel[blueChannel]), differenceThreshold);
+        EXPECT_GT(int(coolPixel[blueChannel]) - int(coolPixel[redChannel]), differenceThreshold);
+    }
+    EXPECT_GT(coolFrame->differentPixels(*warmFrame), extent.x * extent.y / 2);
+    ASSERT_TRUE(camera.pan({3, 0}, extent.y));
+    const auto translated = drawAndRead(application, session.scene(), camera, *resources);
+    ASSERT_TRUE(translated) << translated.error().message();
+    for (auto channel : colorChannels) {
+        EXPECT_NEAR(
+            int(translated->pixels[corner][channel]), int(coolFrame->pixels[corner][channel]), 2
+        );
+    }
+    ASSERT_TRUE(camera.orbit({240, 0}));
+    const auto rotated = drawAndRead(application, session.scene(), camera, *resources);
+    ASSERT_TRUE(rotated) << rotated.error().message();
+    EXPECT_GT(rotated->differentPixels(*translated), extent.x * extent.y / 4);
+
+    ASSERT_TRUE(session.clearSkybox());
+    const ViewportCamera initialCamera;
+    const auto finalFrame = drawAndRead(application, session.scene(), initialCamera, *resources);
+    ASSERT_TRUE(finalFrame) << finalFrame.error().message();
+    EXPECT_EQ(finalFrame->differentPixels(*clear), 0u);
 }
 
 TEST(ModelViewport, BuiltinModelsCastPointLightShadows) {
@@ -386,7 +500,7 @@ TEST(ModelViewport, BuiltinModelsCastPointLightShadows) {
     ProjectAssets catalog{kc::Path{project->rootDirectory().toStdString()}};
     SceneSession session{
         pointShadowNearPlane, config.renderer,
-        SceneModelLoading{application.assets(), {}, test::testModelShader}
+        SceneAssetLoading{application.assets(), {}, test::testModelShader}
     };
     SceneDocument document(*project, scenes, session, SceneSerializer{application.assets()});
 

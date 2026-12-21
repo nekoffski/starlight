@@ -4,15 +4,18 @@
 #include <algorithm>
 #include <charconv>
 #include <format>
+#include <functional>
 #include <optional>
 #include <set>
 #include <string_view>
 #include <utility>
 #include <variant>
 
+#include "SceneModelResources.hh"
 #include "starlight/renderer/core/TransformParameters.hh"
 #include "starlight/renderer/lighting/PointShadowProjection.hh"
 #include "starlight/scene/RenderRequestBuilder.hh"
+#include "starlight/scene/SceneResourceLoader.hh"
 
 namespace sl::editor {
 namespace {
@@ -41,13 +44,11 @@ Result<void> requireMissing(EntityView entity) {
 
 SceneSession::SceneSession(
     f32 pointShadowNearPlane, const Config::Renderer& limits,
-    Opt<SceneModelLoading> modelLoading
+    Opt<SceneAssetLoading> assetLoading
 )
-    : m_limits(limits), m_pointShadowNearPlane(pointShadowNearPlane) {
-    if (modelLoading) {
-        m_modelResources.emplace(std::move(*modelLoading));
-    }
-}
+    : m_limits(limits),
+      m_pointShadowNearPlane(pointShadowNearPlane),
+      m_assetLoading(std::move(assetLoading)) {}
 
 Opt<EntityView> SceneSession::selectedEntity() const {
     if (m_selection && m_selection->find<Name>()) {
@@ -209,7 +210,7 @@ Result<void> SceneSession::canAddModel() const {
             kc::ErrorCode::invalidArgument, "Select an entity first"
         );
     }
-    if (not m_modelResources) {
+    if (not m_assetLoading) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument, "Rendering backend unavailable"
         );
@@ -248,7 +249,7 @@ Result<void> SceneSession::assignModel(
             kc::ErrorCode::invalidArgument, "Select the target entity first"
         );
     }
-    if (not m_modelResources) {
+    if (not m_assetLoading) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument, "Rendering backend unavailable"
         );
@@ -266,8 +267,15 @@ Result<void> SceneSession::assignModel(
         );
     }
     const ModelRef previous = *existing ? (*existing)->model : ModelRef{};
-    const QScopedValueRollback preparing(m_preparingModel, true);
-    auto candidate = m_modelResources->prepare(source, m_scene->resources());
+    if (m_preparingResources) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Resource loading is in progress"
+        );
+    }
+    const QScopedValueRollback preparing(m_preparingResources, true);
+    auto candidate = SceneModelResources{*m_assetLoading}.prepare(
+        source, m_scene->resources()
+    );
     if (not candidate) {
         return Error::unexpected(candidate.error());
     }
@@ -353,6 +361,114 @@ Result<void> SceneSession::assignModel(
     }
 
     notifyEdited({&SceneSession::componentsChanged});
+    return {};
+}
+
+Opt<SkyboxSource> SceneSession::skyboxSource() const {
+    const auto* sky = std::get_if<Skybox>(&m_scene->background());
+    if (not sky) {
+        return {};
+    }
+    const auto& resources = m_scene->resources();
+    const auto key = resources.keyFor(*sky);
+    if (not key) {
+        return {};
+    }
+    const auto& description = resources.descriptions().at(*key);
+    if (const auto* project =
+            std::get_if<PanoramaAssetResource>(&description)) {
+        return SkyboxSource{project->guid};
+    }
+    return SkyboxSource{std::get<PanoramaResource>(description).path};
+}
+
+bool SceneSession::canSetSkybox() const {
+    return m_assetLoading && m_assetLoading->lookup;
+}
+
+Result<EnvironmentTarget> SceneSession::prepareEnvironment(
+    const AssetGuid& guid
+) const {
+    const auto& resources = m_scene->resources();
+    if (const auto existingKey = resources.findPanoramaKey(guid)) {
+        const auto resolved = m_assetLoading->lookup(guid, AssetKind::panorama);
+        if (not resolved) {
+            return Error::unexpected(resolved.error());
+        }
+        return *existingKey;
+    }
+
+    auto key = resources.availableKey("project/" + guid.text());
+    SceneResourceLoader loader{
+        m_assetLoading->assets, std::cref(m_assetLoading->lookup)
+    };
+    auto batch = loader.load(
+        {{key, PanoramaAssetResource{guid, m_assetLoading->skyShaderPath}}},
+        resources
+    );
+    if (not batch) {
+        return Error::unexpected(batch.error());
+    }
+    return PreparedEnvironment{std::move(key), std::move(*batch)};
+}
+
+Result<void> SceneSession::setSkybox(
+    const AssetGuid& guid, u64 expectedRevision
+) {
+    if (auto allowed = canEdit(); not allowed) {
+        return allowed;
+    }
+    if (m_preparingResources || expectedRevision != m_revision) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Scene changed while choosing the skybox"
+        );
+    }
+    if (skyboxSource() == SkyboxSource{guid}) {
+        return {};
+    }
+    if (not canSetSkybox()) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Skybox loading unavailable"
+        );
+    }
+
+    const QScopedValueRollback preparing(m_preparingResources, true);
+    auto target = prepareEnvironment(guid);
+    if (not target) {
+        return Error::unexpected(target.error());
+    }
+    if (expectedRevision != m_revision) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Scene changed while loading the skybox"
+        );
+    }
+    return publishEnvironment(std::move(*target));
+}
+
+Result<void> SceneSession::clearSkybox() {
+    if (auto allowed = canEdit(); not allowed) {
+        return allowed;
+    }
+    if (m_preparingResources) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Resource loading is in progress"
+        );
+    }
+    return publishEnvironment(ClearBackground{});
+}
+
+Result<void> SceneSession::publishEnvironment(EnvironmentTarget target) {
+    auto changed = m_scene->replaceEnvironment(
+        std::move(target), DisplacedEnvironment::retireUnusedProjectPanorama
+    );
+    if (not changed) {
+        return Error::unexpected(changed.error());
+    }
+    if (*changed) {
+        notifyEdited({&SceneSession::skyboxChanged});
+    }
     return {};
 }
 
@@ -644,7 +760,7 @@ Result<void> SceneSession::canEdit() const {
 }
 
 Result<void> SceneSession::canReplaceScene() const {
-    if (m_preparingModel || m_notifyingEdit || m_publishingReplacement) {
+    if (m_preparingResources || m_notifyingEdit || m_publishingReplacement) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument, "Scene editing is in progress"
         );
