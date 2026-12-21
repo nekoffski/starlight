@@ -56,6 +56,8 @@ Use C++23 and follow the conventions of the subsystem you are editing. Match an 
 ## Ownership and lifetime
 
 - Use RAII and the API's existing ownership types. Use `std::unique_ptr` for exclusive heap ownership and shared references such as `ModelRef` where callers share immutable data. In the Qt editor, follow parent ownership for widgets and use a receiver or context object for callbacks that borrow them.
+- Prefer automatic storage when heap allocation is unnecessary. Use `std::make_unique` and `std::make_shared` to construct smart pointers. Return the factory expression directly when the return type can be constructed implicitly, including a conversion from a derived smart pointer to a base smart pointer or a wrapping `Result<T>`. Avoid redundant smart-pointer constructors and use `new` only when the ownership contract or an API requires it.
+- Use references for required borrows. Use raw pointers only when necessary, such as nullable non-owning borrows, Qt parent-owned objects, or platform API interoperability. Use RAII ownership types for objects whose lifetime Starlight owns.
 - Treat references, borrowed pointers, `std::span`, and `std::string_view` as views. Before storing a view or capturing it in deferred work, identify its owner and verify that the owner outlives every use. Give deferred work owned values when the caller's lifetime is too short.
 - Respect thread affinity. Keep access to thread-affine objects on their owning thread, including destruction when the type requires it. Follow the existing synchronization and dispatch rules when crossing threads.
 
