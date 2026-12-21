@@ -19,10 +19,23 @@ Record concrete code improvements the operator agrees to defer. Keep manual chec
 - [ ] **Document the renderer lifecycle.** Authors of custom render paths must piece together ownership and failure guarantees across several headers. Add a guide under `docs/public/architecture/` tracing a custom `RenderPath` from submission through GPU completion, including pass ordering, persistent resources, frame-local textures and error reporting.
 - [ ] **Remove the test-only renderer command.** `RendererNoop` adds a production command and dispatcher branch solely to fill the queue in `AssetSystem.test.cpp`. Use existing commands in a test fixture to preserve queue saturation coverage, then remove the variant and handler.
 
+## Editor scene authoring
+
+- [ ] **Rename entities.** `OutlinerWidget` displays persisted entity names, but the editor only assigns generated names. Add a rename action through `SceneSession` that updates the Outliner and Inspector and records one scene edit.
+- [ ] **Delete entities.** Entities can be added but cannot be removed through the editor. Add a delete action through `SceneSession` that removes the entity, updates selection and retires unused model resources.
+- [ ] **Duplicate entities.** Repeated scene objects require manually recreating their components. Add a duplicate action through `SceneSession` that copies supported components, shares registered model resources and selects the new entity.
+- [ ] **Remove components.** `InspectorWidget` can add and edit components but cannot remove them. Add removal actions through `SceneSession` that preserve component dependencies and retire unused model resources.
+- [ ] **Search the Outliner.** Large entity lists are difficult to navigate. Add a name filter to `OutlinerWidget` that preserves selection identity across filtering and scene edits.
+
+## Editor viewport
+
+- [ ] **Frame the selected entity.** Orbit and pan require manual navigation to distant objects. Add a focused viewport shortcut that moves the `ViewportCamera` orbit pivot to the selected entity and frames its model bounds when available.
+
 ## Editor assets
 
 - [ ] **Refresh the catalog on filesystem changes.** External edits leave the Assets panel stale until manual refresh. Watch the asset directories and group related notifications into a single `ProjectAssets::refresh` call.
 - [ ] **Manage asset files in the editor.** Moving a source without its metadata can break scene references. Add rename, move and delete commands to `AssetsWidget` that keep each source and its metadata together and account for glTF dependencies.
 - [ ] **Show model thumbnails.** Similar filenames make models hard to distinguish. Generate previews for visible rows in `AssetsWidget` while keeping catalog discovery independent of rendering.
+- [ ] **Show panorama thumbnails.** HDR sources are identified only by filename in `PanoramaPickerDialog`. Generate small previews for visible panorama choices while keeping catalog discovery independent of image decoding and rendering.
 - [ ] **Support drag-and-drop model assignment.** The Assets panel cannot pass a selection directly to an entity. Pass the selected GUID to the Inspector's model assignment action once it is available.
 - [ ] **Cache converted model data.** Fresh loads repeat glTF decoding. Add a rebuildable disk cache keyed by source content, dependencies, importer version and settings.
