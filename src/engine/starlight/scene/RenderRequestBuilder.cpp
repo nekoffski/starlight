@@ -2,6 +2,7 @@
 
 #include <iterator>
 
+#include "EntityBounds.hh"
 #include "starlight/renderer/core/TransformParameters.hh"
 
 namespace sl {
@@ -48,20 +49,15 @@ Result<std::vector<PrimitiveBatchDraw>> RenderRequestBuilder::resolveDraws(
             "Model draw requires a model and finite transform"
         );
     }
-    std::vector<Mat4f> nodeToWorld;
-    nodeToWorld.reserve(draw.model->nodes().size());
+    const auto nodeToWorld = draw.model->nodeTransforms(draw.modelToWorld);
+    if (not nodeToWorld) {
+        return Error::unexpected(nodeToWorld.error());
+    }
+
     std::vector<PrimitiveBatchDraw> draws;
-    for (const auto& node : draw.model->nodes()) {
-        const auto& parentToWorld =
-            node.parent ? nodeToWorld[*node.parent] : draw.modelToWorld;
-        const auto transform = parentToWorld * node.localToParent;
-        if (not isFinite(transform)) {
-            return Error::unexpected(
-                kc::ErrorCode::invalidArgument,
-                "Composed model transform must be finite"
-            );
-        }
-        nodeToWorld.push_back(transform);
+    for (size_t i = 0; i < draw.model->nodes().size(); ++i) {
+        const auto& node = draw.model->nodes()[i];
+        const auto& transform = (*nodeToWorld)[i];
         if (not node.mesh) {
             continue;
         }
@@ -151,9 +147,53 @@ RenderRequestBuilder& RenderRequestBuilder::setScene(const Scene& scene) {
     }
 
     m_request.scene = std::move(snapshot);
+    m_request.boundingBoxes = {};
     m_sceneModels = std::move(models);
     m_background = std::move(background);
     return *this;
+}
+
+Result<void> RenderRequestBuilder::setBoundingBoxes(
+    const Scene& scene, const Opt<BoundingBoxDrawOptions>& options
+) {
+    if (not options) {
+        m_request.boundingBoxes = {};
+        return {};
+    }
+
+    BoundingBoxDraws draws{
+        .primitive = options->primitive, .shader = options->shader
+    };
+    Opt<BoundingBoxDraw> selectedDraw;
+    for (const auto& entity :
+         scene.entitiesWith<BoundingBoxComponent, Transform>()) {
+        const auto box = EntityBounds::worldBox(entity);
+        if (not box) {
+            return Error::unexpected(box.error());
+        }
+        if (box->empty()) {
+            continue;
+        }
+
+        BoundingBoxDraw draw{
+            .center = box->center(),
+            .halfExtents = box->halfExtents(),
+            .color = options->color
+        };
+        if (options->selected == entity) {
+            draw.color = options->selectedColor;
+            selectedDraw = draw;
+        } else {
+            draws.boxes.push_back(draw);
+        }
+    }
+
+    // Draw selection last so its color stays visible where boxes overlap.
+    if (selectedDraw) {
+        draws.boxes.push_back(*selectedDraw);
+    }
+    m_request.boundingBoxes = std::move(draws);
+    return {};
 }
 
 Result<RenderRequest> RenderRequestBuilder::build() const {

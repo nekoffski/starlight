@@ -15,7 +15,8 @@ Read the [C++ style guide](../../../docs/agents/cpp.md). Include only improvemen
 - Review [logical grouping and blank lines](../../../docs/agents/cpp.md#formatting-and-files) by hand.
 - Within functions and methods, keep statements that serve one purpose together and separate distinct steps with a single blank line. Flag missing breaks that hide a transition and unnecessary breaks that split a coherent step.
 - In headers and between method definitions, check whether blank lines make related declarations, members, and operations easy to scan. Use nearby conventions and explain which groups a spacing change would clarify.
-- Apply the [naming guide](../../../docs/agents/naming.md) to types, methods, files, and other identifiers. For each proposed rename, show the current and suggested names in context and explain which domain distinction or effect becomes clearer.
+- Apply the [naming guide](../../../docs/agents/naming.md) to types, methods, files, and other identifiers. For each type in scope, compare its name with what callers use it for. Flag names that obscure what the type does, what it acts on, or what information it carries.
+- For each proposed rename, show the current and suggested names alongside related methods and variables at a representative call site. Explain which domain distinction or effect becomes clearer.
 - Review comments, include hygiene, expressions, control flow, and helper and factory conventions. Check [types and interfaces](../../../docs/agents/cpp.md#types-and-interfaces), const usage, local resource handling, filesystem APIs, and [error handling](../../../docs/agents/cpp.md#errors-and-state-changes) against the existing contract. Apply test conventions where relevant.
 - Respect documented exceptions. Group repeated instances of the same rule with representative locations and a count where known. Flag any rename that would break callers before offering a direct fix.
 

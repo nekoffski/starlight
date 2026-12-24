@@ -5,8 +5,8 @@
 #include <utility>
 #include <variant>
 
-#include "SceneComponentPersistence.hh"
-#include "SceneResourceFields.hh"
+#include "SceneEntitySerializer.hh"
+#include "SceneResourceSerializer.hh"
 #include "files/SceneField.hh"
 #include "files/SceneFileFormat.hh"
 
@@ -36,7 +36,7 @@ Result<std::unique_ptr<Scene>> SceneSerializer::restore(
 
     SceneResourceDescriptions resources;
     if (root.has("resources")) {
-        resources = SceneResourceFields::read(root["resources"]);
+        resources = SceneResourceSerializer::read(root["resources"]);
     }
 
     Opt<Str> sky;
@@ -67,7 +67,7 @@ Result<std::unique_ptr<Scene>> SceneSerializer::restore(
     }
 
     auto scene = std::make_unique<Scene>();
-    if (auto r = SceneComponentPersistence::restoreEntities(
+    if (auto r = SceneEntitySerializer::restore(
             *scene, m_loader ? &*m_loader : nullptr, std::move(resources),
             entities, version
         );
@@ -102,7 +102,7 @@ Result<std::unique_ptr<Scene>> SceneSerializer::restore(
 }
 
 Result<SceneValue> SceneSerializer::capture(const Scene& scene) {
-    auto entities = SceneComponentPersistence::captureEntities(scene);
+    auto entities = SceneEntitySerializer::capture(scene);
     if (not entities) {
         return Error::unexpected(entities.error());
     }
@@ -111,7 +111,7 @@ Result<SceneValue> SceneSerializer::capture(const Scene& scene) {
     root.emplace("entities", std::move(*entities));
     root.emplace(
         "resources",
-        SceneResourceFields::write(scene.resources().descriptions())
+        SceneResourceSerializer::write(scene.resources().descriptions())
     );
     if (const auto* sky = std::get_if<Skybox>(&scene.background())) {
         const auto key = scene.resources().keyFor(*sky);

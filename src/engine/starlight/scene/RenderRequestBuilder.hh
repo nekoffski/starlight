@@ -4,6 +4,7 @@
 #include <variant>
 #include <vector>
 
+#include "BoundingBoxDrawOptions.hh"
 #include "Scene.hh"
 #include "starlight/asset/Material.hh"
 #include "starlight/asset/Mesh.hh"
@@ -39,6 +40,12 @@ class RenderRequestBuilder {
    public:
     // Replace the scene snapshot. Explicit draws follow the scene's models.
     RenderRequestBuilder& setScene(const Scene& scene);
+
+    // Capture world bounds and the selection color before the request is
+    // queued.
+    Result<void> setBoundingBoxes(
+        const Scene& scene, const Opt<BoundingBoxDrawOptions>& options
+    );
 
     RenderRequestBuilder& addView(RenderView view) {
         m_request.views.push_back(std::move(view));

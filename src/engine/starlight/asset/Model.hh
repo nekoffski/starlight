@@ -1,7 +1,12 @@
 #pragma once
 
+#include <memory>
+#include <vector>
+
 #include "Mesh.hh"
 #include "starlight/core/Core.hh"
+#include "starlight/core/Error.hh"
+#include "starlight/math/BoundingBox.hh"
 #include "starlight/math/Math.hh"
 
 namespace sl {
@@ -31,9 +36,16 @@ class Model {
     explicit Model(std::vector<ModelNode> nodes, Guard);
 
     const std::vector<ModelNode>& nodes() const { return m_nodes; }
+    const BoundingBox& bounds() const { return m_bounds; }
+
+    // Returns one composed transform per node in parent-first order.
+    Result<std::vector<Mat4f>> nodeTransforms(const Mat4f& modelToWorld) const;
 
    private:
+    Result<void> initializeBounds();
+
     std::vector<ModelNode> m_nodes;
+    BoundingBox m_bounds;
 };
 
 }  // namespace sl

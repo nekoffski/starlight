@@ -6,7 +6,7 @@ Record concrete code improvements the operator agrees to defer. Keep manual chec
 
 ### High priority
 
-- [ ] **Validate window depth before frame admission.** `FramePassValidation` can accept invalid clear depths or window depth without a single surface color target. Metal then rejects the frame during recording. Check both conditions before queueing and cover rejection through a custom `RenderPath` in `FrameGraph.test.cpp`.
+- [ ] **Validate window depth before frame admission.** `FrameAttachmentValidator` can accept invalid clear depths or window depth without a single surface color target. Metal then rejects the frame during recording. Check both conditions before queueing and cover rejection through a custom `RenderPath` in `FrameGraph.test.cpp`.
 - [ ] **Measure resource retirement stalls.** `Renderer::waitForFrames` drains pending frames and waits for GPU idle on resource release, which can stall the worker during asset churn. Benchmark repeated texture, shader and primitive releases with frames in flight before deciding whether to defer retirement until GPU completion.
 
 ### Medium priority

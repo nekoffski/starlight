@@ -65,6 +65,7 @@ Use C++23 and follow the conventions of the subsystem you are editing. Match an 
 
 - Keep Starlight error reporting exception-free. Return `sl::Result<T>` for recoverable failures. Create a failure with `Error::unexpected(code, message)`. Use an existing `kc::ErrorCode` for common errors such as `invalidArgument`, and an existing `sl::ErrorCode` for engine-specific errors. Say what input was invalid or what operation failed.
 - Check a result before accessing its value. Return it directly when the result types match. When they differ, forward the failure with `Error::unexpected(result.error())` to preserve the original error. Use `{}` for a successful `Result<void>`.
+- Do not store `Result<T>` or `Error` in object state unless the object's contract requires retaining an operation outcome. Handle or propagate errors when they occur and store the validated value. When a failure needs to remain observable after the operation returns, such as asynchronous asset creation or staged edits, document why it must be retained and how long it remains valid.
 - Use `log::expect` for internal invariants such as engine-thread affinity. Keep `kc::unwrap` at deliberate fail-fast call sites such as sandbox setup. Where a dependency throws, preserve the existing boundary that translates the specific exception into the project's error type.
 - Validate caller-supplied data before indexing, narrowing, or publishing state. Preserve the state the API promises to leave intact on failure. The entity registry, for example, stages component edits and publishes them on commit.
 

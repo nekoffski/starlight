@@ -37,6 +37,14 @@ class InspectorWidget final : public QWidget {
     bool eventFilter(QObject* object, QEvent* event) override;
     void reflow();
     void addTransformSection(EntityView target, const TransformValues& values);
+    void addBoundingBoxSection(EntityView target);
+    void addBoundingBoxSource(
+        QTreeWidgetItem& section, EntityView target, bool usesCustomBounds
+    );
+    void bindBoundingBoxField(
+        NumericField& field, EntityView target, Vec3f CustomBounds::* member,
+        int axis
+    );
     void addPointLightSection(EntityView target);
     void addDirectionalLightSection(EntityView target);
     void chooseColor(EntityView target);
@@ -70,6 +78,7 @@ class InspectorWidget final : public QWidget {
     std::vector<std::pair<QTreeWidgetItem*, TransformRow*>> m_rows;
     // Only one field owns the pointer grab at a time.
     Opt<Transform> m_transformStart;
+    Opt<BoundingBoxComponent> m_boundingBoxStart;
     f32 m_pointStart{};
     DirectionalLightValues m_directionStart;
     bool m_locked{};

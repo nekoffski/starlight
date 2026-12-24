@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "starlight/scene/EntityBounds.hh"
 #include "starlight/scene/RenderRequestBuilder.hh"
 #include "starlight/scene/SceneSerializer.hh"
 
@@ -185,6 +186,9 @@ TEST_F(SceneFiles, SavesExactAuthoredValuesWithoutAssets) {
         ASSERT_TRUE(entity);
         ASSERT_TRUE(entity->add<Transform>(*transform));
         ASSERT_TRUE(entity->add<DirectionalLightComponent>(angles));
+        ASSERT_TRUE(entity->add<BoundingBoxComponent>(
+            CustomBounds{{1, 2, 3}, {4, 5, 6}}
+        ));
         ASSERT_TRUE(
             SceneSerializer::save(scene, path, SceneWriteMode::createNew)
         );
@@ -195,6 +199,10 @@ TEST_F(SceneFiles, SavesExactAuthoredValuesWithoutAssets) {
     const auto entities = (*loaded)->entitiesWith<>();
     ASSERT_EQ(entities.size(), 1u);
     EXPECT_EQ(entities.front().get<Transform>(), *transform);
+    EXPECT_EQ(
+        entities.front().get<BoundingBoxComponent>(),
+        (BoundingBoxComponent{CustomBounds{{1, 2, 3}, {4, 5, 6}}})
+    );
     EXPECT_EQ(
         entities.front().get<DirectionalLightComponent>().values(), angles
     );
@@ -296,6 +304,64 @@ TEST(EcsRegistry, RejectsDuplicateInitialComponentsWithoutPublishing) {
     EXPECT_EQ(failed.error().code(), kc::ErrorCode::invalidArgument);
     EXPECT_TRUE(weak.expired());
     EXPECT_EQ(registry->entitiesWith<>(), (std::vector{*existing}));
+}
+
+TEST(Scene, ModelAdditionCompletesBoundingBoxesAtCommit) {
+    Scene scene;
+    const auto model = Model::create({{}});
+    ASSERT_TRUE(model);
+    const auto created = scene.addModel(*model);
+    ASSERT_TRUE(created);
+    EXPECT_TRUE(created->read<BoundingBoxComponent>());
+    const auto emptyBox = EntityBounds::worldBox(created->asReadOnly());
+    ASSERT_TRUE(emptyBox);
+    EXPECT_TRUE(emptyBox->empty());
+
+    const auto direct = scene.createEntity();
+    ASSERT_TRUE(direct);
+    ASSERT_TRUE(direct->add<ModelComponent>(*model));
+    EXPECT_TRUE(direct->read<BoundingBoxComponent>());
+
+    const auto staged = scene.createEntity();
+    ASSERT_TRUE(staged);
+    const BoundingBoxComponent custom{CustomBounds{{1, 2, 3}, {4, 5, 6}}};
+    ASSERT_TRUE(staged->transaction([&](EntityWriter& writer) {
+        writer.add<ModelComponent>(*model);
+        writer.add<BoundingBoxComponent>(custom);
+        EXPECT_FALSE(staged->read<BoundingBoxComponent>());
+    }));
+    EXPECT_EQ(staged->get<BoundingBoxComponent>(), custom);
+    ASSERT_TRUE(staged->set(ModelComponent{*model}));
+    EXPECT_EQ(staged->get<BoundingBoxComponent>(), custom);
+
+    const auto failed = scene.createEntity();
+    ASSERT_TRUE(failed);
+    EXPECT_FALSE(failed->transaction([&](EntityWriter& writer) {
+        writer.add<ModelComponent>(*model);
+        writer.add<BoundingBoxComponent>(CustomBounds{{0, 0, 0}, {-1, 1, 1}});
+    }));
+    EXPECT_FALSE(failed->read<ModelComponent>());
+    EXPECT_FALSE(failed->read<BoundingBoxComponent>());
+}
+
+TEST(Scene, CapturesCustomWorldBoxesAsIndependentDrawValues) {
+    Scene scene;
+    const auto entity = scene.createEntity();
+    ASSERT_TRUE(entity);
+    ASSERT_TRUE(
+        entity->add<BoundingBoxComponent>(CustomBounds{{1, 0, 0}, {1, 2, 3}})
+    );
+    ASSERT_TRUE(entity->add<Transform>(glm::scale(Mat4f{1}, Vec3f{2, 3, 4})));
+    RenderRequestBuilder builder;
+    ASSERT_TRUE(builder.setBoundingBoxes(scene, BoundingBoxDrawOptions{}));
+    ASSERT_TRUE(entity->set(Transform{}));
+    const auto request = builder.build();
+    ASSERT_TRUE(request);
+    ASSERT_EQ(request->boundingBoxes.boxes.size(), 1);
+    EXPECT_EQ(request->boundingBoxes.boxes.front().center, (Vec3f{2, 0, 0}));
+    EXPECT_EQ(
+        request->boundingBoxes.boxes.front().halfExtents, (Vec3f{2, 6, 12})
+    );
 }
 
 TEST(Scene, RenderRequestRetainsTheSameImmutableDirectionalLight) {

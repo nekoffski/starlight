@@ -9,6 +9,7 @@
 #include "starlight/core/Error.hh"
 #include "starlight/event/EventSystem.hh"
 #include "starlight/renderer/RenderingSystem.hh"
+#include "starlight/scene/BoundingBoxDrawOptions.hh"
 #include "starlight/window/Window.hh"
 
 namespace sl {
@@ -27,6 +28,7 @@ struct DrawOptions {
     Vec4f clearColor{1.0f};
     // An empty path uses the ordinary forward path.
     std::shared_ptr<const RenderPath> path;
+    Opt<BoundingBoxDrawOptions> boundingBoxes;
 };
 
 class Application : public kc::NonCopyable, public kc::NonMovable {

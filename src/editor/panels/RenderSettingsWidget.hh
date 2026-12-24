@@ -40,6 +40,8 @@ class RenderSettingsWidget final : public QWidget {
     void buildOutput(QVBoxLayout& layout);
     void buildBloom(QVBoxLayout& layout);
     void buildShadows(QVBoxLayout& layout);
+    void buildDebug(QVBoxLayout& layout);
+
     QFormLayout& addSection(QVBoxLayout& layout, const QString& title);
     static void addRow(QFormLayout& form, const QString& label, QWidget& field);
     static void setFieldEnabled(QWidget& field, bool enabled);
@@ -80,6 +82,8 @@ class RenderSettingsWidget final : public QWidget {
     QCheckBox* m_pointShadows{};
     QComboBox* m_pointResolution{};
     NumericField* m_pointReceiverBias{};
+
+    QCheckBox* m_boundingBoxes{};
 
     Opt<f32> m_dragStartValue;
 };

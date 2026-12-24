@@ -1,4 +1,4 @@
-#include "FramePassValidation.hh"
+#include "FrameAttachmentValidator.hh"
 
 #include <algorithm>
 #include <cmath>
@@ -125,7 +125,7 @@ Result<void> FrameDepthRead::validate(
     return {};
 }
 
-FramePassValidation::FramePassValidation(
+FrameAttachmentValidator::FrameAttachmentValidator(
     std::span<const ColorTextureDescription> colorTextures,
     std::span<const DepthTextureDescription> depthTextures
 )
@@ -133,7 +133,7 @@ FramePassValidation::FramePassValidation(
       m_depthTextures(depthTextures),
       m_writes(depthTextures, colorTextures.size()) {}
 
-Result<void> FramePassValidation::validateColor(
+Result<void> FrameAttachmentValidator::validateColor(
     const FramePassDescription& pass
 ) {
     const auto output = std::ranges::find_if(
@@ -198,7 +198,7 @@ Result<void> FramePassValidation::validateColor(
     return {};
 }
 
-Result<Opt<DepthFormat>> FramePassValidation::validateDepth(
+Result<Opt<DepthFormat>> FrameAttachmentValidator::validateDepth(
     const FramePassDescription& pass
 ) {
     Opt<DepthFormat> format;

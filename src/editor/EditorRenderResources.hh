@@ -8,6 +8,7 @@
 #include "starlight/asset/Shader.hh"
 #include "starlight/core/Error.hh"
 #include "starlight/renderer/lighting/ForwardLighting.hh"
+#include "starlight/scene/BoundingBoxDrawOptions.hh"
 
 namespace sl {
 
@@ -31,6 +32,9 @@ class EditorRenderResources final {
     const Str& bloomDiagnostic() const { return m_bloomDiagnostic; }
 
     Result<void> apply(const RenderSettings& settings);
+    Opt<BoundingBoxDrawOptions> boundingBoxOptions(
+        Opt<EntityView> selection
+    ) const;
 
    private:
     struct Shaders {
@@ -45,11 +49,18 @@ class EditorRenderResources final {
         ShaderRef blur;
     };
 
+    struct BoundingBoxResources {
+        ShaderRef shader;
+        GeometryRef cube;
+    };
+
     EditorRenderResources(
         Shaders shaders, GeometryRef fullscreenTriangle,
         SamplerRef pointSampler, f32 pointShadowNearPlane
     );
     void loadBloomShaders(AssetSystem& assets);
+    void loadBoundingBoxResources(AssetSystem& assets);
+
     Result<ForwardShadowSettings> makeShadowSettings(
         const RenderSettings& settings
     ) const;
@@ -64,6 +75,9 @@ class EditorRenderResources final {
 
     Opt<BloomShaders> m_bloomShaders;
     Str m_bloomDiagnostic;
+
+    Opt<BoundingBoxResources> m_boundingBoxResources;
+    Str m_boundingBoxDiagnostic;
 
     RenderSettings m_settings;
     std::shared_ptr<const RenderPath> m_path;

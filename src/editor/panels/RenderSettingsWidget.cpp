@@ -72,6 +72,7 @@ RenderSettingsWidget::RenderSettingsWidget(
     buildOutput(*controls);
     buildBloom(*controls);
     buildShadows(*controls);
+    buildDebug(*controls);
     controls->addStretch();
 
     scroll->setWidget(m_controls);
@@ -347,6 +348,15 @@ void RenderSettingsWidget::buildShadows(QVBoxLayout& layout) {
     );
 }
 
+void RenderSettingsWidget::buildDebug(QVBoxLayout& layout) {
+    auto& form = addSection(layout, QStringLiteral("Debug"));
+    m_boundingBoxes = addToggle(
+        form, {.label = QStringLiteral("Bounding boxes"),
+               .objectName = "boundingBoxesEnabled",
+               .member = &RenderSettings::boundingBoxesEnabled}
+    );
+}
+
 void RenderSettingsWidget::applyEdit(
     const RenderSettings& candidate, EditMode mode
 ) {
@@ -378,6 +388,8 @@ void RenderSettingsWidget::refresh() {
     setChecked(*m_pointShadows, settings.pointShadowsEnabled);
     setResolution(*m_pointResolution, settings.pointResolution);
     m_pointReceiverBias->setValue(settings.pointReceiverBias);
+
+    setChecked(*m_boundingBoxes, settings.boundingBoxesEnabled);
 
     refreshWarning();
 

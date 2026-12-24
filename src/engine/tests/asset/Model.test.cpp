@@ -34,6 +34,7 @@ TEST(Model, CopiesParentFirstNodesAndAllowsGroupingNodesAndMultipleRoots) {
     EXPECT_EQ((*model)->nodes()[1].name, "child");
     EXPECT_FALSE((*model)->nodes()[2].parent);
     EXPECT_FALSE((*model)->nodes()[0].mesh);
+    EXPECT_TRUE((*model)->bounds().empty());
 }
 
 TEST(Model, RejectsEmptyAndInvalidParentLinks) {

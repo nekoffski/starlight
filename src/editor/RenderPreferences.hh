@@ -19,7 +19,9 @@ class RenderPreferences final {
     const QString& warning() const { return m_warning; }
 
    private:
-    static Result<RenderSettings> decode(const QVariant& record);
+    static Result<RenderSettings> decode(
+        const QVariant& record, bool nativeFormat
+    );
 
     QSettings& m_storage;
     QString m_key;

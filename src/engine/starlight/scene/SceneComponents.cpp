@@ -1,6 +1,9 @@
 #include "SceneComponents.hh"
 
 #include <memory>
+#include <variant>
+
+#include "starlight/math/BoundingBox.hh"
 
 namespace sl {
 
@@ -77,6 +80,24 @@ Result<void> validateComponent(const ModelComponent& component) {
         );
     }
     return {};
+}
+
+template <>
+Result<void> validateComponent(const BoundingBoxComponent& component) {
+    if (const auto* box = std::get_if<CustomBounds>(&component.source);
+        box && not BoundingBox::fromCenter(box->center, box->halfExtents)) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Invalid custom bounding box"
+        );
+    }
+    return {};
+}
+
+template <>
+void completeComponentAddition<ModelComponent>(EntityWriter& writer) {
+    if (not writer.contains<BoundingBoxComponent>()) {
+        writer.add<BoundingBoxComponent>();
+    }
 }
 
 template <>

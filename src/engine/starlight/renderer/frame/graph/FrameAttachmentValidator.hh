@@ -6,9 +6,9 @@ namespace sl {
 
 /// Checks attachment declarations in pass order, assuming each declared
 /// store succeeds. Recording checks the actual results on the GPU path.
-class FramePassValidation {
+class FrameAttachmentValidator {
    public:
-    FramePassValidation(
+    FrameAttachmentValidator(
         std::span<const ColorTextureDescription> colorTextures,
         std::span<const DepthTextureDescription> depthTextures
     );

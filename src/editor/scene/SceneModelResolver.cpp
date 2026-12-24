@@ -1,4 +1,4 @@
-#include "SceneModelResources.hh"
+#include "SceneModelResolver.hh"
 
 #include <algorithm>
 #include <functional>
@@ -9,7 +9,7 @@
 
 namespace sl::editor {
 
-Result<ModelResourceCandidate> SceneModelResources::prepare(
+Result<ModelResourceCandidate> SceneModelResolver::prepare(
     const ModelSource& source, const SceneResources& resources
 ) const {
     const auto description = describe(source);
@@ -21,13 +21,13 @@ Result<ModelResourceCandidate> SceneModelResources::prepare(
         const auto key = resources.keyFor(*model);
         log::expect(key);
         if (const auto* guid = std::get_if<AssetGuid>(&source)) {
-            if (not m_loading.lookup) {
+            if (not m_loadContext.lookup) {
                 return Error::unexpected(
                     kc::ErrorCode::invalidArgument,
                     "Missing project asset lookup"
                 );
             }
-            const auto resolved = m_loading.lookup(*guid, AssetKind::model);
+            const auto resolved = m_loadContext.lookup(*guid, AssetKind::model);
             if (not resolved) {
                 return Error::unexpected(resolved.error());
             }
@@ -38,10 +38,10 @@ Result<ModelResourceCandidate> SceneModelResources::prepare(
     const auto key = resources.availableKey(description->keyPrefix);
     // Both loading and reuse consult the same project lookup.
     AssetLookup lookup;
-    if (m_loading.lookup) {
-        lookup = std::cref(m_loading.lookup);
+    if (m_loadContext.lookup) {
+        lookup = std::cref(m_loadContext.lookup);
     }
-    SceneResourceLoader loader{m_loading.assets, std::move(lookup)};
+    SceneResourceLoader loader{m_loadContext.assets, std::move(lookup)};
     auto batch = loader.load({{key, description->resource}}, resources);
     if (not batch) {
         return Error::unexpected(batch.error());
@@ -56,7 +56,7 @@ Result<ModelResourceCandidate> SceneModelResources::prepare(
     };
 }
 
-Opt<ModelSource> SceneModelResources::sourceFor(
+Opt<ModelSource> SceneModelResolver::sourceFor(
     const SceneResources& resources, const ModelRef& model
 ) {
     const auto key = resources.keyFor(model);
@@ -73,7 +73,7 @@ Opt<ModelSource> SceneModelResources::sourceFor(
     return {};
 }
 
-Result<SceneModelResources::Description> SceneModelResources::describe(
+Result<SceneModelResolver::Description> SceneModelResolver::describe(
     const ModelSource& source
 ) const {
     if (const auto* shape = std::get_if<PrimitiveShape>(&source)) {
@@ -89,19 +89,19 @@ Result<SceneModelResources::Description> SceneModelResources::describe(
                 PrimitiveResource{
                     .shape = *shape,
                     .name = Str{builtin->nodeName},
-                    .shader = m_loading.modelShaderPath
+                    .shader = m_loadContext.modelShaderPath
                 },
             .keyPrefix = Str{builtin->resourceKey}
         };
     }
     const auto& guid = std::get<AssetGuid>(source);
     return Description{
-        .resource = ModelAssetResource{guid, m_loading.modelShaderPath},
+        .resource = ModelAssetResource{guid, m_loadContext.modelShaderPath},
         .keyPrefix = "project/" + guid.text()
     };
 }
 
-Opt<ModelRef> SceneModelResources::findModel(
+Opt<ModelRef> SceneModelResolver::findModel(
     const SceneResources& resources, const SceneResource& description
 ) {
     if (const auto* asset = std::get_if<ModelAssetResource>(&description)) {

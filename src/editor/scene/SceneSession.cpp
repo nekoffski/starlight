@@ -11,7 +11,7 @@
 #include <utility>
 #include <variant>
 
-#include "SceneModelResources.hh"
+#include "SceneModelResolver.hh"
 #include "starlight/renderer/core/TransformParameters.hh"
 #include "starlight/renderer/lighting/PointShadowProjection.hh"
 #include "starlight/scene/RenderRequestBuilder.hh"
@@ -44,11 +44,11 @@ Result<void> requireMissing(EntityView entity) {
 
 SceneSession::SceneSession(
     f32 pointShadowNearPlane, const Config::Renderer& limits,
-    Opt<SceneAssetLoading> assetLoading
+    Opt<SceneAssetLoadContext> assetLoadContext
 )
     : m_limits(limits),
       m_pointShadowNearPlane(pointShadowNearPlane),
-      m_assetLoading(std::move(assetLoading)) {}
+      m_assetLoadContext(std::move(assetLoadContext)) {}
 
 Opt<EntityView> SceneSession::selectedEntity() const {
     if (m_selection && m_selection->find<Name>()) {
@@ -126,6 +126,8 @@ Result<void> SceneSession::canAddComponent(ComponentKind kind) const {
         );
     }
     switch (kind) {
+        case ComponentKind::boundingBox:
+            return requireMissing<BoundingBoxComponent>(*entity);
         case ComponentKind::transform:
             return requireMissing<Transform>(*entity);
         case ComponentKind::pointLight:
@@ -196,6 +198,9 @@ Result<void> SceneSession::addComponent(ComponentKind kind) {
         if (kind == ComponentKind::pointLight) {
             writer.add<PointLightComponent>(*components.pointLight);
         }
+        if (kind == ComponentKind::boundingBox) {
+            writer.add<BoundingBoxComponent>(CustomBounds{});
+        }
     });
     if (added) {
         notifyEdited({&SceneSession::componentsChanged});
@@ -210,7 +215,7 @@ Result<void> SceneSession::canAddModel() const {
             kc::ErrorCode::invalidArgument, "Select an entity first"
         );
     }
-    if (not m_assetLoading) {
+    if (not m_assetLoadContext) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument, "Rendering backend unavailable"
         );
@@ -235,7 +240,7 @@ Opt<ModelSource> SceneSession::modelSource(EntityView entity) const {
     if (not model) {
         return {};
     }
-    return SceneModelResources::sourceFor(m_scene->resources(), model->model);
+    return SceneModelResolver::sourceFor(m_scene->resources(), model->model);
 }
 
 Result<void> SceneSession::assignModel(
@@ -249,7 +254,7 @@ Result<void> SceneSession::assignModel(
             kc::ErrorCode::invalidArgument, "Select the target entity first"
         );
     }
-    if (not m_assetLoading) {
+    if (not m_assetLoadContext) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument, "Rendering backend unavailable"
         );
@@ -273,7 +278,7 @@ Result<void> SceneSession::assignModel(
         );
     }
     const QScopedValueRollback preparing(m_preparingResources, true);
-    auto candidate = SceneModelResources{*m_assetLoading}.prepare(
+    auto candidate = SceneModelResolver{*m_assetLoadContext}.prepare(
         source, m_scene->resources()
     );
     if (not candidate) {
@@ -383,7 +388,7 @@ Opt<SkyboxSource> SceneSession::skyboxSource() const {
 }
 
 bool SceneSession::canSetSkybox() const {
-    return m_assetLoading && m_assetLoading->lookup;
+    return m_assetLoadContext && m_assetLoadContext->lookup;
 }
 
 Result<EnvironmentTarget> SceneSession::prepareEnvironment(
@@ -391,7 +396,8 @@ Result<EnvironmentTarget> SceneSession::prepareEnvironment(
 ) const {
     const auto& resources = m_scene->resources();
     if (const auto existingKey = resources.findPanoramaKey(guid)) {
-        const auto resolved = m_assetLoading->lookup(guid, AssetKind::panorama);
+        const auto resolved =
+            m_assetLoadContext->lookup(guid, AssetKind::panorama);
         if (not resolved) {
             return Error::unexpected(resolved.error());
         }
@@ -400,10 +406,10 @@ Result<EnvironmentTarget> SceneSession::prepareEnvironment(
 
     auto key = resources.availableKey("project/" + guid.text());
     SceneResourceLoader loader{
-        m_assetLoading->assets, std::cref(m_assetLoading->lookup)
+        m_assetLoadContext->assets, std::cref(m_assetLoadContext->lookup)
     };
     auto batch = loader.load(
-        {{key, PanoramaAssetResource{guid, m_assetLoading->skyShaderPath}}},
+        {{key, PanoramaAssetResource{guid, m_assetLoadContext->skyShaderPath}}},
         resources
     );
     if (not batch) {
@@ -540,6 +546,46 @@ Result<void> SceneSession::setTransformComponent(
         notifyEdited({&SceneSession::transformChanged});
     }
     return result;
+}
+
+Result<void> SceneSession::setBoundingBox(
+    EntityView target, const BoundingBoxComponent& box
+) {
+    if (const auto allowed = canEdit(); not allowed) {
+        return allowed;
+    }
+
+    const auto current = target.read<BoundingBoxComponent>();
+    if (selectedEntity() != target || not current) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Select an entity with a Bounding Box"
+        );
+    }
+
+    const bool usesModelBounds =
+        std::holds_alternative<ModelBounds>(box.source);
+    if (usesModelBounds && not target.read<ModelComponent>()) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Model bounds require a model"
+        );
+    }
+    if (*current == box) {
+        return {};
+    }
+
+    const auto result = m_selection->set(box);
+    if (not result) {
+        return result;
+    }
+
+    const bool sourceChanged = current->source.index() != box.source.index();
+    if (sourceChanged) {
+        notifyEdited({&SceneSession::componentsChanged});
+    } else {
+        notifyEdited({&SceneSession::boundingBoxChanged});
+    }
+    return {};
 }
 
 Result<void> SceneSession::setPointLight(

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "starlight/core/Core.hh"
+#include "starlight/renderer/core/Primitive.hh"
 #include "starlight/renderer/core/ShaderDataLayout.hh"
 
 namespace sl {
@@ -12,6 +13,7 @@ struct GeometryData {
     Bytes indexData;
     u32 vertexCount{0};
     u32 indexCount{0};
+    PrimitiveTopology topology{PrimitiveTopology::triangles};
 };
 
 }  // namespace sl

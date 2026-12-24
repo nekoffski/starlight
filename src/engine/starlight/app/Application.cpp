@@ -106,15 +106,21 @@ Result<DrawOutcome> Application::draw(
         return Error::unexpected(matrices.error());
     }
 
-    const auto request = RenderRequestBuilder{}
-                             .setScene(scene)
-                             .addView(
-                                 {.target = target,
-                                  .camera = *matrices,
-                                  .drawableSize = drawableSize}
-                             )
-                             .setClearColor(options.clearColor)
-                             .build();
+    RenderRequestBuilder builder;
+    builder.setScene(scene)
+        .addView(
+            {.target = target,
+             .camera = *matrices,
+             .drawableSize = drawableSize}
+        )
+        .setClearColor(options.clearColor);
+    if (const auto capturedBoxes =
+            builder.setBoundingBoxes(scene, options.boundingBoxes);
+        not capturedBoxes) {
+        return Error::unexpected(capturedBoxes.error());
+    }
+
+    const auto request = builder.build();
     if (not request) {
         return Error::unexpected(request.error());
     }

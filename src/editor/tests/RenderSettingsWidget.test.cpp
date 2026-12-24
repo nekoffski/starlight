@@ -76,6 +76,14 @@ TEST(RenderSettingsWidget, TogglesDependenciesAndCommitsAcceptedChanges) {
                                pointResolution && bias && error;
     ASSERT_TRUE(controlsFound);
 
+    auto* boundingBoxes = panel.findChild<QCheckBox*>("boundingBoxesEnabled");
+    ASSERT_NE(boundingBoxes, nullptr);
+    EXPECT_FALSE(boundingBoxes->isChecked());
+    boundingBoxes->setChecked(true);
+    EXPECT_TRUE(resources->settings().boundingBoxesEnabled);
+    EXPECT_TRUE(preferences.load().boundingBoxesEnabled);
+    boundingBoxes->setChecked(false);
+
     EXPECT_TRUE(hdr->isChecked());
     EXPECT_FALSE(bloom->isChecked());
     EXPECT_FALSE(strength->isEnabled());

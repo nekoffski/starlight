@@ -71,15 +71,45 @@ bool readField(
     return true;
 }
 
+#ifdef Q_OS_MACOS
+void normalizeNativeFloats(QVariantMap& fields) {
+    // Older native QSettings records store float variants as strings.
+    for (const QString key :
+         {"exposure", "bloomStrength", "shadowDistance", "casterReach",
+          "pointReceiverBias"}) {
+        auto field = fields.find(key);
+        if (field == fields.end() || field->typeId() != QMetaType::QString) {
+            continue;
+        }
+
+        bool parsed = false;
+        const auto number = field->toString().toDouble(&parsed);
+        if (parsed) {
+            *field = number;
+        }
+    }
+}
+#endif
+
 }  // namespace
 
-Result<RenderSettings> RenderPreferences::decode(const QVariant& record) {
+Result<RenderSettings> RenderPreferences::decode(
+    const QVariant& record, bool nativeFormat
+) {
     if (record.typeId() != QMetaType::QVariantMap) {
         return Error::unexpected(
             kc::ErrorCode::invalidConfig, "Expected a render preferences map"
         );
     }
-    const auto fields = record.toMap();
+    auto fields = record.toMap();
+#ifdef Q_OS_MACOS
+    if (nativeFormat) {
+        normalizeNativeFloats(fields);
+    }
+#else
+    (void)nativeFormat;
+#endif
+
     RenderSettings settings;
     const bool valid =
         readField(fields, "hdrEnabled", settings.hdrEnabled) &&
@@ -98,7 +128,10 @@ Result<RenderSettings> RenderPreferences::decode(const QVariant& record) {
             fields, "pointShadowsEnabled", settings.pointShadowsEnabled
         ) &&
         readField(fields, "pointResolution", settings.pointResolution) &&
-        readField(fields, "pointReceiverBias", settings.pointReceiverBias);
+        readField(fields, "pointReceiverBias", settings.pointReceiverBias) &&
+        readField(
+            fields, "boundingBoxesEnabled", settings.boundingBoxesEnabled
+        );
     if (not valid) {
         return Error::unexpected(
             kc::ErrorCode::invalidConfig, "Invalid render preference field"
@@ -131,7 +164,9 @@ RenderSettings RenderPreferences::load() {
         return {};
     }
 
-    const auto decoded = decode(m_storage.value(m_key));
+    const auto decoded = decode(
+        m_storage.value(m_key), m_storage.format() == QSettings::NativeFormat
+    );
     if (not decoded) {
         m_warning =
             QStringLiteral("Invalid render preferences. Using defaults. %1")
@@ -148,16 +183,17 @@ void RenderPreferences::save(const RenderSettings& settings) {
     }
     const QVariantMap fields{
         {"hdrEnabled", settings.hdrEnabled},
-        {"exposure", settings.exposure},
+        {"exposure", double(settings.exposure)},
         {"bloomEnabled", settings.bloomEnabled},
-        {"bloomStrength", settings.bloomStrength},
+        {"bloomStrength", double(settings.bloomStrength)},
         {"shadowsEnabled", settings.shadowsEnabled},
         {"directionalResolution", settings.directionalResolution},
-        {"shadowDistance", settings.shadowDistance},
-        {"casterReach", settings.casterReach},
+        {"shadowDistance", double(settings.shadowDistance)},
+        {"casterReach", double(settings.casterReach)},
         {"pointShadowsEnabled", settings.pointShadowsEnabled},
         {"pointResolution", settings.pointResolution},
-        {"pointReceiverBias", settings.pointReceiverBias},
+        {"pointReceiverBias", double(settings.pointReceiverBias)},
+        {"boundingBoxesEnabled", settings.boundingBoxesEnabled},
     };
     m_storage.setValue(m_key, fields);
     m_storage.sync();

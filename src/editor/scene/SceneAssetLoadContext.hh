@@ -8,7 +8,7 @@ class AssetSystem;
 
 namespace sl::editor {
 
-struct SceneAssetLoading {
+struct SceneAssetLoadContext {
     AssetSystem& assets;
     AssetLookup lookup;
     Str modelShaderPath;

@@ -7,14 +7,31 @@
 namespace sl {
 namespace {
 
+Result<u32> indicesPerPrimitive(PrimitiveTopology topology) {
+    switch (topology) {
+        case PrimitiveTopology::triangles:
+            return 3;
+        case PrimitiveTopology::lines:
+            return 2;
+    }
+    return Error::unexpected(
+        kc::ErrorCode::invalidArgument, "Invalid primitive topology"
+    );
+}
+
 Result<void> validatePrimitiveLayout(const GeometryData& data) {
-    constexpr u32 verticesPerTriangle = 3;
+    const auto primitiveIndexCount = indicesPerPrimitive(data.topology);
+    if (not primitiveIndexCount) {
+        return Error::unexpected(primitiveIndexCount.error());
+    }
+
     const bool validCounts = data.vertexCount > 0 && data.indexCount > 0 &&
-                             data.indexCount % verticesPerTriangle == 0;
+                             data.indexCount % *primitiveIndexCount == 0;
     if (not validCounts) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument,
-            "Geometry requires a vertex layout, vertices, and triangle indices"
+            "Geometry requires a vertex layout, vertices, and complete "
+            "primitive indices"
         );
     }
     return validateVertexLayout(data.vertexLayout);
@@ -66,15 +83,19 @@ Result<IndexRange> Primitive::resolveIndexRange(
     const Opt<IndexRange>& range
 ) const {
     const auto indices = range.value_or(IndexRange{0, indexCount});
-    constexpr u32 indicesPerTriangle = 3;
-    const bool completeTriangles =
+    const auto primitiveIndexCount = indicesPerPrimitive(topology);
+    if (not primitiveIndexCount) {
+        return Error::unexpected(primitiveIndexCount.error());
+    }
+
+    const bool completePrimitives =
         indices.indexCount > 0 &&
-        indices.firstIndex % indicesPerTriangle == 0 &&
-        indices.indexCount % indicesPerTriangle == 0;
+        indices.firstIndex % *primitiveIndexCount == 0 &&
+        indices.indexCount % *primitiveIndexCount == 0;
     const bool withinBuffer =
         indices.firstIndex <= indexCount &&
         indices.indexCount <= indexCount - indices.firstIndex;
-    if (not completeTriangles || not withinBuffer) {
+    if (not completePrimitives || not withinBuffer) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument, "Invalid primitive index range"
         );
@@ -123,7 +144,8 @@ Result<PrimitiveHandle> PrimitivePool::createPrimitive(
         .indexBuffer = *indexBuffer,
         .vertexBufferOffset = 0,
         .indexBufferOffset = 0,
-        .indexCount = description.indexCount
+        .indexCount = description.indexCount,
+        .topology = description.topology
     };
     m_primitives.emplace(handle, std::move(primitive));
     releaseIndex.dismiss();

@@ -287,8 +287,8 @@ class SceneModels : public testing::Test {
         assets = std::make_unique<AssetSystem>(config, renderer.proxy());
     }
 
-    SceneAssetLoading loading() {
-        return SceneAssetLoading{
+    SceneAssetLoadContext assetLoadContext() {
+        return SceneAssetLoadContext{
             *assets,
             [this](const AssetGuid& guid, AssetKind expected) {
                 ++lookups;
@@ -305,13 +305,58 @@ class SceneModels : public testing::Test {
     }
 };
 
+TEST_F(SceneModels, AuthorsCustomBoxesAndPreservesThemOnModelReplacement) {
+    SceneSession session{defaultNearPlane, {}, assetLoadContext()};
+    ASSERT_TRUE(session.addEntity());
+    const auto target = session.selectedEntity();
+    ASSERT_TRUE(target);
+    ASSERT_TRUE(session.addComponent(ComponentKind::boundingBox));
+    EXPECT_TRUE(target->read<Transform>());
+    EXPECT_TRUE(
+        std::holds_alternative<CustomBounds>(
+            target->get<BoundingBoxComponent>().source
+        )
+    );
+
+    const BoundingBoxComponent custom{CustomBounds{{1, 0, 0}, {2, 3, 4}}};
+    ASSERT_TRUE(session.setBoundingBox(*target, custom));
+    const auto revision = session.revision();
+
+    const auto missingModel =
+        session.setBoundingBox(*target, BoundingBoxComponent{});
+    ASSERT_FALSE(missingModel);
+    EXPECT_EQ(missingModel.error().code(), kc::ErrorCode::invalidArgument);
+    const auto invalidBounds = session.setBoundingBox(
+        *target, BoundingBoxComponent{CustomBounds{{0, 0, 0}, {-1, 1, 1}}}
+    );
+    ASSERT_FALSE(invalidBounds);
+    EXPECT_EQ(invalidBounds.error().code(), kc::ErrorCode::invalidArgument);
+    EXPECT_EQ(session.revision(), revision);
+
+    ASSERT_TRUE(session.addModel(*target, PrimitiveShape::cube));
+    EXPECT_EQ(target->get<BoundingBoxComponent>(), custom);
+    ASSERT_TRUE(session.setModel(*target, PrimitiveShape::sphere));
+    EXPECT_EQ(target->get<BoundingBoxComponent>(), custom);
+    ASSERT_TRUE(session.setBoundingBox(*target, BoundingBoxComponent{}));
+    EXPECT_TRUE(
+        std::holds_alternative<ModelBounds>(
+            target->get<BoundingBoxComponent>().source
+        )
+    );
+
+    ASSERT_TRUE(session.addEntity());
+    const auto staleTarget = session.setBoundingBox(*target, custom);
+    ASSERT_FALSE(staleTarget);
+    EXPECT_EQ(staleTarget.error().code(), kc::ErrorCode::invalidArgument);
+}
+
 TEST_F(SceneModels, SharesProjectModelsAndRetiresOnlyTheLastAssignment) {
     ASSERT_TRUE(test::ModelFixture::write(projectFile("ship/ship.gltf")));
     catalog->refresh();
     const auto entry = catalog->findByPath("ship/ship.gltf");
     ASSERT_TRUE(entry);
     std::vector<int> lookupOrder;
-    auto parameters = loading();
+    auto parameters = assetLoadContext();
     parameters.lookup =
         [resolve = std::move(parameters.lookup), &lookupOrder,
          sequence = 0](const AssetGuid& guid, AssetKind expected) mutable {
@@ -395,7 +440,7 @@ TEST_F(
     auto project = Project::create(directory.path(), "Document");
     ASSERT_TRUE(project);
     ProjectScenes scenes{project->rootDirectory().toStdString()};
-    SceneSession session{defaultNearPlane, {}, loading()};
+    SceneSession session{defaultNearPlane, {}, assetLoadContext()};
     bool editDuringLookup = false;
     bool attemptedReplacement = false;
     SceneDocument* current = nullptr;
@@ -493,7 +538,7 @@ TEST_F(SceneModels, RejectsMissingInvalidAndFailedModelsAndAllowsRetry) {
     const auto invalid = catalog->findByPath("invalid.glb");
     const auto missing = catalog->findByPath("missing/missing.gltf");
     ASSERT_TRUE(valid && invalid && missing);
-    SceneSession session{defaultNearPlane, {}, loading()};
+    SceneSession session{defaultNearPlane, {}, assetLoadContext()};
     ASSERT_TRUE(session.addEntity());
     ASSERT_TRUE(session.selectedEntity());
     const auto entity = *session.selectedEntity();
@@ -545,7 +590,7 @@ TEST_F(SceneModels, RejectsPanoramaGuidForFreshAndCachedModels) {
     const auto model = catalog->findByPath("ship.glb");
     const auto panorama = catalog->findByPath("sky.hdr");
     ASSERT_TRUE(model && panorama);
-    SceneSession session{defaultNearPlane, {}, loading()};
+    SceneSession session{defaultNearPlane, {}, assetLoadContext()};
     ASSERT_TRUE(session.addEntity());
     const auto entity = *session.selectedEntity();
     EXPECT_FALSE(session.addModel(entity, panorama->guid));
@@ -585,7 +630,7 @@ TEST_F(SceneModels, ValidatesTheProposedModelTogetherWithItsTransform) {
     const auto scaled = catalog->findByPath("scaled/model.gltf");
     ASSERT_TRUE(scaled);
 
-    SceneSession session{defaultNearPlane, {}, loading()};
+    SceneSession session{defaultNearPlane, {}, assetLoadContext()};
     ASSERT_TRUE(session.addEntity());
     ASSERT_TRUE(session.selectedEntity());
     const auto entity = *session.selectedEntity();
@@ -618,7 +663,7 @@ TEST_F(SceneModels, DiscardsCandidateWhenSelectionChangesDuringLookup) {
     SceneSession* active = nullptr;
     SceneDocument* document = nullptr;
     Opt<EntityView> redirected;
-    auto parameters = loading();
+    auto parameters = assetLoadContext();
     const auto resolve = parameters.lookup;
     parameters.lookup = [&](const AssetGuid& guid,
                             AssetKind expected) -> Result<kc::Path> {
@@ -667,7 +712,7 @@ TEST_F(SceneModels, DiscardsCandidateWhenSelectionChangesDuringLookup) {
 }
 
 TEST_F(SceneModels, RepeatedReplacementsReleaseResources) {
-    SceneSession session{defaultNearPlane, {}, loading()};
+    SceneSession session{defaultNearPlane, {}, assetLoadContext()};
     ASSERT_TRUE(session.addEntity());
     ASSERT_TRUE(session.selectedEntity());
     const auto entity = *session.selectedEntity();

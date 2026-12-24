@@ -9,7 +9,7 @@
 #include <variant>
 #include <vector>
 
-#include "SceneAssetLoading.hh"
+#include "SceneAssetLoadContext.hh"
 #include "models/ModelSource.hh"
 #include "starlight/core/Config.hh"
 #include "starlight/core/Core.hh"
@@ -21,7 +21,12 @@ namespace sl::editor {
 
 using SkyboxSource = std::variant<AssetGuid, Str>;
 
-enum class ComponentKind { transform, pointLight, directionalLight };
+enum class ComponentKind {
+    transform,
+    pointLight,
+    directionalLight,
+    boundingBox
+};
 
 class SceneSession final : public QObject {
     Q_OBJECT
@@ -29,7 +34,7 @@ class SceneSession final : public QObject {
    public:
     explicit SceneSession(
         f32 pointShadowNearPlane, const Config::Renderer& limits = {},
-        Opt<SceneAssetLoading> assetLoading = {}
+        Opt<SceneAssetLoadContext> assetLoadContext = {}
     );
 
     // The returned scene reference remains valid until the next scene
@@ -63,6 +68,10 @@ class SceneSession final : public QObject {
         EntityView target, const Transform& transform
     );
 
+    Result<void> setBoundingBox(
+        EntityView target, const BoundingBoxComponent& box
+    );
+
     Result<void> setPointLight(
         EntityView target, const PointLightComponent& light
     );
@@ -78,6 +87,7 @@ class SceneSession final : public QObject {
     void selectionChanged();
     void componentsChanged();
     void transformChanged();
+    void boundingBoxChanged();
     void pointLightChanged();
     void directionalLightChanged();
 
@@ -146,7 +156,7 @@ class SceneSession final : public QObject {
     Opt<Entity> m_selection;
     Config::Renderer m_limits;
     f32 m_pointShadowNearPlane;
-    Opt<SceneAssetLoading> m_assetLoading;
+    Opt<SceneAssetLoadContext> m_assetLoadContext;
     u64 m_nextEntityNumber{1};
 };
 

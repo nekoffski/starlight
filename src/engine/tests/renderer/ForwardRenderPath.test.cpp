@@ -1340,6 +1340,59 @@ TEST(ForwardHdr, DrawsOpaqueIntoMatchingColorAndDepthBeforeToneMapping) {
     EXPECT_EQ(composite.drawLists.at(0).draws->groups.size(), 1);
 }
 
+TEST(
+    ForwardRenderPath,
+    StoresSceneDepthOnlyForBoxOverlayAndAppendsItAfterColorOutput
+) {
+    using namespace sl;
+    for (bool hdr : {false, true}) {
+        ForwardRenderPathBuilder builder;
+        if (hdr) {
+            builder.useToneMapping({.shader = {2}, .fullscreenTriangle = {3}});
+        }
+        const auto path = builder.build();
+        ASSERT_TRUE(path);
+        RenderRequest request{
+            .views = {
+                {.target = {0},
+                 .camera = CameraMatrices{},
+                 .drawableSize = {80, 60}}
+            }
+        };
+        const auto ordinary = path->prepare(request, {});
+        ASSERT_TRUE(ordinary);
+        ASSERT_TRUE(ordinary->passes.front().description.depthAttachment);
+        EXPECT_EQ(
+            ordinary->passes.front().description.depthAttachment->storeOp,
+            StoreOp::discard
+        );
+
+        request.boundingBoxes = {
+            .primitive = {4},
+            .shader = {5},
+            .boxes = {
+                {.center = {}, .halfExtents = Vec3f{0.5f}, .color = Vec4f{1}}
+            }
+        };
+        const auto debug = path->prepare(request, {});
+        ASSERT_TRUE(debug);
+        ASSERT_EQ(debug->passes.size(), ordinary->passes.size() + 1);
+        const auto& scene = debug->passes.front().description;
+        ASSERT_TRUE(scene.depthAttachment);
+        EXPECT_EQ(scene.depthAttachment->storeOp, StoreOp::store);
+        const auto* depth =
+            std::get_if<Depth2D>(&scene.depthAttachment->target);
+        ASSERT_NE(depth, nullptr);
+        const auto& overlay = debug->passes.back().description;
+        ASSERT_EQ(overlay.frameDepthReads.size(), 1);
+        EXPECT_EQ(overlay.frameDepthReads.front().id, depth->id);
+        ASSERT_EQ(overlay.colorAttachments.size(), 1);
+        EXPECT_EQ(overlay.colorAttachments.front().loadOp, LoadOp::load);
+        EXPECT_EQ(overlay.colorAttachments.front().storeOp, StoreOp::store);
+        EXPECT_TRUE(debug->requiredDrawable);
+    }
+}
+
 TEST(ForwardHdr, RejectsInvalidViewsBeforeQueueing) {
     using namespace sl;
     RecordingDevice device;

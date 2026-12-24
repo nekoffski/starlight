@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "DrawParameters.hh"
-#include "graph/FramePassValidation.hh"
+#include "graph/FrameAttachmentValidator.hh"
 #include "starlight/renderer/primitives/PrimitivePool.hh"
 #include "starlight/renderer/rhi/RenderDevice.hh"
 
@@ -139,7 +139,9 @@ Result<void> FramePlanValidator::validate(const FramePlan& frame) const {
     }
     std::unordered_set<u64> depthOutputs;
     std::unordered_set<u64> colorOutputs;
-    FramePassValidation attachments{frame.colorTextures, frame.depthTextures};
+    FrameAttachmentValidator attachments{
+        frame.colorTextures, frame.depthTextures
+    };
     for (const auto& pass : frame.passes) {
         if (const auto r = attachments.validateColor(pass.description); not r) {
             return r;

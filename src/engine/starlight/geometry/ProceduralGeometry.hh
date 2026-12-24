@@ -17,6 +17,9 @@ class ProceduralGeometry : public kc::StaticClass {
     // Each face occupies four vertices and six consecutive indices.
     static GeometryData cube();
 
+    // Unit cube centered at the origin with one line per edge.
+    static GeometryData wireCube();
+
     // Unit-radius sphere centered at the origin, with smooth normals and UVs.
     static GeometryData sphere();
 

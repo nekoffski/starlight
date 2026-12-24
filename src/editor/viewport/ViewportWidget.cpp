@@ -62,7 +62,11 @@ void ViewportWidget::drawFrame() {
         (*target)->handle, (*target)->drawableSize, m_session.scene(),
         m_camera.camera(),
         {.clearColor = viewportClearColor,
-         .path = m_resources ? m_resources->path() : nullptr}
+         .path = m_resources ? m_resources->path() : nullptr,
+         .boundingBoxes =
+             m_resources
+                 ? m_resources->boundingBoxOptions(m_session.selectedEntity())
+                 : Opt<BoundingBoxDrawOptions>{}}
     );
     if (not result) {
         reportError(result.error());

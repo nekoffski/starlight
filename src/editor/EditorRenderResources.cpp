@@ -2,6 +2,7 @@
 
 #include <utility>
 
+#include "EditorTheme.hh"
 #include "starlight/asset/AssetSystem.hh"
 #include "starlight/geometry/ProceduralGeometry.hh"
 #include "starlight/renderer/core/Texture.hh"
@@ -73,6 +74,7 @@ Result<EditorRenderResources> EditorRenderResources::create(
     }
 
     resources.loadBloomShaders(assets);
+    resources.loadBoundingBoxResources(assets);
     return resources;
 }
 
@@ -99,12 +101,61 @@ void EditorRenderResources::loadBloomShaders(AssetSystem& assets) {
     }
 }
 
+void EditorRenderResources::loadBoundingBoxResources(AssetSystem& assets) {
+    auto shader = assets.loadShader("shaders/bounding_box.metallib");
+    if (not shader) {
+        m_boundingBoxDiagnostic = shader.error().message();
+        return;
+    }
+
+    auto cube = assets.createGeometry(ProceduralGeometry::wireCube());
+    const auto ready = assets.waitForPending();
+    if (not cube) {
+        m_boundingBoxDiagnostic = cube.error().message();
+    } else if (not ready) {
+        m_boundingBoxDiagnostic = ready.error().message();
+    } else if (const auto handle = shader->handle(); not handle) {
+        m_boundingBoxDiagnostic = handle.error().message();
+    } else if (const auto handle = cube->handle(); not handle) {
+        m_boundingBoxDiagnostic = handle.error().message();
+    } else {
+        m_boundingBoxResources =
+            BoundingBoxResources{std::move(*shader), std::move(*cube)};
+    }
+}
+
+Opt<BoundingBoxDrawOptions> EditorRenderResources::boundingBoxOptions(
+    Opt<EntityView> selection
+) const {
+    if (not m_settings.boundingBoxesEnabled || not m_boundingBoxResources) {
+        return {};
+    }
+
+    const auto shader = m_boundingBoxResources->shader.handle();
+    const auto cube = m_boundingBoxResources->cube.handle();
+    log::expect(shader && cube, "Bounding box resources must remain ready");
+    return BoundingBoxDrawOptions{
+        .primitive = *cube,
+        .shader = *shader,
+        .selected = selection,
+        .color = boundingBoxColor,
+        .selectedColor = selectedBoundingBoxColor
+    };
+}
+
 Result<void> EditorRenderResources::apply(const RenderSettings& settings) {
     if (m_path && settings == m_settings) {
         return {};
     }
     if (const auto valid = settings.validate(); not valid) {
         return valid;
+    }
+
+    if (settings.boundingBoxesEnabled && not m_boundingBoxResources) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Bounding box resources unavailable: {}", m_boundingBoxDiagnostic
+        );
     }
 
     auto path = buildPath(settings);

@@ -1,7 +1,7 @@
 #pragma once
 
+#include "starlight/renderer/frame/graph/FrameAttachmentValidator.hh"
 #include "starlight/renderer/frame/graph/FramePassRecorder.hh"
-#include "starlight/renderer/frame/graph/FramePassValidation.hh"
 
 namespace sl::test {
 
@@ -19,10 +19,10 @@ class PassSequence {
         std::span<const DepthTextureDescription> depth = {},
         std::span<const ColorTextureDescription> color = {}
     ) const {
-        FramePassValidation validation{color, depth};
+        FrameAttachmentValidator attachments{color, depth};
         FramePassRecorder passes{recorder, depth, color};
         for (const auto& pass : m_passes) {
-            if (const auto r = validation.validateColor(pass.description);
+            if (const auto r = attachments.validateColor(pass.description);
                 not r) {
                 return r;
             }

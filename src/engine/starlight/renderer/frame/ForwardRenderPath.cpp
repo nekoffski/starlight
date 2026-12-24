@@ -4,6 +4,7 @@
 #include <span>
 #include <utility>
 
+#include "BoundingBoxPass.hh"
 #include "starlight/renderer/sky/SkyboxDrawBuilder.hh"
 
 namespace sl {
@@ -112,11 +113,12 @@ struct HdrScene {
     FramePlan frame;
     SurfaceHandle surface;
     FrameColorId color;
+    FrameDepthId depth;
 };
 
 Result<HdrScene> prepareHdrScene(
     FramePlan&& frame, RenderView&& view, ForwardViewLighting&& lighting,
-    const SceneViewInputs& inputs
+    const SceneViewInputs& inputs, bool showBoxes
 ) {
     const auto surface = view.target;
     const auto size = view.drawableSize;
@@ -136,8 +138,10 @@ Result<HdrScene> prepareHdrScene(
             .loadOp = LoadOp::clear,
             .clearColor = inputs.clearColor,
         }},
+        // The overlay samples scene depth after tone mapping.
         .depthAttachment = PassDepth{
-            .target = Depth2D{sceneDepth}, .storeOp = StoreOp::discard
+            .target = Depth2D{sceneDepth},
+            .storeOp = showBoxes ? StoreOp::store : StoreOp::discard
         },
     };
     auto scene = appendScenePass(
@@ -149,7 +153,10 @@ Result<HdrScene> prepareHdrScene(
     }
 
     return HdrScene{
-        .frame = std::move(*scene), .surface = surface, .color = sceneColor
+        .frame = std::move(*scene),
+        .surface = surface,
+        .color = sceneColor,
+        .depth = sceneDepth
     };
 }
 
@@ -188,10 +195,27 @@ Result<FramePlan> finishHdrView(
 Result<FramePlan> prepareSurfaceViews(
     FramePlan&& frame, std::vector<RenderView>&& views,
     std::vector<ForwardViewLighting>&& lightingViews,
-    const SceneViewInputs& inputs
+    const SceneViewInputs& inputs, const BoundingBoxDraws& boxDraws
 ) {
     for (auto [view, lighting] : std::views::zip(views, lightingViews)) {
         auto attachments = surfaceAttachments(view.target, inputs.clearColor);
+        const auto overlayView = RenderView{
+            .target = view.target,
+            .camera = view.camera,
+            .drawableSize = view.drawableSize
+        };
+
+        const FrameDepthId sceneDepth{frame.depthTextures.size()};
+        if (not boxDraws.boxes.empty()) {
+            const auto size = view.drawableSize;
+            frame.depthTextures.push_back({.width = size.x, .height = size.y});
+            frame.requiredDrawable = DrawableExtent{view.target, size};
+            attachments.depthAttachment = PassDepth{
+                .target = Depth2D{sceneDepth}, .storeOp = StoreOp::store
+            };
+            attachments.unavailableSurface = UnavailableSurfacePolicy::fail;
+        }
+
         auto scene = appendScenePass(
             std::move(frame), std::move(view), std::move(lighting),
             std::move(attachments), inputs
@@ -200,6 +224,13 @@ Result<FramePlan> prepareSurfaceViews(
             return Error::unexpected(scene.error());
         }
         frame = std::move(*scene);
+
+        if (const auto overlay = BoundingBoxPass::append(
+                frame, overlayView, sceneDepth, boxDraws
+            );
+            not overlay) {
+            return Error::unexpected(overlay.error());
+        }
     }
 
     return std::move(frame);
@@ -246,11 +277,20 @@ Result<FramePlan> ForwardRenderPath::prepare(
         .background = background,
         .lookupShader = lookupShader,
     };
+
+    const bool showBoxes = not request.boundingBoxes.boxes.empty();
+    if (showBoxes && request.views.size() != 1) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Bounding box display requires exactly one view"
+        );
+    }
+
     const auto* output = std::get_if<ToneMappedOutput>(&m_output);
     if (not output) {
         return prepareSurfaceViews(
             std::move(frame), std::move(request.views),
-            std::move(lighting->views), inputs
+            std::move(lighting->views), inputs, request.boundingBoxes
         );
     }
 
@@ -259,14 +299,33 @@ Result<FramePlan> ForwardRenderPath::prepare(
             kc::ErrorCode::invalidArgument, "HDR requires exactly one view"
         );
     }
+
+    const auto& view = request.views.front();
+    const auto overlayView = RenderView{
+        .target = view.target,
+        .camera = view.camera,
+        .drawableSize = view.drawableSize
+    };
     auto scene = prepareHdrScene(
         std::move(frame), std::move(request.views.front()),
-        std::move(lighting->views.front()), inputs
+        std::move(lighting->views.front()), inputs, showBoxes
     );
     if (not scene) {
         return Error::unexpected(scene.error());
     }
-    return finishHdrView(std::move(*scene), output->settings, m_bloom);
+
+    const auto sceneDepth = scene->depth;
+    auto finished = finishHdrView(std::move(*scene), output->settings, m_bloom);
+    if (not finished) {
+        return finished;
+    }
+    if (const auto overlay = BoundingBoxPass::append(
+            *finished, overlayView, sceneDepth, request.boundingBoxes
+        );
+        not overlay) {
+        return Error::unexpected(overlay.error());
+    }
+    return finished;
 }
 
 ForwardRenderPathBuilder& ForwardRenderPathBuilder::useSurfaceOutput() {

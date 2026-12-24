@@ -13,14 +13,14 @@ class SceneResourceLoader;
 
 namespace sl::details {
 
-class SceneComponentPersistence : public kc::StaticClass {
+class SceneEntitySerializer : public kc::StaticClass {
    public:
-    static Result<void> restoreEntities(
+    static Result<void> restore(
         Scene& scene, const SceneResourceLoader* loader,
         SceneResourceDescriptions resources, const SceneArray& entities,
         i64 version
     );
-    static Result<SceneArray> captureEntities(const Scene& scene);
+    static Result<SceneArray> capture(const Scene& scene);
 };
 
 }  // namespace sl::details

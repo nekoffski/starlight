@@ -390,10 +390,12 @@ Result<void> MetalRenderPassEncoder::drawIndexed(
         indexBufferOffset += m_indexBuffer->offset;
     }
 
+    const auto topology = draw.topology == PrimitiveTopology::lines
+                              ? MTL::PrimitiveType::PrimitiveTypeLine
+                              : MTL::PrimitiveType::PrimitiveTypeTriangle;
     m_encoder->drawIndexedPrimitives(
-        MTL::PrimitiveType::PrimitiveTypeTriangle, draw.indexCount,
-        MTL::IndexType::IndexTypeUInt32, indexBuffer, indexBufferOffset,
-        draw.instanceCount
+        topology, draw.indexCount, MTL::IndexType::IndexTypeUInt32, indexBuffer,
+        indexBufferOffset, draw.instanceCount
     );
     return {};
 }

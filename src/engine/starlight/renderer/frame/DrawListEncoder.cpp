@@ -188,6 +188,7 @@ Result<void> DrawListEncoder::encodePrimitive(
         return encoder.drawIndexed({
             .indexCount = indices.indexCount,
             .firstIndex = indices.firstIndex,
+            .topology = primitive.topology,
         });
     };
 

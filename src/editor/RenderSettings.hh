@@ -28,6 +28,8 @@ struct RenderSettings {
     u32 pointResolution{ForwardPointShadowSettings{}.resolution};
     f32 pointReceiverBias{ForwardPointShadowSettings{}.receiverBias};
 
+    bool boundingBoxesEnabled{false};
+
     Result<void> validate() const;
     bool operator==(const RenderSettings&) const = default;
 };

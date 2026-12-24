@@ -39,7 +39,8 @@ class RenderSettingsFixture {
              {testModelShader, "shaders/postprocess/tone_mapping.metallib",
               "shaders/shadow_caster.metallib",
               "shaders/metallic_roughness_shadowed.metallib",
-              "shaders/postprocess/bloom_extract.metallib"}) {
+              "shaders/postprocess/bloom_extract.metallib",
+              "shaders/bounding_box.metallib"}) {
             if (const auto written =
                     ShaderFixture::write(kc::Path::join(root, path));
                 not written) {

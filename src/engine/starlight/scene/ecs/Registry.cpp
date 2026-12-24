@@ -98,6 +98,24 @@ Result<void> EntityWriter::commit() {
         );
     }
 
+    // Complete additions after explicit edits so authored components take
+    // precedence.
+    for (auto& entry : m_changes) {
+        if (entry.second.completeAddition) {
+            entry.second.completeAddition(*this);
+        }
+    }
+
+    if (m_error) {
+        return Error::unexpected(*m_error);
+    }
+    if (not canStage()) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Component completion invalidated the transaction"
+        );
+    }
+
     for (auto& entry : m_changes) {
         entry.second.publish();
     }

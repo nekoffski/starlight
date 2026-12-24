@@ -115,8 +115,8 @@ TEST(RenderSettings, CapturesIndependentPathsAndReusesAssets) {
         const auto restored = resources->path()->prepare(request, {});
         ASSERT_TRUE(restored);
         expectToneMappingParameters(*restored, Vec4f{2, 0.5f, 0, 0});
-        EXPECT_EQ(fixture.renderer.shaderCount(), 6u);
-        EXPECT_EQ(fixture.renderer.primitiveCount(), 1u);
+        EXPECT_EQ(fixture.renderer.shaderCount(), 7u);
+        EXPECT_EQ(fixture.renderer.primitiveCount(), 2u);
         EXPECT_EQ(fixture.renderer.samplerCount(), 1u);
     }
     ASSERT_TRUE(fixture.assets.waitForPending());
@@ -276,7 +276,7 @@ TEST(RenderSettings, MissingBloomKeepsBasePathAndReleasesPartialUpload) {
     ASSERT_TRUE(resources) << resources.error().message();
     EXPECT_FALSE(resources->bloomDiagnostic().empty());
     ASSERT_TRUE(fixture.assets.waitForPending());
-    EXPECT_EQ(fixture.renderer.shaderCount(), 4u);
+    EXPECT_EQ(fixture.renderer.shaderCount(), 5u);
     auto settings = resources->settings();
     settings.bloomEnabled = true;
     ASSERT_TRUE(resources->apply(settings));

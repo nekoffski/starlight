@@ -18,6 +18,7 @@ struct Primitive {
     u32 vertexBufferOffset;
     u32 indexBufferOffset;
     u32 indexCount;
+    PrimitiveTopology topology{PrimitiveTopology::triangles};
 
     Result<IndexRange> resolveIndexRange(const Opt<IndexRange>& range) const;
 };

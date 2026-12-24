@@ -35,7 +35,7 @@ add_library(starlight-editor-widgets STATIC
     "panels/TransformRow.cpp"
     "panels/TransformRow.hh"
     # -- scene
-    "scene/SceneModelResources.cpp"
+    "scene/SceneModelResolver.cpp"
     "scene/SceneDocument.cpp"
     "scene/SceneDocument.hh"
     "scene/SceneFileActions.cpp"

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <bit>
 #include <chrono>
+#include <cstddef>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -1172,6 +1173,9 @@ TEST_F(Assets, SavesLiveSceneAcrossAssetSystemLifetimes) {
         ASSERT_TRUE(entity);
         ASSERT_TRUE(entity->add<Name>("Lamp"));
         ASSERT_TRUE(entity->add<Tag<Str>>("target"));
+        ASSERT_TRUE(entity->set(
+            BoundingBoxComponent{CustomBounds{{1, 0, 0}, {2, 3, 4}}}
+        ));
         ASSERT_TRUE(entity->add<PointLightComponent>(PointLightComponent{
             .color = {0.8f, 0.7f, 0.1f},
             .intensity = 4,
@@ -1213,6 +1217,15 @@ TEST_F(Assets, SavesLiveSceneAcrossAssetSystemLifetimes) {
         entities[2].get<ModelComponent>().model
     );
     EXPECT_EQ(entities[1].get<Name>().get(), "Lamp");
+    EXPECT_EQ(
+        entities[1].get<BoundingBoxComponent>(),
+        (BoundingBoxComponent{CustomBounds{{1, 0, 0}, {2, 3, 4}}})
+    );
+    EXPECT_TRUE(
+        std::holds_alternative<ModelBounds>(
+            entities[2].get<BoundingBoxComponent>().source
+        )
+    );
     EXPECT_EQ(entities[1].get<Tag<Str>>().get(), "target");
     const auto& light = entities[1].get<PointLightComponent>();
     EXPECT_FALSE(light.castsShadows);
@@ -1488,6 +1501,72 @@ TEST_F(GlbModels, PublishesAndRestoresSharedSceneResources) {
         EXPECT_FALSE(resources.model("bad"));
     }
     EXPECT_EQ(resources.model("attachment"), *model);
+}
+
+TEST_F(Assets, RestoresMissingModelBoxesAndPreservesExplicitCustomBoxes) {
+    const auto path =
+        kc::Path::join(kc::Path{directory.string()}, "bounds.scene");
+    const kc::FileSystem files;
+    const Str legacy = R"({
+        "version": 1,
+        "resources": {
+            "cube": {
+                "kind": "cube", "name": "Cube", "shader": "shader.bin",
+                "baseColor": [1,1,1,1], "perceptualRoughness": 1,
+                "metallic": 0, "emissiveRadiance": [0,0,0]
+            }
+        },
+        "entities": [
+            {"components": {"model": "cube"}},
+            {"components": {
+                "boundingBox": {"source": "custom", "center": [1,2,3], "halfExtents": [4,5,6]},
+                "model": "cube"
+            }},
+            {"components": {
+                "model": "cube",
+                "boundingBox": {"source": "custom", "center": [1,2,3], "halfExtents": [4,5,6]}
+            }},
+            {"components": {}}
+        ]
+    })";
+    ASSERT_TRUE(files.writeFile(path, legacy));
+
+    SceneSerializer serializer{*assets};
+    const auto loaded = serializer.load(path);
+    ASSERT_TRUE(loaded) << loaded.error().message();
+
+    const auto custom =
+        BoundingBoxComponent{CustomBounds{{1, 2, 3}, {4, 5, 6}}};
+    const auto expectRestored = [&](const Scene& scene) {
+        const auto entities = scene.entitiesWith<>();
+        ASSERT_EQ(entities.size(), 4);
+        ASSERT_TRUE(entities[0].read<BoundingBoxComponent>());
+        EXPECT_TRUE(
+            std::holds_alternative<ModelBounds>(
+                entities[0].get<BoundingBoxComponent>().source
+            )
+        );
+        ASSERT_TRUE(entities[1].read<BoundingBoxComponent>());
+        ASSERT_TRUE(entities[2].read<BoundingBoxComponent>());
+        EXPECT_EQ(entities[1].get<BoundingBoxComponent>(), custom);
+        EXPECT_EQ(entities[2].get<BoundingBoxComponent>(), custom);
+        EXPECT_FALSE(entities[3].read<BoundingBoxComponent>());
+        ASSERT_TRUE(entities[0].read<ModelComponent>());
+        const auto& bounds = entities[0].get<ModelComponent>().model->bounds();
+        EXPECT_EQ(bounds.min, Vec3f{-0.5f});
+        EXPECT_EQ(bounds.max, Vec3f{0.5f});
+    };
+    expectRestored(**loaded);
+
+    const auto original = files.readFile(path);
+    ASSERT_TRUE(original);
+    ASSERT_TRUE(SceneSerializer::save(**loaded, path));
+    const auto written = files.readFile(path);
+    ASSERT_TRUE(written);
+    EXPECT_NE(*written, *original);
+    const auto reloaded = serializer.load(path);
+    ASSERT_TRUE(reloaded) << reloaded.error().message();
+    expectRestored(**reloaded);
 }
 
 TEST_F(Assets, LoadsAndSerializesPrimitiveShapesWithSharedMaterialInputs) {
@@ -2527,6 +2606,13 @@ TEST_F(Assets, ModelDrawsComposeHierarchyRetainAssetsAndKeepInstanceSnapshots) {
             {.name = "independent root", .mesh = *mesh},
         });
         ASSERT_TRUE(model);
+        const auto& bounds = (*model)->bounds();
+        EXPECT_NEAR(bounds.min.x, -2.0f, 0.00001f);
+        EXPECT_NEAR(bounds.min.y, 0.0f, 0.00001f);
+        EXPECT_EQ(bounds.min.z, 0.0f);
+        EXPECT_NEAR(bounds.max.x, 1.0f, 0.00001f);
+        EXPECT_NEAR(bounds.max.y, 1.0f, 0.00001f);
+        EXPECT_EQ(bounds.max.z, 0.0f);
         weak = *model;
         const ShaderParameters identityParameters{
             .blocks = {ShaderParameterBlock::fromValue(
@@ -2894,6 +2980,9 @@ TEST_F(Assets, GeometryPublishesOwnedBytesAndReleasesAfterLastReference) {
     ASSERT_TRUE(geometry);
     EXPECT_TRUE(geometry->pending());
     EXPECT_EQ(geometry->handle().error().code(), ErrorCode::assetNotReady);
+    const auto pendingBounds = geometry->bounds();
+    ASSERT_FALSE(pendingBounds);
+    EXPECT_EQ(pendingBounds.error().code(), ErrorCode::assetNotReady);
     auto retained = *geometry;
     data.vertexData.clear();
     data.indexData.clear();
@@ -2902,6 +2991,10 @@ TEST_F(Assets, GeometryPublishesOwnedBytesAndReleasesAfterLastReference) {
     EXPECT_EQ(geometry->version(), 1);
     ASSERT_TRUE(retained.handle());
     EXPECT_EQ(*retained.handle(), *geometry->handle());
+    const auto bounds = retained.bounds();
+    ASSERT_TRUE(bounds);
+    EXPECT_EQ(bounds->min, (Vec3f{0, 0, 0}));
+    EXPECT_EQ(bounds->max, (Vec3f{1, 1, 0}));
     ASSERT_EQ(device.buffers.size(), 2);
     const auto vertex =
         std::ranges::find_if(device.buffers, [](const auto& entry) {
@@ -2937,12 +3030,20 @@ TEST_F(Assets, GeometryCreationIsCollectedAfterReferencesDisappear) {
 TEST_F(
     Assets, GeometryReportsValidationAndAllocationErrorsWithoutLeakingBuffers
 ) {
-    auto invalid = assets->createGeometry({});
-    ASSERT_TRUE(invalid);
+    const auto invalid = assets->createGeometry({});
+    ASSERT_FALSE(invalid);
+    EXPECT_EQ(invalid.error().code(), kc::ErrorCode::invalidArgument);
+
+    auto nonfinite = triangleGeometry();
+    const auto position = std::numeric_limits<f32>::infinity();
+    std::memcpy(
+        nonfinite.vertexData.data() + offsetof(Vertex3, position), &position,
+        sizeof(position)
+    );
+    const auto invalidBounds = assets->createGeometry(nonfinite);
+    ASSERT_FALSE(invalidBounds);
+    EXPECT_EQ(invalidBounds.error().code(), kc::ErrorCode::invalidArgument);
     publish();
-    EXPECT_FALSE(invalid->pending());
-    EXPECT_EQ(invalid->handle().error().code(), kc::ErrorCode::invalidArgument);
-    EXPECT_EQ(invalid->version(), 0);
     EXPECT_EQ(device.bufferAttempts, 0);
 
     device.failIndexBuffer = true;
@@ -2950,6 +3051,9 @@ TEST_F(
     ASSERT_TRUE(failed);
     publish();
     ASSERT_FALSE(failed->handle());
+    const auto failedBounds = failed->bounds();
+    ASSERT_FALSE(failedBounds);
+    EXPECT_EQ(failedBounds.error().code(), kc::ErrorCode::invalidArgument);
     EXPECT_EQ(failed->error().code(), kc::ErrorCode::invalidArgument);
     EXPECT_EQ(failed->error().message(), "Injected buffer allocation failure");
     EXPECT_TRUE(device.buffers.empty());
@@ -2992,6 +3096,33 @@ TEST(GeometryUpload, RejectsMalformedUploadsBeforeAllocatingBuffers) {
     }
     EXPECT_EQ(device.bufferAttempts, 0);
     EXPECT_TRUE(device.buffers.empty());
+}
+
+TEST(GeometryUpload, ValidatesLineUploadAndIndexRangeAlignment) {
+    TestDevice device;
+    PrimitivePool pool{device};
+    auto data = ProceduralGeometry::wireCube();
+    const auto uploaded = pool.createPrimitive(data);
+    ASSERT_TRUE(uploaded);
+    const auto* primitive = pool.getPrimitive(*uploaded);
+    ASSERT_NE(primitive, nullptr);
+    EXPECT_EQ(primitive->topology, PrimitiveTopology::lines);
+    EXPECT_TRUE(primitive->resolveIndexRange(IndexRange{2, 4}));
+    EXPECT_FALSE(primitive->resolveIndexRange(IndexRange{1, 4}));
+    EXPECT_FALSE(primitive->resolveIndexRange(IndexRange{0, 3}));
+
+    auto oddIndexCount = data;
+    oddIndexCount.indexCount -= 1;
+    oddIndexCount.indexData.resize(oddIndexCount.indexCount * sizeof(u32));
+    const auto malformed = pool.createPrimitive(oddIndexCount);
+    ASSERT_FALSE(malformed);
+    EXPECT_EQ(malformed.error().code(), kc::ErrorCode::invalidArgument);
+
+    data.topology = static_cast<PrimitiveTopology>(99);
+    const auto invalidTopology = pool.createPrimitive(data);
+    ASSERT_FALSE(invalidTopology);
+    EXPECT_EQ(invalidTopology.error().code(), kc::ErrorCode::invalidArgument);
+    pool.destroyPrimitive(*uploaded);
 }
 
 TEST(GeometryUpload, CleansUpPartialCreationAndRemovesDestroyedRecords) {
@@ -4215,6 +4346,7 @@ TEST(AssetReference, EmptyReferencesCannotAccessResources) {
     SamplerRef sampler;
     GeometryRef geometry;
     EXPECT_FALSE(geometry.handle());
+    EXPECT_FALSE(geometry.bounds());
     EXPECT_FALSE(geometry.pending());
     EXPECT_FALSE(sampler.handle());
     EXPECT_FALSE(shader.handle());

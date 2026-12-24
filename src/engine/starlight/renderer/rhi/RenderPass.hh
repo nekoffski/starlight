@@ -10,6 +10,7 @@
 #include "starlight/core/Error.hh"
 #include "starlight/math/Math.hh"
 #include "starlight/renderer/core/Depth.hh"
+#include "starlight/renderer/core/Primitive.hh"
 #include "starlight/renderer/core/RenderResource.hh"
 #include "starlight/renderer/core/Shader.hh"
 #include "starlight/renderer/core/Texture.hh"
@@ -70,6 +71,7 @@ struct IndexedDrawDescription {
     u32 indexCount{0};
     u32 firstIndex{0};
     u32 instanceCount{1};
+    PrimitiveTopology topology{PrimitiveTopology::triangles};
 };
 
 class RenderPassEncoder : public kc::NonCopyable, public kc::NonMovable {

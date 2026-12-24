@@ -336,7 +336,7 @@ TEST(WorkspaceAuthoring, PicksModelsAndObservesCatalogChanges) {
     SceneSession session{
         defaultNearPlane,
         {},
-        SceneAssetLoading{
+        SceneAssetLoadContext{
             assets,
             [&catalog](const AssetGuid& guid, AssetKind expected) {
                 return catalog.resolve(guid, expected);
@@ -414,7 +414,7 @@ TEST(WorkspaceAuthoring, PicksModelsAndObservesCatalogChanges) {
     EXPECT_FALSE((*modelAction)->isEnabled());
     auto* components = workspace.findChild<QTreeWidget*>("sceneComponents");
     ASSERT_NE(components, nullptr);
-    ASSERT_EQ(components->topLevelItemCount(), 2);
+    ASSERT_EQ(components->topLevelItemCount(), 3);
     ASSERT_GT(components->topLevelItem(1)->childCount(), 0);
     const auto* sourceRow = components->topLevelItem(1)->child(0);
     EXPECT_EQ(sourceRow->text(1), "Cube.glb");
@@ -483,7 +483,7 @@ TEST(WorkspaceAuthoring, PicksModelsAndObservesCatalogChanges) {
     EXPECT_EQ(session.modelSource(target), ModelSource{PrimitiveShape::sphere});
     EXPECT_EQ(session.transformValues(target), edited);
     EXPECT_EQ(session.selectedEntity(), target);
-    ASSERT_EQ(components->topLevelItemCount(), 2);
+    ASSERT_EQ(components->topLevelItemCount(), 3);
     ASSERT_GT(components->topLevelItem(1)->childCount(), 0);
     EXPECT_EQ(
         components->topLevelItem(1)->child(0)->text(1), "Built-in / Sphere"
@@ -610,6 +610,50 @@ TEST(WorkspaceLayout, ReflowsInspectorWithoutReplacingFocusedControls) {
     EXPECT_EQ(range->text(), "5");
     EXPECT_FALSE(tree->topLevelItem(0)->isExpanded());
     EXPECT_FALSE(inspector.grab().isNull());
+}
+
+TEST(WorkspaceAuthoring, EditsCustomBoundingBoxFieldsAndCancelsDrag) {
+    SceneSession session{defaultNearPlane};
+    ProjectAssets assets{kc::Path{}};
+    ASSERT_TRUE(session.addEntity());
+    const auto target = *session.selectedEntity();
+    ASSERT_TRUE(session.addComponent(ComponentKind::boundingBox));
+    Workspace workspace{session, assets, {}};
+    workspace.resize(1200, 760);
+    workspace.show();
+    workspace.activateWindow();
+    QApplication::processEvents();
+
+    auto* tree = workspace.findChild<QTreeWidget*>("sceneComponents");
+    auto* center = workspace.findChild<QLineEdit*>("boundsCenterX");
+    auto* halfExtent = workspace.findChild<QLineEdit*>("boundsHalfExtentY");
+    ASSERT_TRUE(tree && center && halfExtent);
+    tree->topLevelItem(0)->setExpanded(false);
+    const auto bounds = [&] {
+        return std::get<CustomBounds>(
+            target.get<BoundingBoxComponent>().source
+        );
+    };
+    const auto enter = [](QLineEdit* field, const QString& text) {
+        field->setFocus();
+        field->setText(text);
+        pressKey(field, Qt::Key_Return);
+    };
+
+    enter(center, "-1.25");
+    EXPECT_FLOAT_EQ(bounds().center.x, -1.25f);
+    enter(halfExtent, "2.5");
+    EXPECT_FLOAT_EQ(bounds().halfExtents.y, 2.5f);
+    enter(halfExtent, "-1");
+    EXPECT_EQ(halfExtent->text(), "2.5");
+    EXPECT_FLOAT_EQ(bounds().halfExtents.y, 2.5f);
+
+    movePointer(halfExtent, QEvent::MouseButtonPress, 0);
+    movePointer(halfExtent, QEvent::MouseMove, -200);
+    EXPECT_FLOAT_EQ(bounds().halfExtents.y, 0);
+    pressKey(halfExtent, Qt::Key_Escape);
+    EXPECT_FLOAT_EQ(bounds().halfExtents.y, 2.5f);
+    EXPECT_FLOAT_EQ(bounds().center.x, -1.25f);
 }
 
 TEST(WorkspaceAuthoring, EditsLightsAndRestoresPickerAndDragSnapshots) {

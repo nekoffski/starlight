@@ -41,13 +41,13 @@ std::unique_ptr<Application> createEngine(const Config& config) {
     return {};
 }
 
-Opt<SceneAssetLoading> makeSceneAssetLoading(
+Opt<SceneAssetLoadContext> makeSceneAssetLoadContext(
     Application* engine, ProjectAssets& catalog
 ) {
     if (not engine) {
         return {};
     }
-    return SceneAssetLoading{
+    return SceneAssetLoadContext{
         engine->assets(),
         [&catalog](const AssetGuid& guid, AssetKind expected) {
             return catalog.resolve(guid, expected);
@@ -84,7 +84,7 @@ EditorSession::EditorSession(
       m_engine(createEngine(config)),
       m_scene(
           pointShadowNearPlane, config.renderer,
-          makeSceneAssetLoading(m_engine.get(), m_assets)
+          makeSceneAssetLoadContext(m_engine.get(), m_assets)
       ),
       m_document(
           m_project, m_scenes, m_scene, makeSerializer(m_engine.get(), m_assets)

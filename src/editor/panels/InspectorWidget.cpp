@@ -5,6 +5,7 @@
 #include <QBrush>
 #include <QCheckBox>
 #include <QColorDialog>
+#include <QComboBox>
 #include <QEvent>
 #include <QHeaderView>
 #include <QLabel>
@@ -27,6 +28,7 @@
 #include "TransformRow.hh"
 #include "project/ProjectAssets.hh"
 #include "scene/SceneSession.hh"
+#include "starlight/scene/EntityBounds.hh"
 
 namespace sl::editor {
 namespace {
@@ -57,6 +59,7 @@ struct ComponentAction {
 
 const std::array componentActions{
     ComponentAction{ComponentKind::transform, QStringLiteral("Transform")},
+    ComponentAction{ComponentKind::boundingBox, QStringLiteral("Bounding Box")},
     ComponentAction{ComponentKind::pointLight, QStringLiteral("Point Light")},
     ComponentAction{
         ComponentKind::directionalLight, QStringLiteral("Directional Light")
@@ -77,6 +80,21 @@ constexpr std::array transformProperties{
     },
     TransformProperty{"scale", "Scale", 0.01, &TransformValues::scale},
 };
+
+struct BoundingBoxProperty {
+    const char* name;
+    const char* label;
+    Vec3f CustomBounds::* value;
+};
+
+constexpr std::array boundingBoxProperties{
+    BoundingBoxProperty{"boundsCenter%1", "Center", &CustomBounds::center},
+    BoundingBoxProperty{
+        "boundsHalfExtent%1", "Half extents", &CustomBounds::halfExtents
+    },
+};
+constexpr std::array boundingBoxAxes{"X", "Y", "Z"};
+constexpr double boundingBoxUnitsPerPixel = 0.02;
 
 QColor pickerColor(Vec3f linear) {
     auto encode = [](float c) {
@@ -265,6 +283,7 @@ void InspectorWidget::refresh() {
     // context before focus loss can submit a draft to a rebuilt section.
     m_bindings = std::make_unique<QObject>();
     m_transformStart.reset();
+    m_boundingBoxStart.reset();
     if (m_picker) {
         m_picker->close();
         m_picker = nullptr;
@@ -337,6 +356,9 @@ void InspectorWidget::refresh() {
         });
     }
 
+    if (entity->read<BoundingBoxComponent>()) {
+        addBoundingBoxSection(*entity);
+    }
     if (entity->read<PointLightComponent>()) {
         addPointLightSection(*entity);
     }
@@ -502,6 +524,125 @@ NumericField* InspectorWidget::addNumber(
         [this](const QString& message) { showError(message); }
     );
     return field;
+}
+
+void InspectorWidget::addBoundingBoxSection(EntityView target) {
+    auto* section = addSection(*m_components, "Bounding Box");
+    const auto& component = target.get<BoundingBoxComponent>();
+    const bool usesCustomBounds =
+        std::holds_alternative<CustomBounds>(component.source);
+    addBoundingBoxSource(*section, target, usesCustomBounds);
+
+    const auto localBox = EntityBounds::localBox(target);
+    const bool hasBounds = localBox && not localBox->empty();
+    const auto displayedBounds =
+        hasBounds
+            ? CustomBounds{.center = localBox->center(), .halfExtents = localBox->halfExtents()}
+            : CustomBounds{};
+    for (const auto& property : boundingBoxProperties) {
+        for (int axis = 0; axis < int(boundingBoxAxes.size()); ++axis) {
+            const auto label =
+                QString(property.label) + " " + boundingBoxAxes[axis];
+            if (not usesCustomBounds) {
+                const auto value =
+                    hasBounds ? QString::number(
+                                    (displayedBounds.*property.value)[axis]
+                                )
+                              : QStringLiteral("—");
+                addProperty(*section, label, value);
+                continue;
+            }
+
+            auto* field = addNumber(
+                *section, label,
+                QString(property.name).arg(boundingBoxAxes[axis]),
+                boundingBoxUnitsPerPixel
+            );
+            bindBoundingBoxField(*field, target, property.value, axis);
+        }
+    }
+}
+
+void InspectorWidget::addBoundingBoxSource(
+    QTreeWidgetItem& section, EntityView target, bool usesCustomBounds
+) {
+    auto* source = new QComboBox(m_components);
+    source->setObjectName("boundingBoxSource");
+    const bool hasModel = target.read<ModelComponent>().has_value();
+    if (hasModel || not usesCustomBounds) {
+        source->addItem("Model", false);
+    }
+    source->addItem("Custom", true);
+    source->setCurrentIndex(source->findData(usesCustomBounds));
+    addControl(section, "Source", source);
+
+    connect(
+        source, &QComboBox::currentIndexChanged, m_bindings.get(),
+        [this, target, source](int) {
+            BoundingBoxComponent box;
+            if (source->currentData().toBool()) {
+                CustomBounds values;
+                if (const auto localBox = EntityBounds::localBox(target);
+                    localBox && not localBox->empty()) {
+                    values = {
+                        .center = localBox->center(),
+                        .halfExtents = localBox->halfExtents()
+                    };
+                }
+                box.source = values;
+            }
+            report(m_session.setBoundingBox(target, box));
+        }
+    );
+}
+
+void InspectorWidget::bindBoundingBoxField(
+    NumericField& field, EntityView target, Vec3f CustomBounds::* member,
+    int axis
+) {
+    const auto update = [target, &field, member, axis] {
+        const auto& values =
+            std::get<CustomBounds>(target.get<BoundingBoxComponent>().source);
+        field.setValue((values.*member)[axis]);
+    };
+    connect(
+        &m_session, &SceneSession::boundingBoxChanged, m_bindings.get(), update
+    );
+    update();
+
+    connect(
+        &field, &NumericField::dragStarted, m_bindings.get(), [this, target] {
+            m_boundingBoxStart = target.get<BoundingBoxComponent>();
+        }
+    );
+    connect(
+        &field, &NumericField::dragCancelled, m_bindings.get(), [this, target] {
+            if (m_boundingBoxStart) {
+                report(m_session.setBoundingBox(target, *m_boundingBoxStart));
+            }
+            m_boundingBoxStart.reset();
+        }
+    );
+    connect(&field, &NumericField::dragFinished, m_bindings.get(), [this] {
+        m_boundingBoxStart.reset();
+    });
+
+    connect(
+        &field, &NumericField::valueRequested, m_bindings.get(),
+        [this, target, member, axis, update](float value, bool dragging) {
+            if (dragging && member == &CustomBounds::halfExtents) {
+                value = std::max(0.f, value);
+            }
+            auto values = std::get<CustomBounds>(
+                target.get<BoundingBoxComponent>().source
+            );
+            (values.*member)[axis] = value;
+            report(
+                m_session.setBoundingBox(target, BoundingBoxComponent{values})
+            );
+            update();
+        }
+    );
 }
 
 void InspectorWidget::addPointLightSection(EntityView target) {

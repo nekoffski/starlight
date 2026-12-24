@@ -28,7 +28,8 @@ TEST(RenderPreferences, RoundTripsInactiveValuesByProjectRoot) {
         .casterReach = 0.0f,
         .pointShadowsEnabled = false,
         .pointResolution = 1024,
-        .pointReceiverBias = 0.0f
+        .pointReceiverBias = 0.0f,
+        .boundingBoxesEnabled = true
     };
     {
         QSettings storage{file, QSettings::IniFormat};
@@ -83,6 +84,41 @@ TEST(
         EXPECT_EQ(storage.value(key), invalid);
     }
 }
+
+#ifdef Q_OS_MACOS
+TEST(RenderPreferences, RestoresNativeFloatRecordsAndWritesDoubles) {
+    QTemporaryDir directory;
+    ASSERT_TRUE(directory.isValid());
+    QSettings storage{
+        directory.filePath("render.plist"), QSettings::NativeFormat
+    };
+    RenderPreferences preferences{storage, directory.filePath("project")};
+    preferences.save({});
+    ASSERT_EQ(storage.allKeys().size(), 1);
+    const auto key = storage.allKeys().front();
+    auto fields = storage.value(key).toMap();
+    fields["exposure"] = QStringLiteral("1.5");
+    fields["shadowDistance"] = QStringLiteral("11");
+    fields["boundingBoxesEnabled"] = true;
+    storage.setValue(key, fields);
+
+    const auto restored = preferences.load();
+    EXPECT_TRUE(restored.boundingBoxesEnabled);
+    EXPECT_FLOAT_EQ(restored.exposure, 1.5f);
+    EXPECT_TRUE(preferences.warning().isEmpty());
+
+    preferences.save(restored);
+    fields = storage.value(key).toMap();
+    EXPECT_EQ(fields["exposure"].typeId(), QMetaType::Double);
+    EXPECT_EQ(fields["shadowDistance"].typeId(), QMetaType::Double);
+    EXPECT_EQ(preferences.load(), restored);
+
+    fields["exposure"] = QStringLiteral("invalid");
+    storage.setValue(key, fields);
+    EXPECT_EQ(preferences.load(), RenderSettings{});
+    EXPECT_FALSE(preferences.warning().isEmpty());
+}
+#endif
 
 TEST(RenderPreferences, WarnsWhenStorageCannotWrite) {
     QTemporaryDir directory;

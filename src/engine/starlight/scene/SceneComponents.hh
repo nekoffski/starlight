@@ -1,5 +1,7 @@
 #pragma once
 
+#include <variant>
+
 #include "DirectionalLightValues.hh"
 #include "TransformValues.hh"
 #include "ecs/Registry.hh"
@@ -34,6 +36,23 @@ struct ModelComponent {
     ModelRef model;
 };
 
+struct ModelBounds {
+    bool operator==(const ModelBounds&) const = default;
+};
+
+struct CustomBounds {
+    Vec3f center{0};
+    Vec3f halfExtents{0.5f};
+
+    bool operator==(const CustomBounds&) const = default;
+};
+
+struct BoundingBoxComponent {
+    std::variant<ModelBounds, CustomBounds> source{ModelBounds{}};
+
+    bool operator==(const BoundingBoxComponent&) const = default;
+};
+
 struct PointLightComponent {
     Vec3f color{1.0f};
     f32 intensity{1.0f};
@@ -62,10 +81,15 @@ Result<void> details::validateComponent(const Transform& component);
 template <>
 Result<void> details::validateComponent(const ModelComponent& component);
 template <>
+Result<void> details::validateComponent(const BoundingBoxComponent& component);
+template <>
 Result<void> details::validateComponent(const PointLightComponent& component);
 template <>
 Result<void> details::validateComponent(
     const DirectionalLightComponent& component
 );
+
+template <>
+void details::completeComponentAddition<ModelComponent>(EntityWriter& writer);
 
 }  // namespace sl

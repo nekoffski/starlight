@@ -1,4 +1,4 @@
-#include "SceneComponentPersistence.hh"
+#include "SceneEntitySerializer.hh"
 
 #include <algorithm>
 #include <iterator>
@@ -21,16 +21,16 @@ struct PendingModel {
 };
 
 // Resolve references only after validating every entity and the resource graph.
-struct ResourceBindings {
+struct EntityRestoreContext {
     const SceneResourceDescriptions& descriptions;
-    std::vector<PendingModel> models;
+    std::vector<PendingModel> pendingModels;
     i64 version;
 };
 
 struct ComponentRule {
     Str key;
     std::type_index type;
-    Result<void> (*read)(const SceneField&, Entity, ResourceBindings&);
+    Result<void> (*read)(const SceneField&, Entity, EntityRestoreContext&);
     Result<SceneValue> (*write)(EntityView, const SceneResources&);
 
     template <class T, auto readValue, auto writeValue>
@@ -43,8 +43,8 @@ ComponentRule ComponentRule::make(Str key) {
         .key = std::move(key),
         .type = typeid(T),
         .read = [](const SceneField& field, Entity entity,
-                   ResourceBindings& pending) -> Result<void> {
-            Result<T> value = readValue(field, pending.version);
+                   EntityRestoreContext& context) -> Result<void> {
+            Result<T> value = readValue(field, context.version);
             if (not value) {
                 return Error::unexpected(value.error());
             }
@@ -91,6 +91,36 @@ const ComponentRule rules[] = {
                 {"entityToWorld", SceneField::encode(transform.entityToWorld())}
             };
         }>("transform"),
+    ComponentRule::make<
+        BoundingBoxComponent,
+        [](const SceneField& field, i64) -> Result<BoundingBoxComponent> {
+            const auto source = field["source"].text();
+            if (source == "model") {
+                field.rejectUnknownFields({"source"});
+                return BoundingBoxComponent{};
+            }
+            if (source == "custom") {
+                field.rejectUnknownFields({"source", "center", "halfExtents"});
+                return BoundingBoxComponent{CustomBounds{
+                    .center = field["center"].vec3(),
+                    .halfExtents = field["halfExtents"].vec3()
+                }};
+            }
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument, "Unknown bounding box source"
+            );
+        },
+        [](const BoundingBoxComponent& component) {
+            if (const auto* box =
+                    std::get_if<CustomBounds>(&component.source)) {
+                return SceneObject{
+                    {"source", Str{"custom"}},
+                    {"center", SceneField::encode(box->center)},
+                    {"halfExtents", SceneField::encode(box->halfExtents)}
+                };
+            }
+            return SceneObject{{"source", Str{"model"}}};
+        }>("boundingBox"),
     ComponentRule::make<
         PointLightComponent,
         [](const SceneField& field, i64) {
@@ -149,16 +179,18 @@ const ComponentRule rules[] = {
     {.key = "model",
      .type = typeid(ModelComponent),
      .read = [](const SceneField& field, Entity entity,
-                ResourceBindings& pending) -> Result<void> {
+                EntityRestoreContext& context) -> Result<void> {
          auto key = field.text();
-         const auto it = pending.descriptions.find(key);
-         if (it == pending.descriptions.end() ||
+         const auto it = context.descriptions.find(key);
+         if (it == context.descriptions.end() ||
              SceneResources::isSkybox(it->second)) {
              return Error::unexpected(
                  kc::ErrorCode::invalidArgument, "Unknown model '{}'", key
              );
          }
-         pending.models.push_back({.entity = entity, .key = std::move(key)});
+         context.pendingModels.push_back(
+             {.entity = entity, .key = std::move(key)}
+         );
          return {};
      },
      .write = [](EntityView entity,
@@ -169,12 +201,12 @@ const ComponentRule rules[] = {
 
 }  // namespace
 
-Result<void> SceneComponentPersistence::restoreEntities(
+Result<void> SceneEntitySerializer::restore(
     Scene& scene, const SceneResourceLoader* loader,
     SceneResourceDescriptions resources, const SceneArray& entities, i64 version
 ) {
-    ResourceBindings pending{
-        .descriptions = resources, .models = {}, .version = version
+    EntityRestoreContext context{
+        .descriptions = resources, .pendingModels = {}, .version = version
     };
     for (size_t i = 0; i < entities.size(); ++i) {
         Result<void> status;
@@ -196,7 +228,7 @@ Result<void> SceneComponentPersistence::restoreEntities(
                 field.fail("Unknown component");
                 return status;
             }
-            if (auto r = rule->read(field, *entity, pending); not r) {
+            if (auto r = rule->read(field, *entity, context); not r) {
                 field.fail(r.error().message());
             }
             if (not status) {
@@ -225,7 +257,7 @@ Result<void> SceneComponentPersistence::restoreEntities(
         return r;
     }
 
-    for (const auto& binding : pending.models) {
+    for (const auto& binding : context.pendingModels) {
         const auto model = scene.resources().model(binding.key);
         if (not model) {
             return Error::unexpected(model.error());
@@ -237,9 +269,7 @@ Result<void> SceneComponentPersistence::restoreEntities(
     return {};
 }
 
-Result<SceneArray> SceneComponentPersistence::captureEntities(
-    const Scene& scene
-) {
+Result<SceneArray> SceneEntitySerializer::capture(const Scene& scene) {
     SceneArray entities;
     for (const auto& entity : scene.entitiesWith<>()) {
         SceneObject components;

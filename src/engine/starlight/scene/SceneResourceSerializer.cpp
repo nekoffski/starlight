@@ -1,4 +1,4 @@
-#include "SceneResourceFields.hh"
+#include "SceneResourceSerializer.hh"
 
 #include <algorithm>
 #include <array>
@@ -25,7 +25,9 @@ constexpr std::array primitiveKinds{
 
 }  // namespace
 
-SceneResourceDescriptions SceneResourceFields::read(const SceneField& field) {
+SceneResourceDescriptions SceneResourceSerializer::read(
+    const SceneField& field
+) {
     SceneResourceDescriptions result;
     for (const auto& [key, value] : field.object()) {
         const auto item = field.child(value, key);
@@ -102,7 +104,7 @@ SceneResourceDescriptions SceneResourceFields::read(const SceneField& field) {
     return result;
 }
 
-SceneObject SceneResourceFields::write(
+SceneObject SceneResourceSerializer::write(
     const SceneResourceDescriptions& descriptions
 ) {
     SceneObject result;

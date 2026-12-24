@@ -29,6 +29,8 @@ class AssetSystem : public kc::NonCopyable, public kc::NonMovable {
         const AssetLookup& lookup, const AssetGuid& guid
     );
     Result<SamplerRef> createSampler(const SamplerDescription& description);
+    // Bounds validation completes before submitting the geometry upload.
+    // Renderer failures are reported through the returned reference.
     Result<GeometryRef> createGeometry(const GeometryData& data);
 
     Result<ModelRef> loadModel(

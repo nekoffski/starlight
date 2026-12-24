@@ -1,6 +1,6 @@
 #pragma once
 
-#include "SceneAssetLoading.hh"
+#include "SceneAssetLoadContext.hh"
 #include "models/ModelSource.hh"
 #include "starlight/asset/AssetGuid.hh"
 #include "starlight/core/Error.hh"
@@ -17,10 +17,10 @@ struct ModelResourceCandidate {
 
 // Resolves editor model sources against the scene's registered resources.
 // The scene session decides when to publish a candidate and edit an entity.
-class SceneModelResources final {
+class SceneModelResolver final {
    public:
-    explicit SceneModelResources(const SceneAssetLoading& loading)
-        : m_loading(loading) {}
+    explicit SceneModelResolver(const SceneAssetLoadContext& loadContext)
+        : m_loadContext(loadContext) {}
 
     Result<ModelResourceCandidate> prepare(
         const ModelSource& source, const SceneResources& resources
@@ -40,7 +40,7 @@ class SceneModelResources final {
         const SceneResources& resources, const SceneResource& description
     );
 
-    const SceneAssetLoading& m_loading;
+    const SceneAssetLoadContext& m_loadContext;
 };
 
 }  // namespace sl::editor

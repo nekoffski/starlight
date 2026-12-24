@@ -5,6 +5,8 @@
 
 namespace sl {
 
+enum class PrimitiveTopology { triangles, lines };
+
 struct IndexRange {
     u32 firstIndex{0};
     u32 indexCount{0};

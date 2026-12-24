@@ -100,10 +100,14 @@ class ReadbackSurface final : public MetalRenderSurfaceProvider {
     ModelReadbackLayer* m_layer;
 };
 
+struct ReadbackOptions {
+    std::function<Result<void>()> afterAcceptance;
+    Opt<EntityView> selection;
+};
+
 Result<CapturedFrame> drawAndRead(
     Application& application, const Scene& scene, const ViewportCamera& camera,
-    const EditorRenderResources& resources,
-    const std::function<Result<void>()>& afterAcceptance = {}
+    const EditorRenderResources& resources, const ReadbackOptions& options = {}
 ) {
     auto* layer = [ModelReadbackLayer layer];
     layer.framebufferOnly = NO;
@@ -116,11 +120,13 @@ Result<CapturedFrame> drawAndRead(
     }
     const auto drawn = application.draw(
         *surface, extent, scene, camera.camera(),
-        {.clearColor = {0.025f, 0.045f, 0.075f, 1.0f}, .path = resources.path()}
+        {.clearColor = {0.025f, 0.045f, 0.075f, 1.0f},
+         .path = resources.path(),
+         .boundingBoxes = resources.boundingBoxOptions(options.selection)}
     );
     Result<void> edit;
-    if (drawn && *drawn == DrawOutcome::accepted && afterAcceptance) {
-        edit = afterAcceptance();
+    if (drawn && *drawn == DrawOutcome::accepted && options.afterAcceptance) {
+        edit = options.afterAcceptance();
     }
     // Detachment drains queued frames and waits for GPU completion.
     const auto detached = renderer.detachSurface(*surface);
@@ -217,7 +223,7 @@ TEST(ModelViewport, RendersAuthoredModelsAndTransformChanges) {
     ASSERT_TRUE(resources) << resources.error().message();
     SceneSession session{
         pointShadowNearPlane, config.renderer,
-        SceneAssetLoading{
+        SceneAssetLoadContext{
             application.assets(),
             [&catalog](const AssetGuid& guid, AssetKind expected) {
                 return catalog.resolve(guid, expected);
@@ -412,7 +418,7 @@ TEST(ModelViewport, ProjectSkyboxChangesBackgroundAndDiffuseLightingTogether) {
     ASSERT_TRUE(resources) << resources.error().message();
     SceneSession session{
         pointShadowNearPlane, config.renderer,
-        SceneAssetLoading{
+        SceneAssetLoadContext{
             application.assets(),
             [&catalog](const AssetGuid& guid, AssetKind expected) {
                 return catalog.resolve(guid, expected);
@@ -429,9 +435,10 @@ TEST(ModelViewport, ProjectSkyboxChangesBackgroundAndDiffuseLightingTogether) {
     }
     ASSERT_TRUE(clear) << clear.error().message();
     ASSERT_TRUE(session.setSkybox(warm->guid, session.revision()));
-    const auto warmFrame = drawAndRead(application, session.scene(), camera, *resources, [&] {
-        return session.setSkybox(cool->guid, session.revision());
-    });
+    const auto warmFrame =
+        drawAndRead(application, session.scene(), camera, *resources, {.afterAcceptance = [&] {
+                        return session.setSkybox(cool->guid, session.revision());
+                    }});
     ASSERT_TRUE(warmFrame) << warmFrame.error().message();
     const auto coolFrame = drawAndRead(application, session.scene(), camera, *resources);
     ASSERT_TRUE(coolFrame) << coolFrame.error().message();
@@ -530,9 +537,10 @@ TEST(ModelViewport, RenderSettingsChangeExposureAndBloomAcrossAcceptedFrames) {
 
     auto settings = resources->settings();
     settings.exposure = 0.125f;
-    const auto accepted = drawAndRead(application, scene, camera, *resources, [&] {
-        return resources->apply(settings);
-    });
+    const auto accepted =
+        drawAndRead(application, scene, camera, *resources, {.afterAcceptance = [&] {
+                        return resources->apply(settings);
+                    }});
     ASSERT_TRUE(accepted);
     EXPECT_EQ(accepted->differentPixels(*baseline), 0u);
     const auto dark = draw();
@@ -577,6 +585,102 @@ TEST(ModelViewport, RenderSettingsChangeExposureAndBloomAcrossAcceptedFrames) {
     EXPECT_EQ(restored->differentPixels(*glow), 0u);
 }
 
+TEST(ModelViewport, DrawsBoundingBoxesInBothOutputModes) {
+    constexpr size_t minimumLinePixels = 30;
+
+    id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+    if (not device || not[device supportsFamily:MTLGPUFamilyMetal3]) {
+        GTEST_SKIP() << "A Metal 3 device is required";
+    }
+    Config config;
+    config.paths.assets = kc::Path{SL_EDITOR_TEST_ASSET_DIR};
+    Application application{config};
+    auto resources = EditorRenderResources::create(
+        application.assets(), test::testModelShader, ForwardPointShadowSettings{}.nearPlane
+    );
+    ASSERT_TRUE(resources) << resources.error().message();
+
+    Scene scene;
+    const auto entity = scene.createEntity();
+    ASSERT_TRUE(entity);
+    ASSERT_TRUE(entity->add<Transform>());
+    ASSERT_TRUE(entity->add<BoundingBoxComponent>(CustomBounds{}));
+    const ViewportCamera camera;
+    const auto baseline = drawAndRead(application, scene, camera, *resources);
+    if (not baseline && baseline.error().code() == ErrorCode::renderSurfaceNotDrawable) {
+        GTEST_SKIP() << baseline.error().message();
+    }
+    ASSERT_TRUE(baseline) << baseline.error().message();
+
+    auto batch = SceneResourceLoader{application.assets()}.load(
+        {{"occluder",
+          PrimitiveResource{
+              .shape = PrimitiveShape::cube, .name = "Occluder", .shader = test::testModelShader
+          }}},
+        scene.resources()
+    );
+    ASSERT_TRUE(batch) << batch.error().message();
+    ASSERT_TRUE(scene.addResources(std::move(*batch)));
+    const auto model = scene.resources().model("occluder");
+    ASSERT_TRUE(model);
+
+    for (bool hdr : {true, false}) {
+        auto settings = resources->settings();
+        settings.hdrEnabled = hdr;
+        settings.boundingBoxesEnabled = false;
+        ASSERT_TRUE(resources->apply(settings));
+        const auto off = drawAndRead(application, scene, camera, *resources);
+        ASSERT_TRUE(off) << off.error().message();
+
+        settings.boundingBoxesEnabled = true;
+        ASSERT_TRUE(resources->apply(settings));
+        const auto on = drawAndRead(application, scene, camera, *resources);
+        ASSERT_TRUE(on) << on.error().message();
+        EXPECT_GT(on->differentPixels(*off), minimumLinePixels);
+
+        const auto selected = drawAndRead(
+            application, scene, camera, *resources, {.selection = entity->asReadOnly()}
+        );
+        ASSERT_TRUE(selected) << selected.error().message();
+        EXPECT_GT(selected->differentPixels(*on), minimumLinePixels);
+
+        if (hdr) {
+            auto adjusted = settings;
+            adjusted.exposure = 2.0f;
+            adjusted.bloomEnabled = true;
+            adjusted.shadowsEnabled = false;
+            ASSERT_TRUE(resources->apply(adjusted));
+            const auto postProcessed = drawAndRead(application, scene, camera, *resources);
+            ASSERT_TRUE(postProcessed) << postProcessed.error().message();
+            size_t linePixels = 0;
+            for (size_t i = 0; i < on->pixels.size(); ++i) {
+                if (on->pixels[i] != off->pixels[i]) {
+                    ++linePixels;
+                    EXPECT_EQ(postProcessed->pixels[i], on->pixels[i]);
+                }
+            }
+            EXPECT_GT(linePixels, minimumLinePixels);
+            ASSERT_TRUE(resources->apply(settings));
+        }
+
+        ASSERT_TRUE(entity->add<ModelComponent>(*model));
+        ASSERT_TRUE(entity->set(BoundingBoxComponent{CustomBounds{{0, 0, 0}, Vec3f{0.1f}}}));
+        settings.boundingBoxesEnabled = false;
+        ASSERT_TRUE(resources->apply(settings));
+        const auto opaque = drawAndRead(application, scene, camera, *resources);
+        ASSERT_TRUE(opaque) << opaque.error().message();
+
+        settings.boundingBoxesEnabled = true;
+        ASSERT_TRUE(resources->apply(settings));
+        const auto hidden = drawAndRead(application, scene, camera, *resources);
+        ASSERT_TRUE(hidden) << hidden.error().message();
+        EXPECT_EQ(hidden->differentPixels(*opaque), 0u);
+
+        ASSERT_TRUE(entity->remove<ModelComponent>());
+        ASSERT_TRUE(entity->set(BoundingBoxComponent{CustomBounds{}}));
+    }
+}
+
 TEST(ModelViewport, BuiltinModelsCastPointLightShadows) {
     constexpr size_t minimumShadowPixels = 50;
     constexpr size_t minimumStableLitPixels = 100;
@@ -610,7 +714,7 @@ TEST(ModelViewport, BuiltinModelsCastPointLightShadows) {
     ProjectAssets catalog{kc::Path{project->rootDirectory().toStdString()}};
     SceneSession session{
         pointShadowNearPlane, config.renderer,
-        SceneAssetLoading{application.assets(), {}, test::testModelShader}
+        SceneAssetLoadContext{application.assets(), {}, test::testModelShader}
     };
     SceneDocument document(*project, scenes, session, SceneSerializer{application.assets()});
 

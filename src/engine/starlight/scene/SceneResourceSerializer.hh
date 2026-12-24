@@ -9,7 +9,7 @@ namespace sl::details {
 
 class SceneField;
 
-class SceneResourceFields : public kc::StaticClass {
+class SceneResourceSerializer : public kc::StaticClass {
    public:
     static SceneResourceDescriptions read(const SceneField& field);
     static SceneObject write(const SceneResourceDescriptions& descriptions);

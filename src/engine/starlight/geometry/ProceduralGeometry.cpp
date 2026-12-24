@@ -71,6 +71,34 @@ GeometryData ProceduralGeometry::cube() {
     return builder.build();
 }
 
+GeometryData ProceduralGeometry::wireCube() {
+    constexpr u32 axisCount = Vec3f::length();
+    constexpr u32 cornerCount = 1u << axisCount;
+    constexpr f32 halfSize = 0.5f;
+
+    GeometryDataBuilder<Vertex3> builder;
+    for (u32 corner = 0; corner < cornerCount; ++corner) {
+        const Vec3f position{
+            corner & 1u ? halfSize : -halfSize,
+            corner & 2u ? halfSize : -halfSize,
+            corner & 4u ? halfSize : -halfSize,
+        };
+        builder.addVertex(position, Vec3f{0}, Vec2f{0});
+
+        // Connect each unset axis bit once to enumerate the twelve edges.
+        for (u32 axis = 0; axis < axisCount; ++axis) {
+            const u32 bit = 1u << axis;
+            if (not(corner & bit)) {
+                builder.addIndex(corner).addIndex(corner | bit);
+            }
+        }
+    }
+
+    auto data = builder.build();
+    data.topology = PrimitiveTopology::lines;
+    return data;
+}
+
 GeometryData ProceduralGeometry::sphere() {
     constexpr u32 rings = 48;
     constexpr u32 segments = 64;

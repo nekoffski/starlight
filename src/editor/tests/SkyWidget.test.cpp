@@ -75,7 +75,7 @@ class SceneSkyboxes : public testing::Test {
         return files.writeFile(path("assets/" + name), hdr);
     }
 
-    SceneAssetLoading loading() {
+    SceneAssetLoadContext assetLoadContext() {
         return {
             *assets,
             [this](const AssetGuid& guid, AssetKind expected) {
@@ -87,7 +87,7 @@ class SceneSkyboxes : public testing::Test {
 };
 
 TEST_F(SceneSkyboxes, CommitsOneEditAndRetiresOnlyDisplacedPanoramas) {
-    auto parameters = loading();
+    auto parameters = assetLoadContext();
     SceneSession session{nearPlane, {}, parameters};
     SceneDocument document(
         *project, *scenes, session, SceneSerializer{*assets, parameters.lookup}
@@ -169,7 +169,7 @@ TEST_F(SceneSkyboxes, RejectsIncompatibleShaderAndSceneChangesDuringLookup) {
         )
     );
     SceneSession* current = nullptr;
-    auto parameters = loading();
+    auto parameters = assetLoadContext();
     bool editInLookup = false;
     const auto lookup = parameters.lookup;
     parameters.lookup = [&](const AssetGuid& guid, AssetKind expected) {
@@ -205,7 +205,7 @@ using SkyWidgetTest = SceneSkyboxes;
 TEST_F(SkyWidgetTest, FiltersPickerAndPreservesCancelAndSelection) {
     ASSERT_TRUE(files.touch(path("assets/model.glb")));
     catalog->refresh();
-    SceneSession session{nearPlane, {}, loading()};
+    SceneSession session{nearPlane, {}, assetLoadContext()};
     SkyWidget panel{session, *catalog};
     panel.resize(230, 160);
     panel.show();
@@ -267,7 +267,7 @@ TEST_F(SkyWidgetTest, FiltersPickerAndPreservesCancelAndSelection) {
 }
 
 TEST_F(SkyWidgetTest, RejectsStalePickerAndCanRetry) {
-    SceneSession session{nearPlane, {}, loading()};
+    SceneSession session{nearPlane, {}, assetLoadContext()};
     SkyWidget panel{session, *catalog};
     panel.resize(230, 160);
     panel.show();
