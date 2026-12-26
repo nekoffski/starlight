@@ -4,21 +4,22 @@ Use C++23 and follow the conventions of the subsystem you are editing. Match an 
 
 ## Formatting and files
 
-- Use the repository's [`.clang-format`](../../.clang-format) and format the files you change. Keep braces on control-flow bodies. Use `clang-format --dry-run --Werror <file>` to check a focused scope, or `make fmt-check` to check existing tracked and non-ignored untracked C++ and Objective-C++ files.
-- Separate distinct steps within a function with a single blank line. Keep statements that serve the same purpose together. In a widget constructor, group each control's setup together and separate the layout, control groups, signal connections and initial refresh. Check these boundaries after formatting because clang-format cannot infer them.
+- Use the repository's [`.clang-format`](../../.clang-format) and format the files you change. Keep braces on control-flow bodies. Run clang-format in dry-run mode with warnings treated as errors for a focused check. Use `make fmt-check` for all tracked and non-ignored untracked C++ and Objective-C++ files.
+- Separate distinct steps within a function with one blank line. Group statements by purpose. Keep initialization, composition, event wiring and initial refresh in distinct groups when constructing widgets. Review the grouping after formatting.
 - Register new compiled sources in the owning CMake target.
-- Use `#pragma once`. Put the matching header first in its `.cpp`, then follow the file's include grouping. Give headers their own dependencies and forward-declare a type when a declaration only needs an incomplete type. Include dependencies used directly by the implementation in the `.cpp`. For example, a function that creates a `QMap` should include `<QMap>` even if a widget header happens to expose it.
+- Use `#pragma once`. Include the matching header first in its implementation file, then follow the local include grouping. Include each direct dependency in the file that uses it. Forward-declare a type when an incomplete declaration suffices. Avoid relying on transitive includes.
 - Keep engine code in `sl`, demo code in `sl::sandbox`, and editor code in `sl::editor`. Use an unnamed namespace for file-local constants and free helpers with no natural owning type.
 
 ## Filesystem access
 
 - Use [`kc::Path` and `kc::FileSystem`](../../external/kcore/include/kcore/io/FileSystem.hh) for paths and filesystem operations in production code and tests. Convert framework strings at the boundary. Keep raw filesystem APIs, including `std::filesystem` and file streams, out of Starlight code.
-- Check wrapper results and preserve the operation's guarantees. For example, use `kc::FileMode::createNew` when a write must fail if the file exists. If a capability is missing, address it through kcore.
+- Check filesystem results and choose operations that enforce the required creation, replacement and failure guarantees. Add missing filesystem capabilities to kcore.
 
 ## Expressions and control flow
 
 - Use `not` for logical negation. Keep `!=` for inequality.
-- Extract long `if` conditions into named `const bool` values that explain the decision. Keep simple checks inline. Preserve short-circuit evaluation when later checks depend on earlier ones.
+- Name intermediate values when a calculation, nested call or conditional makes a statement hard to read. Compute complex field values and arguments before the call. Keep aggregate initializers easy to scan, give each value a name that conveys its purpose and preserve short-circuit evaluation. Keep simple expressions inline.
+- Use `constexpr` whenever possible for variables, functions and constructors that support constant evaluation. Use `static_assert` to verify compile-time behavior when it forms part of the contract.
 - Avoid magic constants. Derive counts and sizes from their source when possible. Otherwise, define a named constant beside the contract it describes and reuse it across callers and tests.
 
 ## Function structure
@@ -30,44 +31,48 @@ Use C++23 and follow the conventions of the subsystem you are editing. Match an 
 
 ## Comments
 
-- Comment complex algorithms and non-obvious blocks where they are implemented. Explain the approach, the assumption it relies on, or why a particular order or calculation matters. In the HDR panorama loader, the comment on subtracting the sampled basis mean explains how it preserves uniform light on a coarse grid.
-- Add a short comment at a class or method declaration when its purpose or behavior needs context. Explain the guarantee a caller needs, such as how long a borrow lasts, which thread owns the object, or when deferred work completes.
+- Comment complex algorithms and non-obvious blocks where they are implemented. Explain the assumptions, ordering constraints and reasoning behind calculations that affect correctness.
+- Document caller-visible guarantees at the declaration when the interface needs context. State relevant lifetime, thread ownership and completion guarantees.
 - Keep comments focused on the reason, constraint, or guarantee that a reader needs. Update them when the relevant behavior changes.
 
 ## Types and interfaces
 
-- Use the types the API already speaks. Engine interfaces use types such as `u32`, `f32`, `Opt<T>`, and `Vec3f` where their width or meaning matters. Preserve the types expected by standard-library and platform APIs at their boundaries.
+- Match the surrounding API's types and use the engine's established aliases where width or domain meaning matters. Preserve standard-library and platform types at their boundaries.
 - Use Starlight's math type aliases from [`Math.hh`](../../src/engine/starlight/math/Math.hh) for concrete vector, matrix, and quaternion types. Add a matching alias when a required dimension or scalar type is missing. Spell underlying library types directly where needed to define aliases or generic math templates.
+- Always mark constructors that take arguments `explicit`, including private and multi-argument constructors. Use direct initialization at call sites.
 - Use input structs for functions and methods with complex parameter lists, especially when several related values, repeated types, or options make positional arguments difficult to understand. Group inputs by their domain meaning and use designated initializers at call sites to make each value's purpose explicit. Keep required inputs and their ownership and lifetime guarantees clear.
-- Give plain data descriptions meaningful member defaults and use designated initializers where field names clarify a call. `ColorAttachment` and `PointLight` are examples. Use a checked factory when callers need a validated object. `Model::create` checks nodes before constructing a model.
-- Use `enum class` for named modes and `std::variant` for alternatives with different payloads. `GltfMaterialMode` names import modes, and `SceneBackground` represents distinct background types.
-- Before choosing `Opt<T>`, ask what an empty value means. Use it for genuine absence, such as a pass with no depth attachment. If empty means “use another mode,” name that alternative explicitly. Keep mode-specific data in the corresponding variant alternative so callers cannot combine incompatible fields. For example, `DepthDestination` distinguishes `ScalarDepth` from `DepthArrayElement`. Only the latter carries an index and count.
+- Give plain data descriptions meaningful member defaults and use designated initializers where field names clarify a call. Use a checked factory to validate required invariants before construction.
+- Use `enum class` for named modes and `std::variant` for alternatives with distinct payloads.
+- Use `Opt<T>` for genuine absence. Name alternative modes explicitly and keep mode-specific data with the corresponding alternative to prevent invalid combinations.
+- Prefer default arguments whenever the default can be expressed at the declaration. When the default depends on instance state or another argument, use an overload that computes the value and delegates to the overload that takes it explicitly. Never use an `Opt<T>` parameter to select a default.
+- Never use output or input/output parameters. Return computed values by value. For multiple related outputs, return a named value type with meaningful fields.
+- Do not return `Result<Opt<T>>` or an equivalent nested result and optional. It forces callers to unwrap twice to reach the value. Use `Opt<T>` when a miss is the only empty outcome. When a query can also fail, separate fallible preparation from lookup or return `Result<void>` from the operation that applies the outcome. Keep a successful miss distinct from an error. Avoid adding a wrapper solely to hide the nesting.
 - Make mutability visible with `const`. Use a value when a call takes ownership of an object it can move into place, a `const` reference for a read-only object borrow, and `std::span<const T>` for a read-only contiguous range. Use `auto` where the initializer makes the type clear or its spelling adds no useful information.
-- Constrain templates where callers need to satisfy a specific interface. `GeometryVertex` checks that the vertex type is trivially copyable and provides the layout required by `GeometryDataBuilder`.
+- Use concepts to express the operations and type properties that a template requires from its arguments.
 
 ## Static helpers and factories
 
 - Put a stateless operation on the type that owns its contract. Use a private `static` member when it is an implementation detail of that type.
-- Group related stateless operations declared in a header as public static members of their owning type. When there is no existing owner, use a focused type derived from `kc::StaticClass`, as `ProceduralGeometry` does. This rule also applies to internal headers and declarations in a `details` namespace.
+- Group related stateless operations declared in a header as public static members of their owning type. When there is no existing owner, use a focused type derived from `kc::StaticClass`. Apply this rule to internal headers and declarations in a `details` namespace.
 - Call static helpers through their owning type.
-- Use a free function when the calling convention needs a non-member, such as an ADL customization point. Keep file-local helpers with no natural owner in an unnamed namespace.
+- Use a free function when the calling convention requires a non-member. Keep file-local helpers with no natural owner in an unnamed namespace.
 - Follow the [factory and helper naming rules](naming.md#factories-and-helpers).
 
 ## Ownership and lifetime
 
-- Use RAII and the API's existing ownership types. Use `std::unique_ptr` for exclusive heap ownership and shared references such as `ModelRef` where callers share immutable data. In the Qt editor, follow parent ownership for widgets and use a receiver or context object for callbacks that borrow them.
-- Prefer automatic storage when heap allocation is unnecessary. Use `std::make_unique` and `std::make_shared` to construct smart pointers. Return the factory expression directly when the return type can be constructed implicitly, including a conversion from a derived smart pointer to a base smart pointer or a wrapping `Result<T>`. Avoid redundant smart-pointer constructors and use `new` only when the ownership contract or an API requires it.
-- Use references for required borrows. Use raw pointers only when necessary, such as nullable non-owning borrows, Qt parent-owned objects, or platform API interoperability. Use RAII ownership types for objects whose lifetime Starlight owns.
+- Use RAII and the existing ownership types of the API. Use `std::unique_ptr` for exclusive heap ownership and shared references for shared immutable data. In the Qt editor, follow parent ownership for widgets and use a receiver or context object for callbacks that borrow them.
+- Prefer automatic storage when heap allocation is unnecessary. Use `std::make_unique` and `std::make_shared` to construct smart pointers. Return the factory expression directly when the return type supports implicit conversion. Avoid redundant smart-pointer constructors and use `new` only when the ownership contract or an API requires it.
+- Use references for required borrows. Reserve raw pointers for nullable borrows and APIs that require pointer semantics. Use RAII ownership types for objects whose lifetime Starlight owns.
 - Treat references, borrowed pointers, `std::span`, and `std::string_view` as views. Before storing a view or capturing it in deferred work, identify its owner and verify that the owner outlives every use. Give deferred work owned values when the caller's lifetime is too short.
 - Respect thread affinity. Keep access to thread-affine objects on their owning thread, including destruction when the type requires it. Follow the existing synchronization and dispatch rules when crossing threads.
 
 ## Errors and state changes
 
-- Keep Starlight error reporting exception-free. Return `sl::Result<T>` for recoverable failures. Create a failure with `Error::unexpected(code, message)`. Use an existing `kc::ErrorCode` for common errors such as `invalidArgument`, and an existing `sl::ErrorCode` for engine-specific errors. Say what input was invalid or what operation failed.
-- Check a result before accessing its value. Return it directly when the result types match. When they differ, forward the failure with `Error::unexpected(result.error())` to preserve the original error. Use `{}` for a successful `Result<void>`.
-- Do not store `Result<T>` or `Error` in object state unless the object's contract requires retaining an operation outcome. Handle or propagate errors when they occur and store the validated value. When a failure needs to remain observable after the operation returns, such as asynchronous asset creation or staged edits, document why it must be retained and how long it remains valid.
-- Use `log::expect` for internal invariants such as engine-thread affinity. Keep `kc::unwrap` at deliberate fail-fast call sites such as sandbox setup. Where a dependency throws, preserve the existing boundary that translates the specific exception into the project's error type.
-- Validate caller-supplied data before indexing, narrowing, or publishing state. Preserve the state the API promises to leave intact on failure. The entity registry, for example, stages component edits and publishes them on commit.
+- Keep Starlight error reporting exception-free. Return `sl::Result<T>` for recoverable failures. Construct failures with `Error::unexpected`. Use existing `kc::ErrorCode` values for common errors and `sl::ErrorCode` values for engine-specific errors. Identify the invalid input or failed operation.
+- Check a result before accessing its value. Return it directly when the result types match. When they differ, forward the original error with `Error::unexpected`. Return `{}` for a successful `Result<void>`.
+- Handle or propagate errors when they occur and store the validated value. Store `Result<T>` or `Error` in object state only when the contract requires retaining an operation outcome. Document the reason and the lifetime of the retained outcome.
+- Use `log::expect` for internal invariants. Reserve `kc::unwrap` for deliberate fail-fast operations. Translate dependency exceptions at the established error boundary.
+- Validate caller-supplied data before indexing, narrowing or publishing state. Stage related changes together when the operation guarantees atomicity. Preserve the state the API promises to leave intact on failure.
 
 ## Tests and verification
 
