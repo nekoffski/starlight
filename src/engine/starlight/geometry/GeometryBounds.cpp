@@ -4,9 +4,14 @@
 #include <cstddef>
 #include <cstring>
 
+#include "IndexedPositions.hh"
+
 namespace sl {
 
-Result<BoundingBox> GeometryBounds::calculate(const GeometryData& data) {
+namespace {
+
+template <typename Visit>
+Result<BoundingBox> calculateBounds(const GeometryData& data, Visit visit) {
     const auto& layout = data.vertexLayout;
     if (const auto valid = validateVertexLayout(layout); not valid) {
         return Error::unexpected(valid.error());
@@ -63,9 +68,43 @@ Result<BoundingBox> GeometryBounds::calculate(const GeometryData& data) {
                 "Geometry position must be finite"
             );
         }
+        visit(index, point);
         bounds = bounds.united({point, point});
     }
     return bounds;
+}
+
+}  // namespace
+
+Result<BoundingBox> GeometryBounds::calculate(const GeometryData& data) {
+    return calculateBounds(data, [](u32, Vec3f) {});
+}
+
+Result<IndexedPositions> IndexedPositions::create(const GeometryData& data) {
+    const auto range = IndexRange::resolve(
+        data.topology, data.indexCount, IndexRange{0, data.indexCount}
+    );
+    if (not range) {
+        return Error::unexpected(range.error());
+    }
+
+    IndexedPositions result;
+    result.m_topology = data.topology;
+    const auto box = calculateBounds(data, [&](u32 index, Vec3f point) {
+        // Allocate only after validating the byte counts and the first
+        // reference.
+        if (result.m_indices.empty()) {
+            result.m_positions.resize(data.vertexCount);
+            result.m_indices.reserve(data.indexCount);
+        }
+        result.m_positions[index] = point;
+        result.m_indices.push_back(index);
+    });
+    if (not box) {
+        return Error::unexpected(box.error());
+    }
+    result.m_bounds = *box;
+    return result;
 }
 
 }  // namespace sl

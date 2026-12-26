@@ -8,6 +8,31 @@
 namespace sl::editor {
 namespace {
 
+TEST(ViewportCamera, ProjectsPickedEndpointsBackToTheDrawablePixel) {
+    ViewportCamera camera;
+    ASSERT_TRUE(camera.pan({50, 20}, 500));
+    ASSERT_TRUE(camera.orbit({31, -12}));
+    ASSERT_TRUE(camera.zoom(2));
+    EXPECT_FALSE(camera.pickSegment({1, 0}, {800, 600}));
+    EXPECT_FALSE(camera.pickSegment({0, 0}, {0, 600}));
+
+    for (const Vec2u size :
+         {Vec2u{801, 600}, Vec2u{1602, 1200}, Vec2u{720, 1280}}) {
+        const Vec2f position{0.25f, 0.75f};
+        const auto ray = camera.pickSegment(position, size);
+        ASSERT_TRUE(ray);
+        const auto matrices = camera.camera().matrices(f32(size.x) / size.y);
+        ASSERT_TRUE(matrices);
+        const auto pixel = glm::floor(position * Vec2f{size}) + 0.5f;
+        for (const auto& point : {ray->start, ray->end}) {
+            const auto clip = matrices->worldToClip() * Vec4f{point, 1};
+            EXPECT_NEAR((1 + clip.x / clip.w) * size.x / 2, pixel.x, 0.05f);
+            EXPECT_NEAR((1 - clip.y / clip.w) * size.y / 2, pixel.y, 0.05f);
+            EXPECT_NEAR(clip.z / clip.w, point == ray->start ? 0 : 1, 0.001f);
+        }
+    }
+}
+
 TEST(ViewportCamera, InitiallyFramesAUnitCubeAtTheOrigin) {
     ViewportCamera viewport;
     const auto matrices = viewport.camera().matrices(1.25f);

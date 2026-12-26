@@ -19,6 +19,7 @@ add_executable(starlight-editor-workspace-tests
     "SceneSession.test.cpp"
     # -- viewport
     "ViewportCamera.test.cpp"
+    "ViewportPicker.test.cpp"
     # -- workspace
     "AssetsWidget.test.cpp"
     "SkyWidget.test.cpp"

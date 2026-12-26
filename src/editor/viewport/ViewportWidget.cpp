@@ -1,10 +1,12 @@
 #include "ViewportWidget.hh"
 
+#include <QApplication>
 #include <QMouseEvent>
 #include <QPlatformSurfaceEvent>
 #include <QWindow>
 
 #include "EditorRenderResources.hh"
+#include "ViewportPicker.hh"
 #include "scene/SceneSession.hh"
 #include "starlight/app/Application.hh"
 
@@ -18,7 +20,7 @@ constexpr f32 scrollPixelsPerStep = 48.0f;
 }  // namespace
 
 ViewportWidget::ViewportWidget(
-    Application& app, const SceneSession& session,
+    Application& app, SceneSession& session,
     const EditorRenderResources* resources, QWidget* parent
 )
     : QWidget(parent),
@@ -55,18 +57,23 @@ void ViewportWidget::drawFrame() {
         reportError(target.error());
         return;
     }
-    if (not *target) {
+    const auto& surface = *target;
+    if (not surface) {
         return;
     }
+
+    const auto path = m_resources ? m_resources->path() : nullptr;
+    Opt<BoundingBoxDrawOptions> boundingBoxes;
+    if (m_resources) {
+        boundingBoxes =
+            m_resources->boundingBoxOptions(m_session.selectedEntity());
+    }
     const auto result = m_app.draw(
-        (*target)->handle, (*target)->drawableSize, m_session.scene(),
+        surface->handle, surface->drawableSize, m_session.scene(),
         m_camera.camera(),
         {.clearColor = viewportClearColor,
-         .path = m_resources ? m_resources->path() : nullptr,
-         .boundingBoxes =
-             m_resources
-                 ? m_resources->boundingBoxOptions(m_session.selectedEntity())
-                 : Opt<BoundingBoxDrawOptions>{}}
+         .path = path,
+         .boundingBoxes = boundingBoxes}
     );
     if (not result) {
         reportError(result.error());
@@ -75,10 +82,29 @@ void ViewportWidget::drawFrame() {
     }
 }
 
+bool ViewportWidget::event(QEvent* event) {
+    switch (event->type()) {
+        case QEvent::Hide:
+        case QEvent::WindowDeactivate:
+        case QEvent::UngrabMouse:
+            m_gesture.reset();
+            break;
+        case QEvent::KeyPress:
+            if (m_gesture) {
+                m_gesture->canSelect = false;
+            }
+            break;
+        default:
+            break;
+    }
+    return QWidget::event(event);
+}
+
 bool ViewportWidget::eventFilter(QObject* watched, QEvent* event) {
     if (watched == m_nativeWindow && event->type() == QEvent::PlatformSurface &&
         static_cast<QPlatformSurfaceEvent*>(event)->surfaceEventType() ==
             QPlatformSurfaceEvent::SurfaceAboutToBeDestroyed) {
+        m_gesture.reset();
         if (const auto retired = m_surface.detach(); not retired) {
             reportError(retired.error());
         }
@@ -87,32 +113,99 @@ bool ViewportWidget::eventFilter(QObject* watched, QEvent* event) {
 }
 
 void ViewportWidget::mousePressEvent(QMouseEvent* event) {
-    if (event->button() == Qt::LeftButton) {
-        m_lastPointer = event->position();
-        event->accept();
-    } else {
+    if (event->button() != Qt::LeftButton) {
+        if (m_gesture) {
+            m_gesture->canSelect = false;
+        }
         QWidget::mousePressEvent(event);
-    }
-}
-
-void ViewportWidget::mouseMoveEvent(QMouseEvent* event) {
-    if (not event->buttons().testFlag(Qt::LeftButton)) {
-        QWidget::mouseMoveEvent(event);
         return;
     }
-    const auto movement = event->position() - m_lastPointer;
-    m_lastPointer = event->position();
-    const Vec2f delta{f32(movement.x()), f32(movement.y())};
-    const auto moved = event->modifiers().testFlag(Qt::ShiftModifier)
-                           ? m_camera.pan(delta, f32(height()))
-                           : m_camera.orbit(delta);
-    if (not moved) {
-        reportError(moved.error());
-    }
+    const bool plainPress = event->modifiers() == Qt::NoModifier &&
+                            event->buttons() == Qt::LeftButton;
+    m_gesture = Gesture{
+        .last = event->position(),
+        .revision = m_session.revision(),
+        .canSelect = plainPress,
+    };
     event->accept();
 }
 
+void ViewportWidget::mouseMoveEvent(QMouseEvent* event) {
+    if (not m_gesture || not event->buttons().testFlag(Qt::LeftButton)) {
+        m_gesture.reset();
+        QWidget::mouseMoveEvent(event);
+        return;
+    }
+
+    auto& gesture = *m_gesture;
+    if (event->modifiers() != Qt::NoModifier ||
+        event->buttons() != Qt::LeftButton) {
+        gesture.canSelect = false;
+    }
+    // Keep the original press as the anchor until the drag threshold is
+    // crossed.
+    const auto movement = event->position() - gesture.last;
+    event->accept();
+    const bool belowThreshold =
+        movement.manhattanLength() < QApplication::startDragDistance();
+    if (not gesture.dragging && belowThreshold) {
+        return;
+    }
+    gesture.dragging = true;
+    gesture.last = event->position();
+    const Vec2f delta{f32(movement.x()), f32(movement.y())};
+    const bool pan = event->modifiers().testFlag(Qt::ShiftModifier);
+    const auto moved =
+        pan ? m_camera.pan(delta, f32(height())) : m_camera.orbit(delta);
+    if (not moved) {
+        reportError(moved.error());
+    }
+}
+
+void ViewportWidget::mouseReleaseEvent(QMouseEvent* event) {
+    if (event->button() != Qt::LeftButton || not m_gesture) {
+        QWidget::mouseReleaseEvent(event);
+        return;
+    }
+    const auto gesture = *m_gesture;
+    m_gesture.reset();
+    event->accept();
+
+    const auto position = event->position();
+    const auto distance = (position - gesture.last).manhattanLength();
+    const bool withinClickDistance =
+        distance < QApplication::startDragDistance();
+    const bool plainRelease = event->buttons() == Qt::NoButton &&
+                              event->modifiers() == Qt::NoModifier;
+    const bool click = gesture.canSelect && not gesture.dragging &&
+                       plainRelease && withinClickDistance;
+    if (not click || gesture.revision != m_session.revision()) {
+        return;
+    }
+    if (size().isEmpty() || not QRectF(rect()).contains(position)) {
+        return;
+    }
+
+    const Vec2f normalizedPosition{
+        f32(position.x() / width()), f32(position.y() / height())
+    };
+    const auto pixels = size() * devicePixelRatioF();
+    const Vec2u drawableSize{u32(pixels.width()), u32(pixels.height())};
+    const auto segment = m_camera.pickSegment(normalizedPosition, drawableSize);
+    if (not segment) {
+        reportError(segment.error());
+        return;
+    }
+    if (const auto selected = ViewportPicker::selectAt(m_session, *segment);
+        not selected) {
+        reportError(selected.error());
+    }
+}
+
 void ViewportWidget::wheelEvent(QWheelEvent* event) {
+    if (m_gesture) {
+        m_gesture->canSelect = false;
+    }
     const auto steps = event->pixelDelta().isNull()
                            ? f32(event->angleDelta().y()) / wheelDeltaPerStep
                            : f32(event->pixelDelta().y()) / scrollPixelsPerStep;

@@ -155,7 +155,13 @@ Result<void> DrawListEncoder::encodeGroup(
             parametersBound = true;
         }
 
-        r = encodePrimitive(encoder, *primitive, draw.indexRange);
+        const auto indices =
+            draw.indexRange ? primitive->resolveIndexRange(*draw.indexRange)
+                            : primitive->resolveIndexRange();
+        if (not indices) {
+            return Error::unexpected(indices.error());
+        }
+        r = encodePrimitive(encoder, *primitive, *indices);
         if (not r) {
             return r;
         }
@@ -165,8 +171,7 @@ Result<void> DrawListEncoder::encodeGroup(
 }
 
 Result<void> DrawListEncoder::encodePrimitive(
-    RenderPassEncoder& encoder, const Primitive& primitive,
-    const Opt<IndexRange>& indexRange
+    RenderPassEncoder& encoder, const Primitive& primitive, IndexRange indices
 ) {
     const auto bindVertexBuffer = [&] {
         return encoder.setVertexBuffer({
@@ -181,10 +186,7 @@ Result<void> DrawListEncoder::encodePrimitive(
         });
     };
 
-    const auto resolveIndices = [&] {
-        return primitive.resolveIndexRange(indexRange);
-    };
-    const auto drawIndices = [&](const IndexRange& indices) {
+    const auto drawIndices = [&] {
         return encoder.drawIndexed({
             .indexCount = indices.indexCount,
             .firstIndex = indices.firstIndex,
@@ -194,7 +196,6 @@ Result<void> DrawListEncoder::encodePrimitive(
 
     return kc::startPipeline(bindVertexBuffer)
         .then(bindIndexBuffer)
-        .then(resolveIndices)
         .then(drawIndices)
         .result();
 }

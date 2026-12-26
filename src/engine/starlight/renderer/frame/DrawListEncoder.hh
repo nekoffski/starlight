@@ -40,7 +40,7 @@ class DrawListEncoder : public kc::NonCopyable, public kc::NonMovable {
 
     static Result<void> encodePrimitive(
         RenderPassEncoder& encoder, const Primitive& primitive,
-        const Opt<IndexRange>& indexRange
+        IndexRange indices
     );
 
     RenderDevice& m_device;

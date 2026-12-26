@@ -20,7 +20,10 @@ struct Primitive {
     u32 indexCount;
     PrimitiveTopology topology{PrimitiveTopology::triangles};
 
-    Result<IndexRange> resolveIndexRange(const Opt<IndexRange>& range) const;
+    Result<IndexRange> resolveIndexRange() const {
+        return resolveIndexRange(IndexRange{0, indexCount});
+    }
+    Result<IndexRange> resolveIndexRange(IndexRange range) const;
 };
 
 class PrimitivePool : public kc::NonCopyable, public kc::NonMovable {

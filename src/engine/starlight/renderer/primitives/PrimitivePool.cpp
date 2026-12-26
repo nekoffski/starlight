@@ -7,20 +7,9 @@
 namespace sl {
 namespace {
 
-Result<u32> indicesPerPrimitive(PrimitiveTopology topology) {
-    switch (topology) {
-        case PrimitiveTopology::triangles:
-            return 3;
-        case PrimitiveTopology::lines:
-            return 2;
-    }
-    return Error::unexpected(
-        kc::ErrorCode::invalidArgument, "Invalid primitive topology"
-    );
-}
-
 Result<void> validatePrimitiveLayout(const GeometryData& data) {
-    const auto primitiveIndexCount = indicesPerPrimitive(data.topology);
+    const auto primitiveIndexCount =
+        IndexRange::indicesPerPrimitive(data.topology);
     if (not primitiveIndexCount) {
         return Error::unexpected(primitiveIndexCount.error());
     }
@@ -79,28 +68,8 @@ Result<void> validatePrimitiveUpload(const GeometryData& data) {
 
 }  // namespace
 
-Result<IndexRange> Primitive::resolveIndexRange(
-    const Opt<IndexRange>& range
-) const {
-    const auto indices = range.value_or(IndexRange{0, indexCount});
-    const auto primitiveIndexCount = indicesPerPrimitive(topology);
-    if (not primitiveIndexCount) {
-        return Error::unexpected(primitiveIndexCount.error());
-    }
-
-    const bool completePrimitives =
-        indices.indexCount > 0 &&
-        indices.firstIndex % *primitiveIndexCount == 0 &&
-        indices.indexCount % *primitiveIndexCount == 0;
-    const bool withinBuffer =
-        indices.firstIndex <= indexCount &&
-        indices.indexCount <= indexCount - indices.firstIndex;
-    if (not completePrimitives || not withinBuffer) {
-        return Error::unexpected(
-            kc::ErrorCode::invalidArgument, "Invalid primitive index range"
-        );
-    }
-    return indices;
+Result<IndexRange> Primitive::resolveIndexRange(IndexRange range) const {
+    return IndexRange::resolve(topology, indexCount, range);
 }
 
 PrimitivePool::PrimitivePool(RenderDevice& device) : m_device(device) {}

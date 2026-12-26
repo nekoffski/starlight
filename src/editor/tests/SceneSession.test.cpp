@@ -22,6 +22,7 @@
 #include "starlight/renderer/lighting/ForwardLighting.hh"
 #include "starlight/scene/RenderRequestBuilder.hh"
 #include "starlight/scene/SceneSerializer.hh"
+#include "viewport/ViewportPicker.hh"
 
 namespace sl::editor {
 namespace {
@@ -348,6 +349,56 @@ TEST_F(SceneModels, AuthorsCustomBoxesAndPreservesThemOnModelReplacement) {
     const auto staleTarget = session.setBoundingBox(*target, custom);
     ASSERT_FALSE(staleTarget);
     EXPECT_EQ(staleTarget.error().code(), kc::ErrorCode::invalidArgument);
+}
+
+TEST_F(SceneModels, PicksVisibleSurfacesAndKeepsIneligibleOccluders) {
+    SceneSession session{defaultNearPlane, {}, assetLoadContext()};
+    ASSERT_TRUE(session.addEntity());
+    const auto back = *session.selectedEntity();
+    ASSERT_TRUE(session.addModel(back, PrimitiveShape::cube));
+    ASSERT_TRUE(session.setBoundingBox(
+        back, BoundingBoxComponent{CustomBounds{{0, 0, 1}, {1, 1, 1}}}
+    ));
+    ASSERT_TRUE(session.addEntity());
+    const auto front = *session.selectedEntity();
+    ASSERT_TRUE(session.addModel(front, PrimitiveShape::sphere));
+    ASSERT_TRUE(session.setTransform(
+        front, {.position = {0, 0, 1.5f}, .scale = {0.5f, 0.5f, 0.5f}}
+    ));
+    const auto click = [&](f32 coordinate) {
+        return ViewportPicker::selectAt(
+            session, {{coordinate, coordinate, 4}, {coordinate, coordinate, -4}}
+        );
+    };
+    ASSERT_TRUE(click(0));
+    EXPECT_EQ(session.selectedEntity(), front);
+    ASSERT_TRUE(click(0.45f));
+    EXPECT_EQ(session.selectedEntity(), back);
+    ASSERT_TRUE(click(0.8f));
+    EXPECT_FALSE(session.selectedEntity());
+
+    ASSERT_TRUE(session.selectEntity(front));
+    ASSERT_TRUE(session.setBoundingBox(
+        front, BoundingBoxComponent{CustomBounds{{0, 0, 0}, {0.1f, 0.1f, 0.1f}}}
+    ));
+    ASSERT_TRUE(click(0));
+    EXPECT_EQ(session.selectedEntity(), front);
+    ASSERT_TRUE(click(0.2f));
+    EXPECT_FALSE(session.selectedEntity());
+
+    ASSERT_TRUE(session.addEntity());
+    const auto light = *session.selectedEntity();
+    ASSERT_TRUE(session.addComponent(ComponentKind::pointLight));
+    ASSERT_TRUE(session.addComponent(ComponentKind::boundingBox));
+    ASSERT_TRUE(session.setTransform(light, {.position = {0, 0, 3}}));
+    ASSERT_TRUE(click(0));
+    EXPECT_EQ(session.selectedEntity(), light);
+    ASSERT_TRUE(session.setTransform(light, {.position = {0, 0, -2}}));
+    ASSERT_TRUE(click(0));
+    EXPECT_EQ(session.selectedEntity(), front);
+    ASSERT_TRUE(session.setTransform(front, {.position = {3, 0, 0}}));
+    ASSERT_TRUE(click(0));
+    EXPECT_EQ(session.selectedEntity(), back);
 }
 
 TEST_F(SceneModels, SharesProjectModelsAndRetiresOnlyTheLastAssignment) {

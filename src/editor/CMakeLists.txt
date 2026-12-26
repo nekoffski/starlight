@@ -44,6 +44,7 @@ add_library(starlight-editor-widgets STATIC
     "scene/SceneSession.hh"
     # -- viewport
     "viewport/ViewportCamera.cpp"
+    "viewport/ViewportPicker.cpp"
 )
 target_include_directories(starlight-editor-widgets PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(starlight-editor-widgets

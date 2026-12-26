@@ -32,6 +32,7 @@ add_library(starlight STATIC
     "starlight/event/details/EventBroker.cpp"
     # -- geometry
     "starlight/geometry/GeometryBounds.cpp"
+    "starlight/geometry/IndexedPositions.cpp"
     "starlight/geometry/ProceduralGeometry.cpp"
     "starlight/geometry/Vertex.cpp"
     # -- renderer
@@ -48,6 +49,7 @@ add_library(starlight STATIC
     "starlight/renderer/frame/DrawListEncoder.cpp"
     "starlight/renderer/frame/DrawParameters.cpp"
     "starlight/renderer/frame/FramePlanValidator.cpp"
+    "starlight/renderer/core/Primitive.cpp"
     "starlight/renderer/primitives/PrimitivePool.cpp"
     "starlight/renderer/frame/graph/FrameAttachmentValidator.cpp"
     "starlight/renderer/frame/graph/FramePassRecorder.cpp"

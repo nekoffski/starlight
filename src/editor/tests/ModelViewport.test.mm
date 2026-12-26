@@ -3,7 +3,10 @@
 
 #include <gtest/gtest.h>
 
+#include <QApplication>
 #include <QCheckBox>
+#include <QGuiApplication>
+#include <QMouseEvent>
 #include <QTemporaryDir>
 #include <algorithm>
 #include <array>
@@ -14,6 +17,7 @@
 #include <memory>
 #include <utility>
 #include <vector>
+#include "viewport/ViewportWidget.hh"
 
 #include "EditorRenderResources.hh"
 #include "ModelFixture.hh"
@@ -32,6 +36,7 @@
 #include "starlight/scene/SceneResourceLoader.hh"
 #include "starlight/scene/SceneSerializer.hh"
 #include "viewport/ViewportCamera.hh"
+#include "viewport/ViewportPicker.hh"
 
 @interface ModelReadbackLayer : CAMetalLayer
 @property(atomic, strong) id<CAMetalDrawable> capturedDrawable;
@@ -183,6 +188,70 @@ Result<CapturedFrame> drawAndRead(
     return frame;
 }
 
+TEST(ModelViewport, ClicksOnReleaseAndPreservesSelectionDuringNavigation) {
+    if (QGuiApplication::platformName() != QStringLiteral("cocoa") ||
+        not MTLCreateSystemDefaultDevice()) {
+        GTEST_SKIP() << "Requires the native Metal viewport";
+    }
+    Application app{Config{}};
+    SceneSession session{0.1f};
+    ASSERT_TRUE(session.addEntity());
+    ASSERT_TRUE(session.addComponent(ComponentKind::boundingBox));
+    const auto target = session.selectedEntity();
+    ASSERT_TRUE(session.selectEntity({}));
+    const auto revision = session.revision();
+    ViewportWidget viewport{app, session, nullptr, nullptr};
+    viewport.resize(640, 480);
+    viewport.show();
+    QApplication::processEvents();
+
+    const QPointF center{320, 240};
+    const QPointF corner{5, 5};
+    const auto send = [&](QEvent::Type type, QPointF point,
+                          Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+        QMouseEvent mouse{
+            type,
+            point,
+            viewport.mapToGlobal(point),
+            type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+            type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton,
+            modifiers
+        };
+        QApplication::sendEvent(&viewport, &mouse);
+    };
+    send(QEvent::MouseButtonPress, center);
+    EXPECT_FALSE(session.selectedEntity());
+    send(QEvent::MouseButtonRelease, center + QPointF{1, 1});
+    EXPECT_EQ(session.selectedEntity(), target);
+    for (const auto modifier : {Qt::NoModifier, Qt::ShiftModifier}) {
+        send(QEvent::MouseButtonPress, corner, modifier);
+        send(QEvent::MouseMove, corner + QPointF{40, 24}, modifier);
+        send(QEvent::MouseMove, corner, modifier);
+        send(QEvent::MouseButtonRelease, corner, modifier);
+        EXPECT_EQ(session.selectedEntity(), target);
+    }
+    send(QEvent::MouseButtonPress, corner, Qt::ControlModifier);
+    send(QEvent::MouseButtonRelease, corner, Qt::ControlModifier);
+    EXPECT_EQ(session.selectedEntity(), target);
+    send(QEvent::MouseButtonPress, corner);
+    QEvent lost{QEvent::UngrabMouse};
+    QApplication::sendEvent(&viewport, &lost);
+    send(QEvent::MouseButtonRelease, corner);
+    EXPECT_EQ(session.selectedEntity(), target);
+    send(QEvent::MouseButtonPress, {1, 1});
+    send(QEvent::MouseButtonRelease, {-1, 1});
+    EXPECT_EQ(session.selectedEntity(), target);
+    send(QEvent::MouseButtonPress, corner);
+    send(QEvent::MouseButtonRelease, corner);
+    EXPECT_FALSE(session.selectedEntity());
+    EXPECT_EQ(session.revision(), revision);
+    send(QEvent::MouseButtonPress, corner);
+    ASSERT_TRUE(session.addEntity());
+    const auto created = session.selectedEntity();
+    send(QEvent::MouseButtonRelease, corner);
+    EXPECT_EQ(session.selectedEntity(), created);
+}
+
 TEST(ModelViewport, RendersAuthoredModelsAndTransformChanges) {
     constexpr size_t minimumModelPixels = 500;
     constexpr size_t minimumAppearanceChangePixels = 100;
@@ -247,6 +316,12 @@ TEST(ModelViewport, RendersAuthoredModelsAndTransformChanges) {
     EXPECT_GT(dark->darkPixels(), minimumModelPixels);
     EXPECT_GT(dark->differentPixels(*empty), minimumModelPixels);
 
+    const auto center = camera.pickSegment({0.5f, 0.5f}, extent);
+    ASSERT_TRUE(center);
+    ASSERT_TRUE(session.selectEntity({}));
+    ASSERT_TRUE(ViewportPicker::selectAt(session, *center));
+    EXPECT_EQ(session.selectedEntity(), modelEntity);
+
     ASSERT_TRUE(session.addEntity());
     ASSERT_TRUE(session.selectedEntity());
     const auto light = *session.selectedEntity();
@@ -271,6 +346,10 @@ TEST(ModelViewport, RendersAuthoredModelsAndTransformChanges) {
     const auto gltf = drawAndRead(application, session.scene(), camera, *resources);
     ASSERT_TRUE(gltf) << gltf.error().message();
     EXPECT_GT(gltf->redPixels(), minimumRedPixels);
+    ASSERT_TRUE(session.selectEntity({}));
+    ASSERT_TRUE(ViewportPicker::selectAt(session, *center));
+    EXPECT_EQ(session.selectedEntity(), modelEntity);
+
     const auto& nodes = modelEntity.get<ModelComponent>().model->nodes();
     ASSERT_EQ(nodes.size(), 2u);
     const auto local = nodes[1].localToParent;

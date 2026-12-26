@@ -360,7 +360,9 @@ Result<void> FramePlanValidator::validatePrimitive(
         );
     }
 
-    const auto indices = geometry->resolveIndexRange(draw.indexRange);
+    const auto indices = draw.indexRange
+                             ? geometry->resolveIndexRange(*draw.indexRange)
+                             : geometry->resolveIndexRange();
     if (not indices) {
         return Error::unexpected(indices.error());
     }

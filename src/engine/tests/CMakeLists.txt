@@ -48,6 +48,7 @@ add_starlight_test(starlight-scene-tests
 )
 
 add_starlight_test(starlight-geometry-tests
+    "geometry/IndexedPositions.test.cpp"
     "geometry/Cube.test.cpp"
     "geometry/Sphere.test.cpp"
 )

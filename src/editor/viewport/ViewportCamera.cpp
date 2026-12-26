@@ -21,6 +21,52 @@ ViewportCamera::ViewportCamera() {
     log::expect(setOrbit(m_orbit));
 }
 
+Result<Segment3f> ViewportCamera::pickSegment(
+    Vec2f normalizedPosition, Vec2u drawableSize
+) const {
+    const bool insideViewport =
+        isFinite(normalizedPosition) &&
+        glm::all(glm::greaterThanEqual(normalizedPosition, Vec2f{0})) &&
+        glm::all(glm::lessThan(normalizedPosition, Vec2f{1}));
+    const bool emptyDrawable = drawableSize.x == 0 || drawableSize.y == 0;
+    if (not insideViewport || emptyDrawable) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Invalid viewport position or drawable size"
+        );
+    }
+
+    const Vec2f pixels{drawableSize};
+    const auto camera = m_camera.matrices(pixels.x / pixels.y);
+    if (not camera) {
+        return Error::unexpected(camera.error());
+    }
+
+    const auto pixelCenter = glm::floor(normalizedPosition * pixels) + 0.5f;
+    const auto center = pixelCenter / pixels;
+    const auto clipX = 2.0 * center.x - 1;
+    const auto clipY = 1 - 2.0 * center.y;
+    const auto clipToWorld = glm::inverse(Mat4d{camera->worldToClip()});
+    const auto unproject = [&](f64 depth) {
+        const Vec4d clipPoint{clipX, clipY, depth, 1};
+        const auto worldPoint = clipToWorld * clipPoint;
+        return Vec3f{Vec3d{worldPoint} / worldPoint.w};
+    };
+
+    constexpr f64 nearDepth = 0;
+    constexpr f64 farDepth = 1;
+    const Segment3f segment{
+        .start = unproject(nearDepth),
+        .end = unproject(farDepth),
+    };
+    if (not segment.valid()) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Cannot unproject viewport pixel"
+        );
+    }
+    return segment;
+}
+
 Result<void> ViewportCamera::orbit(Vec2f delta) {
     auto orbit = m_orbit;
     orbit.yaw = std::remainder(
@@ -62,13 +108,13 @@ Result<void> ViewportCamera::zoom(f32 steps) {
 
 Result<void> ViewportCamera::setOrbit(const Orbit& orbit) {
     const auto radius = orbit.distance * std::cos(orbit.elevation);
+    const Vec3f offset{
+        radius * std::sin(orbit.yaw),
+        orbit.distance * std::sin(orbit.elevation),
+        radius * std::cos(orbit.yaw),
+    };
     const auto pose = m_camera.setPose({
-        .position = orbit.pivot +
-                    Vec3f{
-                        radius * std::sin(orbit.yaw),
-                        orbit.distance * std::sin(orbit.elevation),
-                        radius * std::cos(orbit.yaw),
-                    },
+        .position = orbit.pivot + offset,
         .yawRadians = orbit.yaw,
         .pitchRadians = -orbit.elevation,
     });

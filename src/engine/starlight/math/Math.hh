@@ -32,7 +32,7 @@ using Mat4d = glm::dmat4;
 using Quat = glm::quat;
 
 template <glm::length_t size, std::floating_point T, glm::qualifier qualifier>
-bool isFinite(const glm::vec<size, T, qualifier>& vector) {
+constexpr bool isFinite(const glm::vec<size, T, qualifier>& vector) {
     for (glm::length_t index = 0; index < size; ++index) {
         if (not std::isfinite(vector[index])) {
             return false;

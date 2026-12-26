@@ -2,6 +2,7 @@
 
 #include "Asset.hh"
 #include "starlight/geometry/GeometryData.hh"
+#include "starlight/geometry/IndexedPositions.hh"
 #include "starlight/math/BoundingBox.hh"
 #include "starlight/renderer/RendererProxy.hh"
 
@@ -13,23 +14,34 @@ class GeometryAsset : public AssetRecord<PrimitiveHandle> {
         if (const auto ready = handle(); not ready) {
             return Error::unexpected(ready.error());
         }
-        return m_bounds;
+        return m_positions.bounds();
     }
 
    private:
     template <typename, typename>
     friend class AssetStore;
 
+    friend class GeometryRef;
+
     explicit GeometryAsset(RendererProxy proxy);
     Result<void> initialize(const GeometryData& data);
 
     RendererProxy m_proxy;
-    BoundingBox m_bounds;
+    IndexedPositions m_positions;
 };
 
 class GeometryRef : public AssetRef<GeometryAsset> {
    public:
     GeometryRef() = default;
+
+    // The returned query borrows positions until the final geometry reference
+    // is released.
+    Result<TriangleQuery> prepareQuery(
+        const Segment3f& segment, const Mat4f& localToWorld
+    ) const;
+    Result<TriangleQuery> prepareQuery(
+        const Segment3f& segment, const Mat4f& localToWorld, IndexRange indices
+    ) const;
 
     Result<BoundingBox> bounds() const {
         if (not m_record) {

@@ -2973,6 +2973,35 @@ TEST(RenderExecutor, StopDrainsCommandsAndPreservesFrameRetirementOrder) {
     executor.stop();
 }
 
+TEST_F(Assets, PublishesSharedTriangleQueriesWithDefaultSettings) {
+    const Segment3f segment{{0.25f, 0.25f, 1}, {0.25f, 0.25f, -1}};
+    const Mat4f matrix{1};
+    auto geometry = assets->createGeometry(triangleGeometry());
+    ASSERT_TRUE(geometry);
+    const auto pending = geometry->prepareQuery(segment, matrix);
+    ASSERT_FALSE(pending);
+    EXPECT_EQ(pending.error().code(), ErrorCode::assetNotReady);
+    auto shared = *geometry;
+    geometry = GeometryRef{};
+    const auto lines = assets->createGeometry(ProceduralGeometry::wireCube());
+    ASSERT_TRUE(lines);
+    publish();
+    ASSERT_TRUE(lines->bounds());
+    const auto lineQuery = lines->prepareQuery(segment, matrix);
+    ASSERT_FALSE(lineQuery);
+    EXPECT_EQ(lineQuery.error().code(), kc::ErrorCode::invalidArgument);
+    EXPECT_FALSE(shared.prepareQuery(segment, matrix, IndexRange{1, 3}));
+    const auto query = shared.prepareQuery(segment, matrix);
+    ASSERT_TRUE(query);
+    const auto hit = query->closestHit();
+    ASSERT_TRUE(hit);
+    EXPECT_EQ(hit->fraction, 0.5f);
+    const auto part = shared.prepareQuery(segment, matrix, IndexRange{0, 3});
+    ASSERT_TRUE(part);
+    ASSERT_TRUE(part->closestHit());
+    EXPECT_EQ(part->closestHit()->fraction, hit->fraction);
+}
+
 TEST_F(Assets, GeometryPublishesOwnedBytesAndReleasesAfterLastReference) {
     auto data = triangleGeometry();
     const auto vertexBytes = data.vertexData;
@@ -3107,6 +3136,9 @@ TEST(GeometryUpload, ValidatesLineUploadAndIndexRangeAlignment) {
     const auto* primitive = pool.getPrimitive(*uploaded);
     ASSERT_NE(primitive, nullptr);
     EXPECT_EQ(primitive->topology, PrimitiveTopology::lines);
+    const auto whole = primitive->resolveIndexRange();
+    ASSERT_TRUE(whole);
+    EXPECT_EQ(*whole, (IndexRange{0, primitive->indexCount}));
     EXPECT_TRUE(primitive->resolveIndexRange(IndexRange{2, 4}));
     EXPECT_FALSE(primitive->resolveIndexRange(IndexRange{1, 4}));
     EXPECT_FALSE(primitive->resolveIndexRange(IndexRange{0, 3}));

@@ -114,6 +114,7 @@ QWidget* viewportControls(QWidget* parent) {
     layout->setContentsMargins(8, 3, 8, 3);
     layout->setSpacing(12);
     for (const auto& text : {
+             QStringLiteral("<b>Click</b> Select"),
              QStringLiteral("<b>Drag</b> Orbit"),
              QStringLiteral("<b>Shift-drag</b> Pan"),
              QStringLiteral("<b>Scroll</b> Zoom"),

@@ -1,12 +1,19 @@
 #pragma once
 
+#include <algorithm>
 #include <limits>
 
 #include "Math.hh"
+#include "Segment3f.hh"
 #include "starlight/core/Core.hh"
 #include "starlight/core/Error.hh"
 
 namespace sl {
+
+struct BoxHit {
+    // Zero denotes a start inside the box. One denotes a hit at the end.
+    f32 fraction;
+};
 
 // An empty box has inverted corners and contributes nothing to a union.
 // Center and half-extents require a nonempty box.
@@ -14,7 +21,38 @@ struct BoundingBox {
     Vec3f min{std::numeric_limits<f32>::infinity()};
     Vec3f max{-std::numeric_limits<f32>::infinity()};
 
-    bool empty() const { return glm::any(glm::greaterThan(min, max)); }
+    constexpr bool empty() const {
+        return glm::any(glm::greaterThan(min, max));
+    }
+
+    constexpr Opt<BoxHit> raycast(const Segment3f& segment) const {
+        if (empty() || not segment.valid()) {
+            return {};
+        }
+
+        const auto& start = segment.start;
+        const auto& end = segment.end;
+        f64 enter = 0;
+        f64 exit = 1;
+        for (int axis = 0; axis < start.length(); ++axis) {
+            const f64 delta = f64(end[axis]) - start[axis];
+            if (delta == 0) {
+                if (start[axis] < min[axis] || start[axis] > max[axis]) {
+                    return {};
+                }
+                continue;
+            }
+
+            const auto a = (f64(min[axis]) - start[axis]) / delta;
+            const auto b = (f64(max[axis]) - start[axis]) / delta;
+            enter = std::max(enter, std::min(a, b));
+            exit = std::min(exit, std::max(a, b));
+            if (enter > exit) {
+                return {};
+            }
+        }
+        return BoxHit{.fraction = f32(enter)};
+    }
 
     static Result<BoundingBox> fromCenter(Vec3f center, Vec3f halfExtents) {
         const auto minCorner = center - halfExtents;
