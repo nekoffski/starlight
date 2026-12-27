@@ -11,6 +11,7 @@ struct TransformValues {
     Vec3f scale{1.0f};
 
     Result<Mat4f> matrix() const;
+    Result<TransformValues> withRotation(const Mat3f& rotation) const;
     static Result<TransformValues> fromMatrix(const Mat4f& matrix);
     bool operator==(const TransformValues&) const = default;
 };

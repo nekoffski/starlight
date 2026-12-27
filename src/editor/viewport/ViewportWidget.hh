@@ -5,6 +5,7 @@
 #include <QWidget>
 
 #include "MetalViewportSurface.hh"
+#include "TransformGizmo.hh"
 #include "ViewportCamera.hh"
 
 class QWindow;
@@ -15,10 +16,17 @@ class Application;
 
 namespace sl::editor {
 
-class SceneSession;
+class GizmoToolbar;
 class EditorRenderResources;
 
 class ViewportWidget final : public QWidget {
+    struct Gesture {
+        QPointF last;
+        u64 revision;
+        bool canSelect;
+        bool dragging{false};
+    };
+
    public:
     // When rendering resources are available, the session keeps them alive
     // until the viewport is destroyed.
@@ -29,6 +37,7 @@ class ViewportWidget final : public QWidget {
     ~ViewportWidget() override;
 
     void drawFrame();
+    void bindToolbar(GizmoToolbar& toolbar);
 
    protected:
     bool event(QEvent* event) override;
@@ -39,6 +48,8 @@ class ViewportWidget final : public QWidget {
     void wheelEvent(QWheelEvent* event) override;
 
    private:
+    Opt<ViewportProjection> currentProjection() const;
+    void cancelGesture();
     void reportError(const Error& error);
 
     Application& m_app;
@@ -46,13 +57,10 @@ class ViewportWidget final : public QWidget {
     const EditorRenderResources* m_resources;
     MetalViewportSurface m_surface;
     ViewportCamera m_camera;
+    TransformGizmo m_gizmo;
+    QPointer<GizmoToolbar> m_toolbar;
     QPointer<QWindow> m_nativeWindow;
-    struct Gesture {
-        QPointF last;
-        u64 revision;
-        bool canSelect;
-        bool dragging{false};
-    };
+
     Opt<Gesture> m_gesture;
     QString m_error;
 };

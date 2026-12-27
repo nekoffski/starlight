@@ -8,6 +8,7 @@
 #include "starlight/renderer/core/Texture.hh"
 #include "starlight/renderer/frame/ForwardRenderPath.hh"
 #include "starlight/renderer/lighting/ForwardLighting.hh"
+#include "viewport/GizmoRenderPath.hh"
 
 namespace sl::editor {
 
@@ -75,6 +76,14 @@ Result<EditorRenderResources> EditorRenderResources::create(
 
     resources.loadBloomShaders(assets);
     resources.loadBoundingBoxResources(assets);
+
+    auto gizmo = assets.loadShader("shaders/transform_gizmo.metallib");
+    if (gizmo && assets.waitForPending() && gizmo->handle()) {
+        resources.m_gizmoShader = std::move(*gizmo);
+    } else {
+        log::error("Transform gizmo shader unavailable");
+    }
+
     return resources;
 }
 
@@ -99,6 +108,18 @@ void EditorRenderResources::loadBloomShaders(AssetSystem& assets) {
             .extract = std::move(*extract), .blur = std::move(*blur)
         };
     }
+}
+
+std::shared_ptr<const RenderPath> EditorRenderResources::gizmoPath(
+    GizmoLayout layout
+) const {
+    if (not hasGizmo() || layout.triangles.empty()) {
+        return path();
+    }
+    return std::make_shared<const GizmoRenderPath>(
+        path(), *m_fullscreenTriangle.handle(), *m_gizmoShader->handle(),
+        std::move(layout)
+    );
 }
 
 void EditorRenderResources::loadBoundingBoxResources(AssetSystem& assets) {

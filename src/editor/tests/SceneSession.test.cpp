@@ -154,6 +154,69 @@ TEST(
     EXPECT_FALSE(session.setPointLight(entity, {}));
 }
 
+TEST(SceneSession, ScopesPreviewAndPublishesOnlyChangedCommits) {
+    SceneSession session{0.25f};
+    ASSERT_TRUE(session.addEntity());
+    ASSERT_TRUE(session.addComponent(ComponentKind::transform));
+    const auto selected = session.selectedEntity();
+    ASSERT_TRUE(selected);
+    const auto entity = *selected;
+    const auto initial = entity.get<Transform>();
+    const auto revision = session.revision();
+
+    int edits = 0;
+    QObject::connect(&session, &SceneSession::sceneEdited, [&] {
+        ++edits;
+        const auto reentrant = session.beginTransformPreview(entity);
+        EXPECT_FALSE(reentrant);
+        if (not reentrant) {
+            EXPECT_EQ(reentrant.error().code(), kc::ErrorCode::invalidArgument);
+        }
+    });
+
+    const TransformValues moved{.position = {2, 0, 0}};
+    {
+        auto preview = session.beginTransformPreview(entity);
+        ASSERT_TRUE(preview);
+        auto owner = std::move(*preview);
+        ASSERT_TRUE(owner.update(moved));
+
+        const auto zeroScale = owner.update({.scale = {0, 1, 1}});
+        ASSERT_FALSE(zeroScale);
+        EXPECT_EQ(zeroScale.error().code(), kc::ErrorCode::invalidArgument);
+        EXPECT_EQ(session.transformValues(entity), moved);
+
+        const auto addition = session.addEntity();
+        ASSERT_FALSE(addition);
+        EXPECT_EQ(addition.error().code(), kc::ErrorCode::invalidArgument);
+
+        const auto deselection = session.selectEntity({});
+        ASSERT_FALSE(deselection);
+        EXPECT_EQ(deselection.error().code(), kc::ErrorCode::invalidArgument);
+
+        const auto nested = session.beginTransformPreview(entity);
+        ASSERT_FALSE(nested);
+        EXPECT_EQ(nested.error().code(), kc::ErrorCode::invalidArgument);
+    }
+    EXPECT_EQ(session.selectedEntity(), selected);
+    EXPECT_EQ(session.revision(), revision);
+    EXPECT_EQ(entity.get<Transform>(), initial);
+
+    auto preview = session.beginTransformPreview(entity);
+    ASSERT_TRUE(preview);
+    ASSERT_TRUE(preview->update(moved));
+    ASSERT_TRUE(preview->update({}));
+    preview->commit();
+    EXPECT_EQ(session.revision(), revision);
+
+    auto changed = session.beginTransformPreview(entity);
+    ASSERT_TRUE(changed);
+    ASSERT_TRUE(changed->update(moved));
+    changed->commit();
+    EXPECT_EQ(session.revision(), revision + 1);
+    EXPECT_EQ(edits, 1);
+}
+
 TEST(SceneSession, StartsEmptyAndAddsIdentityTransforms) {
     SceneSession session{defaultNearPlane};
     EXPECT_TRUE(session.entities().empty());
@@ -718,6 +781,20 @@ TEST_F(SceneModels, DiscardsCandidateWhenSelectionChangesDuringLookup) {
     const auto resolve = parameters.lookup;
     parameters.lookup = [&](const AssetGuid& guid,
                             AssetKind expected) -> Result<kc::Path> {
+        const auto selected = active->selectedEntity();
+        if (not selected) {
+            ADD_FAILURE() << "Expected selection during model lookup";
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument,
+                "Missing selection during model lookup"
+            );
+        }
+        const auto preview = active->beginTransformPreview(*selected);
+        EXPECT_FALSE(preview);
+        if (not preview) {
+            EXPECT_EQ(preview.error().code(), kc::ErrorCode::invalidArgument);
+        }
+
         const auto replacement =
             document->newScene({document->revision(), UnsavedChanges::discard});
         EXPECT_FALSE(replacement);

@@ -14,18 +14,19 @@
 namespace sl::editor::test {
 
 class RenderSettingsFixture {
-   private:
-    QTemporaryDir m_directory;
-
     kc::Path assetDirectory() const {
         return kc::Path{m_directory.path().toStdString()};
     }
 
+    QTemporaryDir m_directory;
+
    public:
     enum class BloomShaderFiles { complete, missingBlur };
+    enum class GizmoShaderFile { present, missing };
 
     Result<EditorRenderResources> makeResources(
-        BloomShaderFiles bloom = BloomShaderFiles::complete
+        BloomShaderFiles bloom = BloomShaderFiles::complete,
+        GizmoShaderFile gizmo = GizmoShaderFile::present
     ) {
         if (not m_directory.isValid()) {
             return Error::unexpected(
@@ -40,7 +41,12 @@ class RenderSettingsFixture {
               "shaders/shadow_caster.metallib",
               "shaders/metallic_roughness_shadowed.metallib",
               "shaders/postprocess/bloom_extract.metallib",
+              "shaders/transform_gizmo.metallib",
               "shaders/bounding_box.metallib"}) {
+            if (gizmo == GizmoShaderFile::missing &&
+                path == "shaders/transform_gizmo.metallib") {
+                continue;
+            }
             if (const auto written =
                     ShaderFixture::write(kc::Path::join(root, path));
                 not written) {

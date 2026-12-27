@@ -5,10 +5,18 @@
 #include <limits>
 
 #include "starlight/math/BoundingBox.hh"
+#include "starlight/math/Segment3f.hh"
 
 namespace {
 
 using namespace sl;
+
+TEST(Segment3f, ClipsPlaneHits) {
+    const Segment3f ray{{0, 0, 0}, {0, 0, 2}};
+    EXPECT_EQ(ray.intersectPlane({0, 0, 1}, {0, 0, 1}), Vec3f(0, 0, 1));
+    EXPECT_FALSE(ray.intersectPlane({0, 0, 3}, {0, 0, 1}));
+    EXPECT_FALSE(ray.intersectPlane({0, 0, 0}, {1, 0, 0}));
+}
 
 TEST(Math, ChecksEveryVectorElementForFiniteness) {
     constexpr auto infinity = std::numeric_limits<float>::infinity();

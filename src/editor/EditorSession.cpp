@@ -12,7 +12,10 @@
 #include "starlight/renderer/lighting/ForwardLighting.hh"
 
 #if defined(SL_USE_METAL)
+#include <QHBoxLayout>
+
 #include "starlight/platform/metal/Metal.hh"
+#include "viewport/GizmoToolbar.hh"
 #include "viewport/ViewportWidget.hh"
 #endif
 
@@ -112,15 +115,27 @@ EditorSession::EditorSession(
 #if defined(SL_USE_METAL)
     if (m_engine) {
         createPerspective = [this](QWidget* parent) {
+            auto* content = new QWidget(parent);
+            auto* row = new QHBoxLayout(content);
+            row->setContentsMargins(0, 0, 0, 0);
+            row->setSpacing(0);
+
+            auto* toolbar = new GizmoToolbar(content);
             auto* view = new ViewportWidget(
                 *m_engine, m_scene,
-                m_renderResources ? &*m_renderResources : nullptr, parent
+                m_renderResources ? &*m_renderResources : nullptr, content
             );
+
+            row->addWidget(toolbar);
+            row->addWidget(view, 1);
+
+            view->bindToolbar(*toolbar);
             QObject::connect(
                 &m_frameTimer, &QTimer::timeout, view,
                 &ViewportWidget::drawFrame
             );
-            return view;
+
+            return content;
         };
     }
 #endif

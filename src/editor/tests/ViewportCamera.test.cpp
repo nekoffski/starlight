@@ -13,13 +13,24 @@ TEST(ViewportCamera, ProjectsPickedEndpointsBackToTheDrawablePixel) {
     ASSERT_TRUE(camera.pan({50, 20}, 500));
     ASSERT_TRUE(camera.orbit({31, -12}));
     ASSERT_TRUE(camera.zoom(2));
-    EXPECT_FALSE(camera.pickSegment({1, 0}, {800, 600}));
-    EXPECT_FALSE(camera.pickSegment({0, 0}, {0, 600}));
+
+    const auto view = camera.projection({800, 600}, {800, 600});
+    ASSERT_TRUE(view);
+    const auto outside = view->pickSegment({800, 0});
+    ASSERT_FALSE(outside);
+    EXPECT_EQ(outside.error().code(), kc::ErrorCode::invalidArgument);
+
+    const auto empty = camera.projection({800, 600}, {0, 600});
+    ASSERT_FALSE(empty);
+    EXPECT_EQ(empty.error().code(), kc::ErrorCode::invalidArgument);
 
     for (const Vec2u size :
          {Vec2u{801, 600}, Vec2u{1602, 1200}, Vec2u{720, 1280}}) {
         const Vec2f position{0.25f, 0.75f};
-        const auto ray = camera.pickSegment(position, size);
+        const auto logicalSize = Vec2f{size} / 1.5f;
+        const auto projection = camera.projection(logicalSize, size);
+        ASSERT_TRUE(projection);
+        const auto ray = projection->pickSegment(position * Vec2f{size} / 1.5f);
         ASSERT_TRUE(ray);
         const auto matrices = camera.camera().matrices(f32(size.x) / size.y);
         ASSERT_TRUE(matrices);

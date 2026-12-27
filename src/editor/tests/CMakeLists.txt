@@ -18,6 +18,10 @@ add_executable(starlight-editor-workspace-tests
     "SceneFileActions.test.cpp"
     "SceneSession.test.cpp"
     # -- viewport
+    "GizmoLayout.test.cpp"
+    "GizmoDrag.test.cpp"
+    "TransformGizmo.test.cpp"
+    "GizmoToolbar.test.cpp"
     "ViewportCamera.test.cpp"
     "ViewportPicker.test.cpp"
     # -- workspace

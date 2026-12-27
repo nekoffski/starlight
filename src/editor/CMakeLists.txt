@@ -43,6 +43,11 @@ add_library(starlight-editor-widgets STATIC
     "scene/SceneSession.cpp"
     "scene/SceneSession.hh"
     # -- viewport
+    "viewport/GizmoToolbar.cpp"
+    "viewport/TransformGizmo.cpp"
+    "viewport/GizmoLayout.cpp"
+    "viewport/GizmoRenderPath.cpp"
+    "viewport/GizmoDrag.cpp"
     "viewport/ViewportCamera.cpp"
     "viewport/ViewportPicker.cpp"
 )

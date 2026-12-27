@@ -535,17 +535,21 @@ Result<void> SceneSession::setTransformComponent(
         return {};
     }
 
-    auto components = SpatialComponents::fromEntity(target);
+    auto result = writeTransform(transform);
+    if (result) {
+        notifyEdited({&SceneSession::transformChanged});
+    }
+    return result;
+}
+
+Result<void> SceneSession::writeTransform(const Transform& transform) {
+    auto components = SpatialComponents::fromEntity(m_selection->asReadOnly());
     components.transform = transform;
     if (const auto valid = validateSpatialComponents(components); not valid) {
         return valid;
     }
 
-    const auto result = m_selection->set(transform);
-    if (result) {
-        notifyEdited({&SceneSession::transformChanged});
-    }
-    return result;
+    return m_selection->set(transform);
 }
 
 Result<void> SceneSession::setBoundingBox(
@@ -796,7 +800,91 @@ Result<SceneSession::PreparedScene> SceneSession::prepareReplacement(
     return PreparedScene{std::move(candidate), nextEntityNumber};
 }
 
+Result<void> SceneSession::canSerializeScene() const {
+    if (m_preview) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Finish the transform drag first"
+        );
+    }
+    return {};
+}
+
+Result<TransformPreview> SceneSession::beginTransformPreview(
+    EntityView target
+) {
+    if (const auto ready = canReplaceScene(); not ready) {
+        return Error::unexpected(ready.error());
+    }
+
+    const auto values = transformValues(target);
+    if (selectedEntity() != target || not values) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Select an editable transform"
+        );
+    }
+
+    m_preview = Preview{.original = target.get<Transform>(), .start = *values};
+    return TransformPreview{*this};
+}
+
+TransformPreview::~TransformPreview() {
+    if (m_session) {
+        m_session->finishPreview(false);
+    }
+}
+
+void TransformPreview::commit() {
+    if (m_session) {
+        std::exchange(m_session, nullptr)->finishPreview(true);
+    }
+}
+
+Result<void> TransformPreview::update(const TransformValues& values) {
+    auto* session = m_session;
+    if (not session || session->m_notifyingEdit) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Inactive or busy transform preview"
+        );
+    }
+
+    const auto& preview = *session->m_preview;
+    const auto candidate = values == preview.start
+                               ? Result<Transform>{preview.original}
+                               : Transform::fromValues(values);
+    if (not candidate) {
+        return Error::unexpected(candidate.error());
+    }
+    if (*candidate == session->m_selection->get<Transform>()) {
+        return {};
+    }
+
+    const auto written = session->writeTransform(*candidate);
+    if (written) {
+        const QScopedValueRollback notifying(session->m_notifyingEdit, true);
+        emit session->transformChanged();
+    }
+    return written;
+}
+
+void SceneSession::finishPreview(bool commit) {
+    const auto& original = m_preview->original;
+    const bool changed = m_selection->get<Transform>() != original;
+    if (changed && not commit) {
+        log::expect(m_selection->set(original));
+        const QScopedValueRollback notifying(m_notifyingEdit, true);
+        emit transformChanged();
+    }
+
+    m_preview.reset();
+    if (changed && commit) {
+        notifyEdited({&SceneSession::transformChanged});
+    }
+}
+
 Result<void> SceneSession::canEdit() const {
+    if (m_preview) {
+        return canSerializeScene();
+    }
     if (m_publishingReplacement) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument, "Scene replacement is in progress"
@@ -806,7 +894,8 @@ Result<void> SceneSession::canEdit() const {
 }
 
 Result<void> SceneSession::canReplaceScene() const {
-    if (m_preparingResources || m_notifyingEdit || m_publishingReplacement) {
+    if (m_preview || m_preparingResources || m_notifyingEdit ||
+        m_publishingReplacement) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument, "Scene editing is in progress"
         );

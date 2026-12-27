@@ -50,6 +50,57 @@ class SceneDocumentTest : public testing::Test {
     }
 };
 
+TEST_F(SceneDocumentTest, SavesOnlyCommittedTransforms) {
+    ASSERT_TRUE(session.addEntity());
+    ASSERT_TRUE(session.addComponent(ComponentKind::transform));
+    ASSERT_TRUE(saveAs("scenes/base.scene"));
+    const auto baseline = document->revision();
+    const auto selected = session.selectedEntity();
+    ASSERT_TRUE(selected);
+    const auto target = *selected;
+    const TransformValues moved{.position = {2, 3, 4}};
+    {
+        auto preview = session.beginTransformPreview(target);
+        ASSERT_TRUE(preview);
+        ASSERT_TRUE(preview->update(moved));
+
+        const auto blockedSave = saveAs("scenes/temp.scene");
+        ASSERT_FALSE(blockedSave);
+        EXPECT_EQ(blockedSave.error().code(), kc::ErrorCode::invalidArgument);
+
+        const auto blockedTransition =
+            document->newScene({baseline, UnsavedChanges::discard});
+        ASSERT_FALSE(blockedTransition);
+        EXPECT_EQ(
+            blockedTransition.error().code(), kc::ErrorCode::invalidArgument
+        );
+        EXPECT_EQ(session.selectedEntity(), selected);
+        EXPECT_EQ(session.transformValues(target), moved);
+        EXPECT_EQ(document->revision(), baseline);
+    }
+    EXPECT_FALSE(document->isDirty());
+
+    auto preview = session.beginTransformPreview(target);
+    ASSERT_TRUE(preview);
+    ASSERT_TRUE(preview->update(moved));
+    preview->commit();
+    EXPECT_TRUE(document->isDirty());
+
+    {
+        auto other = session.beginTransformPreview(target);
+        ASSERT_TRUE(other);
+        ASSERT_TRUE(other->update({}));
+    }
+    EXPECT_TRUE(document->isDirty());
+
+    ASSERT_TRUE(saveAs("scenes/final.scene"));
+    const auto saved = SceneSerializer{}.load(path("scenes/final.scene"));
+    ASSERT_TRUE(saved);
+    const auto entities = (*saved)->entitiesWith<Transform>();
+    ASSERT_EQ(entities.size(), 1u);
+    EXPECT_EQ(entities.front().get<Transform>().authoredValues(), moved);
+}
+
 TEST_F(
     SceneDocumentTest, PublishesLoadedSceneAssociationAndCleanBaselineTogether
 ) {
@@ -268,6 +319,15 @@ TEST_F(
     ASSERT_TRUE(session.selectEntity(loaded));
     auto derived = session.transformValues(loaded);
     ASSERT_TRUE(derived);
+    {
+        auto preview = session.beginTransformPreview(loaded);
+        ASSERT_TRUE(preview);
+        auto moved = *derived;
+        moved.position.x += 1;
+        ASSERT_TRUE(preview->update(moved));
+    }
+    EXPECT_EQ(loaded.get<Transform>(), original);
+    EXPECT_FALSE(document->isDirty());
     ASSERT_TRUE(session.setTransform(loaded, *derived));
     EXPECT_FALSE(document->isDirty());
     EXPECT_EQ(loaded.get<Transform>(), original);

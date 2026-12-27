@@ -93,6 +93,28 @@ TEST(Scene, RetainsAuthoredTransformAcrossPositionEdits) {
     EXPECT_EQ(moved->entityToWorld()[3], Vec4f(3, 4, 5, 1));
 }
 
+TEST(Scene, KeepsContinuousRotationAndSignedScale) {
+    for (const auto pitch : {0.f, 90.f, -90.f, 100.f}) {
+        const TransformValues start{
+            .position = {1, 2, 3},
+            .rotationDegrees = {18, pitch, 359},
+            .scale = {1, -2, 3}
+        };
+        auto next = start;
+        next.rotationDegrees.z = 361;
+        const auto matrix =
+            TransformValues{.rotationDegrees = next.rotationDegrees}.matrix();
+        ASSERT_TRUE(matrix);
+        const auto rotated = start.withRotation(Mat3f(*matrix));
+        ASSERT_TRUE(rotated);
+        EXPECT_EQ(rotated->position, start.position);
+        EXPECT_EQ(rotated->scale, start.scale);
+        EXPECT_LT(
+            glm::length(rotated->rotationDegrees - next.rotationDegrees), .001f
+        );
+    }
+}
+
 TEST(Scene, DerivesEditableLegacyTransformsAndRejectsShear) {
     for (const auto pitch : {35.0f, 90.0f, -90.0f}) {
         const TransformValues authored{

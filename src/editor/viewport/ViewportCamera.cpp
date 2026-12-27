@@ -21,9 +21,33 @@ ViewportCamera::ViewportCamera() {
     log::expect(setOrbit(m_orbit));
 }
 
-Result<Segment3f> ViewportCamera::pickSegment(
-    Vec2f normalizedPosition, Vec2u drawableSize
+Result<ViewportProjection> ViewportCamera::projection(
+    Vec2f size, Vec2u drawableSize
 ) const {
+    const bool validSize = isFinite(size) && size.x > 0 && size.y > 0;
+    if (not validSize || not drawableSize.x || not drawableSize.y) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Invalid viewport extent"
+        );
+    }
+    const auto camera = m_camera.matrices(f32(drawableSize.x) / drawableSize.y);
+    if (not camera) {
+        return Error::unexpected(camera.error());
+    }
+    return ViewportProjection{camera->worldToClip(), size, drawableSize};
+}
+
+Opt<Vec2f> ViewportProjection::project(Vec3f point) const {
+    const auto clip = worldToClip * Vec4f(point, 1);
+    if (not isFinite(clip) || clip.w <= 0 || clip.z < 0 || clip.z > clip.w) {
+        return {};
+    }
+    return (Vec2f{clip.x, -clip.y} / clip.w + 1.f) * 0.5f * size;
+}
+
+Result<Segment3f> ViewportProjection::pickSegment(Vec2f position) const {
+    const auto normalizedPosition = position / size;
+    const auto drawableSize = pixels;
     const bool insideViewport =
         isFinite(normalizedPosition) &&
         glm::all(glm::greaterThanEqual(normalizedPosition, Vec2f{0})) &&
@@ -36,17 +60,12 @@ Result<Segment3f> ViewportCamera::pickSegment(
         );
     }
 
-    const Vec2f pixels{drawableSize};
-    const auto camera = m_camera.matrices(pixels.x / pixels.y);
-    if (not camera) {
-        return Error::unexpected(camera.error());
-    }
-
-    const auto pixelCenter = glm::floor(normalizedPosition * pixels) + 0.5f;
-    const auto center = pixelCenter / pixels;
+    const auto pixelCenter =
+        glm::floor(normalizedPosition * Vec2f{pixels}) + 0.5f;
+    const auto center = pixelCenter / Vec2f{pixels};
     const auto clipX = 2.0 * center.x - 1;
     const auto clipY = 1 - 2.0 * center.y;
-    const auto clipToWorld = glm::inverse(Mat4d{camera->worldToClip()});
+    const auto clipToWorld = glm::inverse(Mat4d{worldToClip});
     const auto unproject = [&](f64 depth) {
         const Vec4d clipPoint{clipX, clipY, depth, 1};
         const auto worldPoint = clipToWorld * clipPoint;

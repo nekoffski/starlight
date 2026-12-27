@@ -93,4 +93,55 @@ Result<TransformValues> TransformValues::fromMatrix(const Mat4f& matrix) {
     return values;
 }
 
+Result<TransformValues> TransformValues::withRotation(
+    const Mat3f& rotation
+) const {
+    const auto derived = fromMatrix(Mat4f{rotation});
+    if (not derived) {
+        return Error::unexpected(derived.error());
+    }
+
+    auto result = *this;
+    auto angles = derived->rotationDegrees;
+
+    // At a pole X is free. Preserve its previous value and compensate in Z.
+    constexpr f32 poleTolerance = 1e-7f;
+    if (std::hypot(rotation[0].x, rotation[0].y) <= poleTolerance) {
+        angles.x = rotationDegrees.x;
+        angles.z += angles.y > 0 ? angles.x : -angles.x;
+    }
+
+    const auto nearest = [&](Vec3f candidate) {
+        return candidate +
+               360.f * glm::round((rotationDegrees - candidate) / 360.f);
+    };
+
+    const auto first = nearest(angles);
+    const auto second =
+        nearest({angles.x + 180, 180 - angles.y, angles.z + 180});
+
+    const auto firstDistanceSquared = glm::length2(first - rotationDegrees);
+    const auto secondDistanceSquared = glm::length2(second - rotationDegrees);
+    result.rotationDegrees =
+        firstDistanceSquared <= secondDistanceSquared ? first : second;
+
+    // Compare each signed-scale-normalized column with its unit axis.
+    constexpr f64 rotationTolerance = 2e-5;
+    const auto matrixValue = result.matrix();
+    if (not matrixValue) {
+        return Error::unexpected(matrixValue.error());
+    }
+
+    for (int i = 0; i < 3; ++i) {
+        const auto recomposedAxis = Vec3d((*matrixValue)[i]) / double(scale[i]);
+        const auto axisError = glm::length(recomposedAxis - Vec3d(rotation[i]));
+        if (axisError > rotationTolerance) {
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument, "Unrepresentable rotation"
+            );
+        }
+    }
+    return result;
+}
+
 }  // namespace sl

@@ -28,8 +28,52 @@ enum class ComponentKind {
     boundingBox
 };
 
+class SceneSession;
+
+// The session outlives this exclusive edit. Dropping the edit rolls it back.
+class TransformPreview final {
+    friend class SceneSession;
+
+   public:
+    TransformPreview(TransformPreview&& other) noexcept
+        : m_session(std::exchange(other.m_session, nullptr)) {}
+    ~TransformPreview();
+
+    Result<void> update(const TransformValues& values);
+    void commit();
+
+   private:
+    explicit TransformPreview(SceneSession& session) : m_session(&session) {}
+
+    SceneSession* m_session;
+};
+
 class SceneSession final : public QObject {
     Q_OBJECT
+
+    friend class SceneDocument;
+    friend class TransformPreview;
+
+    struct Preview {
+        Transform original;
+        TransformValues start;
+    };
+
+    struct PreparedScene {
+        std::unique_ptr<Scene> scene;
+        u64 nextEntityNumber;
+    };
+
+    enum class ModelEdit { add, replace };
+
+    struct SpatialComponents {
+        static SpatialComponents fromEntity(EntityView entity);
+        Result<void> ensureTransform();
+
+        Opt<Transform> transform;
+        ModelRef model;
+        Opt<PointLightComponent> pointLight;
+    };
 
    public:
     explicit SceneSession(
@@ -63,6 +107,7 @@ class SceneSession final : public QObject {
     Result<void> clearSkybox();
 
     Opt<TransformValues> transformValues(EntityView entity) const;
+    Result<TransformPreview> beginTransformPreview(EntityView target);
     Result<void> setTransform(EntityView target, const TransformValues& values);
     Result<void> setTransformComponent(
         EntityView target, const Transform& transform
@@ -92,24 +137,6 @@ class SceneSession final : public QObject {
     void directionalLightChanged();
 
    private:
-    friend class SceneDocument;
-
-    struct PreparedScene {
-        std::unique_ptr<Scene> scene;
-        u64 nextEntityNumber;
-    };
-
-    enum class ModelEdit { add, replace };
-
-    struct SpatialComponents {
-        Opt<Transform> transform;
-        ModelRef model;
-        Opt<PointLightComponent> pointLight;
-
-        static SpatialComponents fromEntity(EntityView entity);
-        Result<void> ensureTransform();
-    };
-
     Result<PreparedScene> prepareReplacement(std::unique_ptr<Scene> candidate);
 
     // The document commits its association before observers see the new scene.
@@ -138,6 +165,10 @@ class SceneSession final : public QObject {
 
     Result<EnvironmentTarget> prepareEnvironment(const AssetGuid& guid) const;
     Result<void> publishEnvironment(EnvironmentTarget target);
+    Result<void> canSerializeScene() const;
+    Result<void> writeTransform(const Transform& transform);
+    void finishPreview(bool commit);
+
     Result<void> canEdit() const;
     Result<void> canReplaceScene() const;
 
@@ -154,6 +185,7 @@ class SceneSession final : public QObject {
     bool m_notifyingEdit{};
     bool m_publishingReplacement{};
     Opt<Entity> m_selection;
+    Opt<Preview> m_preview;
     Config::Renderer m_limits;
     f32 m_pointShadowNearPlane;
     Opt<SceneAssetLoadContext> m_assetLoadContext;

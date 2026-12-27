@@ -6,8 +6,11 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QGuiApplication>
+#include <QKeyEvent>
+#include <QLineEdit>
 #include <QMouseEvent>
 #include <QTemporaryDir>
+#include <QToolButton>
 #include <algorithm>
 #include <array>
 #include <cstdlib>
@@ -17,7 +20,6 @@
 #include <memory>
 #include <utility>
 #include <vector>
-#include "viewport/ViewportWidget.hh"
 
 #include "EditorRenderResources.hh"
 #include "ModelFixture.hh"
@@ -35,8 +37,11 @@
 #include "starlight/scene/Scene.hh"
 #include "starlight/scene/SceneResourceLoader.hh"
 #include "starlight/scene/SceneSerializer.hh"
+#include "viewport/GizmoLayout.hh"
+#include "viewport/GizmoToolbar.hh"
 #include "viewport/ViewportCamera.hh"
 #include "viewport/ViewportPicker.hh"
+#include "viewport/ViewportWidget.hh"
 
 @interface ModelReadbackLayer : CAMetalLayer
 @property(atomic, strong) id<CAMetalDrawable> capturedDrawable;
@@ -108,6 +113,7 @@ class ReadbackSurface final : public MetalRenderSurfaceProvider {
 struct ReadbackOptions {
     std::function<Result<void>()> afterAcceptance;
     Opt<EntityView> selection;
+    GizmoLayout overlay{};
 };
 
 Result<CapturedFrame> drawAndRead(
@@ -126,7 +132,7 @@ Result<CapturedFrame> drawAndRead(
     const auto drawn = application.draw(
         *surface, extent, scene, camera.camera(),
         {.clearColor = {0.025f, 0.045f, 0.075f, 1.0f},
-         .path = resources.path(),
+         .path = resources.gizmoPath(options.overlay),
          .boundingBoxes = resources.boundingBoxOptions(options.selection)}
     );
     Result<void> edit;
@@ -186,6 +192,149 @@ Result<CapturedFrame> drawAndRead(
     CapturedFrame frame{.pixels = std::vector<Pixel>(extent.x * extent.y)};
     std::memcpy(frame.pixels.data(), buffer.contents, byteCount);
     return frame;
+}
+
+TEST(ModelViewport, SwitchesToolsAndCancelsNativeDrags) {
+    if (QGuiApplication::platformName() != "cocoa" || not MTLCreateSystemDefaultDevice()) {
+        GTEST_SKIP() << "Requires native viewport";
+    }
+    Config config;
+    config.paths.assets = kc::Path{SL_EDITOR_TEST_ASSET_DIR};
+    Application app{config};
+
+    SceneSession session{.1f};
+    ASSERT_TRUE(session.addEntity());
+    ASSERT_TRUE(session.addComponent(ComponentKind::transform));
+    const auto selected = session.selectedEntity();
+    ASSERT_TRUE(selected);
+    const auto target = *selected;
+
+    auto resources = EditorRenderResources::create(app.assets(), test::testModelShader, .1f);
+    ASSERT_TRUE(resources);
+    ASSERT_TRUE(resources->hasGizmo());
+
+    GizmoToolbar toolbar;
+    auto tools = toolbar.findChildren<QToolButton*>();
+    ASSERT_EQ(tools.size(), 4);
+
+    auto window = std::make_unique<ViewportWidget>(app, session, &*resources, nullptr);
+    auto& viewport = *window;
+    viewport.bindToolbar(toolbar);
+    viewport.resize(640, 480);
+    viewport.show();
+    QApplication::processEvents();
+
+    const auto send = [&](QEvent::Type type, QPointF point,
+                          Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+        QMouseEvent mouse{
+            type,
+            point,
+            viewport.mapToGlobal(point),
+            type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+            type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton,
+            modifiers
+        };
+        QApplication::sendEvent(&viewport, &mouse);
+    };
+
+    const QPointF press{396, 240}, end{448, 240};
+    const auto revision = session.revision();
+    const auto startDrag = [&] {
+        send(QEvent::MouseButtonPress, press);
+        send(QEvent::MouseMove, end);
+        EXPECT_FALSE(toolbar.isEnabled());
+    };
+
+    startDrag();
+    const auto translated = session.transformValues(target);
+    ASSERT_TRUE(translated);
+    EXPECT_GT(translated->position.x, 0);
+
+    QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+    QApplication::sendEvent(&viewport, &escape);
+    send(QEvent::MouseButtonRelease, end);
+    EXPECT_TRUE(toolbar.isEnabled());
+    EXPECT_EQ(session.transformValues(target), TransformValues{});
+
+    for (auto type : {QEvent::FocusOut, QEvent::UngrabMouse, QEvent::WindowDeactivate}) {
+        startDrag();
+        QEvent loss(type);
+        QApplication::sendEvent(&viewport, &loss);
+        EXPECT_EQ(session.transformValues(target), TransformValues{});
+        EXPECT_EQ(session.revision(), revision);
+    }
+
+    tools[2]->click();
+    startDrag();
+    send(QEvent::MouseButtonRelease, end);
+    const auto scaled = session.transformValues(target);
+    ASSERT_TRUE(scaled);
+    EXPECT_GT(scaled->scale.x, 1);
+    EXPECT_EQ(scaled->position, Vec3f(0));
+    EXPECT_EQ(session.revision(), revision + 1);
+
+    tools[1]->click();
+    const auto view = ViewportCamera{}.projection({640, 480}, {640, 480});
+    ASSERT_TRUE(view);
+    const auto layout = GizmoLayout::make(*scaled, *view, GizmoMode::rotate, GizmoSpace::world);
+    const auto diagonal = layout.radius * .707f;
+    const auto a = view->project({diagonal, diagonal, 0});
+    const auto b = view->project({-diagonal, diagonal, 0});
+    ASSERT_TRUE(a);
+    ASSERT_TRUE(b);
+
+    send(QEvent::MouseButtonPress, {a->x, a->y});
+    send(QEvent::MouseMove, {b->x, b->y});
+    send(QEvent::MouseButtonRelease, {b->x, b->y});
+    const auto rotated = session.transformValues(target);
+    ASSERT_TRUE(rotated);
+    EXPECT_NEAR(rotated->rotationDegrees.z, 90, 2);
+    EXPECT_EQ(session.revision(), revision + 2);
+
+    tools[0]->click();
+    startDrag();
+    QWidget host;
+    viewport.setParent(&host);
+    EXPECT_EQ(session.revision(), revision + 2);
+    EXPECT_TRUE(toolbar.isEnabled());
+
+    host.resize(640, 480);
+    viewport.show();
+    host.show();
+    host.activateWindow();
+    QApplication::processEvents();
+
+    // A pending Inspector edit must become the rollback baseline.
+    QTemporaryDir directory;
+    ASSERT_TRUE(directory.isValid());
+    ProjectAssets catalog{kc::Path{directory.path().toStdString()}};
+    InspectorWidget inspector(session, catalog);
+    inspector.setParent(&host);
+    inspector.show();
+    auto* field = inspector.findChild<QLineEdit*>("positionX");
+    ASSERT_TRUE(field);
+    field->setFocus(Qt::TabFocusReason);
+    ASSERT_TRUE(field->hasFocus());
+    field->selectAll();
+    field->insert("0.02");
+
+    send(QEvent::MouseButtonPress, press);
+    EXPECT_FALSE(toolbar.isEnabled());
+    const auto baseline = session.transformValues(target);
+    ASSERT_TRUE(baseline);
+    EXPECT_FLOAT_EQ(baseline->position.x, .02f);
+
+    send(QEvent::MouseMove, end);
+    const auto dragged = session.transformValues(target);
+    ASSERT_TRUE(dragged);
+    EXPECT_GT(dragged->position.x, .02f);
+
+    window.reset();
+    const auto restored = session.transformValues(target);
+    ASSERT_TRUE(restored);
+    EXPECT_FLOAT_EQ(restored->position.x, .02f);
+    EXPECT_EQ(session.revision(), revision + 3);
+    EXPECT_TRUE(session.selectEntity({}));
 }
 
 TEST(ModelViewport, ClicksOnReleaseAndPreservesSelectionDuringNavigation) {
@@ -316,7 +465,9 @@ TEST(ModelViewport, RendersAuthoredModelsAndTransformChanges) {
     EXPECT_GT(dark->darkPixels(), minimumModelPixels);
     EXPECT_GT(dark->differentPixels(*empty), minimumModelPixels);
 
-    const auto center = camera.pickSegment({0.5f, 0.5f}, extent);
+    const auto projection = camera.projection(Vec2f{extent}, extent);
+    ASSERT_TRUE(projection);
+    const auto center = projection->pickSegment(Vec2f{extent} * 0.5f);
     ASSERT_TRUE(center);
     ASSERT_TRUE(session.selectEntity({}));
     ASSERT_TRUE(ViewportPicker::selectAt(session, *center));
@@ -711,10 +862,26 @@ TEST(ModelViewport, DrawsBoundingBoxesInBothOutputModes) {
         const auto off = drawAndRead(application, scene, camera, *resources);
         ASSERT_TRUE(off) << off.error().message();
 
+        ASSERT_TRUE(resources->hasGizmo());
+        const auto projection = camera.projection(Vec2f{extent}, extent);
+        ASSERT_TRUE(projection);
+        for (const auto mode : {GizmoMode::move, GizmoMode::rotate, GizmoMode::scale}) {
+            const auto overlay = GizmoLayout::make({}, *projection, mode, GizmoSpace::world);
+            const auto handles =
+                drawAndRead(application, scene, camera, *resources, {.overlay = overlay});
+            ASSERT_TRUE(handles) << handles.error().message();
+            EXPECT_GT(handles->differentPixels(*off), minimumLinePixels);
+        }
+
+        const auto overlay = GizmoLayout::make({}, *projection, GizmoMode::move, GizmoSpace::world);
         settings.boundingBoxesEnabled = true;
         ASSERT_TRUE(resources->apply(settings));
         const auto on = drawAndRead(application, scene, camera, *resources);
         ASSERT_TRUE(on) << on.error().message();
+
+        const auto both = drawAndRead(application, scene, camera, *resources, {.overlay = overlay});
+        ASSERT_TRUE(both);
+        EXPECT_GT(both->differentPixels(*on), minimumLinePixels);
         EXPECT_GT(on->differentPixels(*off), minimumLinePixels);
 
         const auto selected = drawAndRead(
@@ -754,6 +921,11 @@ TEST(ModelViewport, DrawsBoundingBoxesInBothOutputModes) {
         const auto hidden = drawAndRead(application, scene, camera, *resources);
         ASSERT_TRUE(hidden) << hidden.error().message();
         EXPECT_EQ(hidden->differentPixels(*opaque), 0u);
+
+        const auto foreground =
+            drawAndRead(application, scene, camera, *resources, {.overlay = overlay});
+        ASSERT_TRUE(foreground) << foreground.error().message();
+        EXPECT_GT(foreground->differentPixels(*hidden), minimumLinePixels);
 
         ASSERT_TRUE(entity->remove<ModelComponent>());
         ASSERT_TRUE(entity->set(BoundingBoxComponent{CustomBounds{}}));

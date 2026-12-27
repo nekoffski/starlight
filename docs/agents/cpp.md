@@ -6,6 +6,8 @@ Use C++23 and follow the conventions of the subsystem you are editing. Match an 
 
 - Use the repository's [`.clang-format`](../../.clang-format) and format the files you change. Keep braces on control-flow bodies. Run clang-format in dry-run mode with warnings treated as errors for a focused check. Use `make fmt-check` for all tracked and non-ignored untracked C++ and Objective-C++ files.
 - Separate distinct steps within a function with one blank line. Group statements by purpose. Keep initialization, composition, event wiring and initial refresh in distinct groups when constructing widgets. Review the grouping after formatting.
+- Leave one blank line after the opening namespace and before its closing comment. Keep consecutive namespace openings together. Separate friend declarations, internal types, constructors and destructors, other method groups and data members with one blank line. Leave one blank line after `Q_OBJECT`. Keep each access label with its first declaration.
+- Put friend declarations and private nested types at the top of a `class`, before `public:`. Use the default private access there. Within each access section, put methods before data members. Preserve member initialization order and the visibility of public nested types.
 - Register new compiled sources in the owning CMake target.
 - Use `#pragma once`. Include the matching header first in its implementation file, then follow the local include grouping. Include each direct dependency in the file that uses it. Forward-declare a type when an incomplete declaration suffices. Avoid relying on transitive includes.
 - Keep engine code in `sl`, demo code in `sl::sandbox`, and editor code in `sl::editor`. Use an unnamed namespace for file-local constants and free helpers with no natural owning type.
@@ -19,6 +21,9 @@ Use C++23 and follow the conventions of the subsystem you are editing. Match an 
 
 - Use `not` for logical negation. Keep `!=` for inequality.
 - Name intermediate values when a calculation, nested call or conditional makes a statement hard to read. Compute complex field values and arguments before the call. Keep aggregate initializers easy to scan, give each value a name that conveys its purpose and preserve short-circuit evaluation. Keep simple expressions inline.
+- When an `if` condition wraps after formatting, prefer extracting the calculation into a named local or a focused helper. Keep short-circuit guards ahead of calculations that depend on them.
+- For nested aggregate initializers, add a trailing comma after the last element of each list that needs one entry per line. Check the result after formatting. Name a nested value separately if indentation still obscures which fields belong together.
+- Give multi-line lambdas a local name when nesting them inside another call obscures the operation. For example, define `drawMove` before passing it to `WorkspaceIcon::draw`.
 - Use `constexpr` whenever possible for variables, functions and constructors that support constant evaluation. Use `static_assert` to verify compile-time behavior when it forms part of the contract.
 - Avoid magic constants. Derive counts and sizes from their source when possible. Otherwise, define a named constant beside the contract it describes and reuse it across callers and tests.
 

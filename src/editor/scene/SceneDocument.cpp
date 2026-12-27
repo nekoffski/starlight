@@ -164,6 +164,9 @@ Result<ProjectScenePath> SceneDocument::writeScene(
         return Error::unexpected(path.error());
     }
 
+    if (const auto ready = m_session.canSerializeScene(); not ready) {
+        return Error::unexpected(ready.error());
+    }
     const auto saved = SceneSerializer::save(
         m_session.scene(), path->absolute, destination.mode
     );

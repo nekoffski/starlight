@@ -6,19 +6,16 @@
 
 namespace sl::editor {
 
+struct ViewportProjection {
+    Opt<Vec2f> project(Vec3f point) const;
+    Result<Segment3f> pickSegment(Vec2f position) const;
+
+    Mat4f worldToClip;
+    Vec2f size;
+    Vec2u pixels;
+};
+
 class ViewportCamera final {
-   public:
-    ViewportCamera();
-
-    const Camera& camera() const { return m_camera; }
-    Result<Segment3f> pickSegment(
-        Vec2f normalizedPosition, Vec2u drawableSize
-    ) const;
-    Result<void> orbit(Vec2f delta);
-    Result<void> pan(Vec2f delta, f32 viewportHeight);
-    Result<void> zoom(f32 steps);
-
-   private:
     struct Orbit {
         Vec3f pivot{0.0f};
         f32 distance{4.0f};
@@ -26,6 +23,16 @@ class ViewportCamera final {
         f32 elevation{0.14f};
     };
 
+   public:
+    ViewportCamera();
+
+    const Camera& camera() const { return m_camera; }
+    Result<ViewportProjection> projection(Vec2f size, Vec2u drawableSize) const;
+    Result<void> orbit(Vec2f delta);
+    Result<void> pan(Vec2f delta, f32 viewportHeight);
+    Result<void> zoom(f32 steps);
+
+   private:
     Result<void> setOrbit(const Orbit& orbit);
 
     EulerCamera m_camera;

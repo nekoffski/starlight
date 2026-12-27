@@ -24,6 +24,17 @@
 namespace sl::editor {
 namespace {
 
+TEST(RenderSettings, MissingGizmoLeavesSceneRenderingAvailable) {
+    test::RenderSettingsFixture fixture;
+    auto resources = fixture.makeResources(
+        test::RenderSettingsFixture::BloomShaderFiles::complete,
+        test::RenderSettingsFixture::GizmoShaderFile::missing
+    );
+    ASSERT_TRUE(resources);
+    EXPECT_FALSE(resources->hasGizmo());
+    EXPECT_TRUE(resources->path());
+}
+
 TEST(RenderSettings, ValidatesInactiveSettingsAndAcceptsEndpoints) {
     RenderSettings settings{
         .hdrEnabled = false,
@@ -115,7 +126,7 @@ TEST(RenderSettings, CapturesIndependentPathsAndReusesAssets) {
         const auto restored = resources->path()->prepare(request, {});
         ASSERT_TRUE(restored);
         expectToneMappingParameters(*restored, Vec4f{2, 0.5f, 0, 0});
-        EXPECT_EQ(fixture.renderer.shaderCount(), 7u);
+        EXPECT_EQ(fixture.renderer.shaderCount(), 8u);
         EXPECT_EQ(fixture.renderer.primitiveCount(), 2u);
         EXPECT_EQ(fixture.renderer.samplerCount(), 1u);
     }
@@ -276,7 +287,7 @@ TEST(RenderSettings, MissingBloomKeepsBasePathAndReleasesPartialUpload) {
     ASSERT_TRUE(resources) << resources.error().message();
     EXPECT_FALSE(resources->bloomDiagnostic().empty());
     ASSERT_TRUE(fixture.assets.waitForPending());
-    EXPECT_EQ(fixture.renderer.shaderCount(), 5u);
+    EXPECT_EQ(fixture.renderer.shaderCount(), 6u);
     auto settings = resources->settings();
     settings.bloomEnabled = true;
     ASSERT_TRUE(resources->apply(settings));
