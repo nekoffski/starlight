@@ -52,8 +52,8 @@ StationDemo::StationDemo(
 void StationDemo::resetView() {
     m_controller = FlyCameraController{};
     kc::unwrap(m_camera.setPose({
-        .position = {0.0f, 1.6f, 16.0f},
-        .pitchRadians = glm::radians(6.0f),
+        .position = {0.0f, 1.6f, 22.0f},
+        .pitchRadians = glm::radians(10.5f),
     }));
     kc::unwrap(m_camera.setProjection({
         .verticalFovRadians = glm::radians(48.0f),

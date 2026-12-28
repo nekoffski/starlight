@@ -1,0 +1,48 @@
+Station model credits
+
+The Poly Pizza models below are available under Creative Commons Attribution 3.0
+Unported (CC BY 3.0). Their license permits sharing and adaptation with credit,
+a license link and identification of edits. Retain the credits when redistributing.
+https://creativecommons.org/licenses/by/3.0/
+
+station.glb — Cabin — Poly by Google
+https://poly.pizza/m/1GpgtI-C05M
+Changed minification to linear filtering for Starlight. Scaled and rotated in the scene.
+
+mast.glb — Radio tower — Poly by Google
+https://poly.pizza/m/eWEYV9ppUjv
+Original GLB, renamed and placed using the scene transform.
+
+
+hillside.glb — Low-poly landscape (sirkitree)
+https://poly.pizza/m/bjsNFfddgOv
+Resampled the central terrain and graded it for the uphill site.
+Applied the blended ground and gravel textures credited below.
+
+hillside.glb — Road (Poly by Google)
+https://poly.pizza/m/a38EEOJFUlp
+Bent and repeated the road. Integrated its crown and shoulders into
+the graded surface, replaced its materials and baked a gravel approach.
+
+near-ridge.glb and far-ridge.glb — Valley Terrain (Zsky)
+https://poly.pizza/m/u78ByZHYB2
+Selected two ridge sections, adjusted their profiles, changed the scale
+and orientation, and applied separate blue-grey materials.
+
+Poly Haven assets
+https://polyhaven.com/license
+CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
+The following assets may be adapted and redistributed without attribution.
+
+hillside.glb — Aerial Ground Rock (Rob Tuytel)
+https://polyhaven.com/a/aerial_ground_rock
+Diffuse texture toned and tiled across the graded site.
+
+hillside.glb — Gravel Road (Amal Kumar)
+https://polyhaven.com/a/gravel_road
+Diffuse texture tinted and blended along the road and shoulders.
+
+rock-1.glb and rock-2.glb — Namaqualand Rocks 01 (Greg Zaal, Jenelle van Heerden)
+https://polyhaven.com/a/namaqualand_rocks_01
+Two scanned rocks with adjusted proportions and recomputed normals.
+Resized and tinted their diffuse atlas. Omitted the other maps.

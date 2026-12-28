@@ -1,60 +1,349 @@
 {
   "version": 1,
   "resources": {
-    "pad": {
-      "kind": "cube",
-      "name": "Pad",
-      "shader": "shaders/metallic_roughness.metallib",
-      "baseColor": [0.20, 0.23, 0.26, 1],
-      "perceptualRoughness": 1,
-      "metallic": 0,
-      "emissiveRadiance": [0, 0, 0]
-    },
     "station": {
-      "kind": "cube",
-      "name": "Station",
-      "shader": "shaders/metallic_roughness.metallib",
-      "baseColor": [0.62, 0.54, 0.44, 1],
-      "perceptualRoughness": 0.9,
-      "metallic": 0,
-      "emissiveRadiance": [0, 0, 0]
+      "kind": "gltf",
+      "path": "models/station/station.glb",
+      "shader": "shaders/metallic_roughness.metallib"
     },
     "mast": {
-      "kind": "cube",
-      "name": "Mast",
-      "shader": "shaders/metallic_roughness.metallib",
-      "baseColor": [0.095, 0.12, 0.16, 1],
-      "perceptualRoughness": 0.8,
-      "metallic": 0,
-      "emissiveRadiance": [0, 0, 0]
+      "kind": "gltf",
+      "path": "models/station/mast.glb",
+      "shader": "shaders/metallic_roughness.metallib"
+    },
+    "rock-1": {
+      "kind": "gltf",
+      "path": "models/station/rock-1.glb",
+      "shader": "shaders/metallic_roughness.metallib"
+    },
+    "rock-2": {
+      "kind": "gltf",
+      "path": "models/station/rock-2.glb",
+      "shader": "shaders/metallic_roughness.metallib"
+    },
+    "hillside": {
+      "kind": "gltf",
+      "path": "models/station/hillside.glb",
+      "shader": "shaders/metallic_roughness.metallib"
+    },
+    "near-ridge": {
+      "kind": "gltf",
+      "path": "models/station/near-ridge.glb",
+      "shader": "shaders/metallic_roughness.metallib"
+    },
+    "far-ridge": {
+      "kind": "gltf",
+      "path": "models/station/far-ridge.glb",
+      "shader": "shaders/metallic_roughness.metallib"
     }
   },
   "entities": [
     {
       "components": {
-        "name": "Sloping pad",
-        "model": "pad",
-        "transform": {"entityToWorld": [[50,0,0,0], [0,0.995,0.0995,0], [0,-5,50,0], [0,1.1,0,1]]}
-      }
-    },
-    {
-      "components": {
-        "name": "Station block",
+        "name": "Radio station",
         "model": "station",
-        "transform": {"entityToWorld": [[7.76,0,-1.92,0], [0,4,0,0], [1.44,0,5.82,0], [4,3.55,-4,1]]}
+        "transform": {
+          "entityToWorld": [
+            [0.00829, 0.0, 0.005592, 0.0],
+            [0.0, 0.01, 0.0, 0.0],
+            [-0.005592, 0.0, 0.00829, 0.0],
+            [7.373132, 2.055, -9.755979, 1.0]
+          ]
+        }
       }
     },
     {
       "components": {
-        "name": "Mast",
+        "name": "Radio mast",
         "model": "mast",
-        "transform": {"entityToWorld": [[0.55,0,0,0], [0,10,0,0], [0,0,0.55,0], [-5,7.05,-6,1]]}
+        "transform": {
+          "entityToWorld": [
+            [0.35317, 0, 0.238216, 0],
+            [0, 0.426, 0, 0],
+            [-0.238216, 0, 0.35317, 0],
+            [-7.3, 2.54, -12, 1]
+          ]
+        }
       }
     },
     {
       "components": {
-        "directionalLight": {"directionTo": [-1.6,0.82,1], "intensity": 3.2}
+        "directionalLight": {
+          "directionTo": [-0.15, 0.92, 1],
+          "intensity": 4.45
+        }
+      }
+    },
+    {
+      "components": {
+        "directionalLight": {
+          "directionTo": [1, 0.74, -0.08],
+          "intensity": 1.65
+        }
+      }
+    },
+    {
+      "components": {
+        "name": "Outcrop 1",
+        "model": "rock-1",
+        "transform": {
+          "entityToWorld": [
+            [2.667569, 0.0, -3.179084, 0.0],
+            [0.0, 3.818, 0.0, 0.0],
+            [3.179084, 0.0, 2.667569, 0.0],
+            [-5.8, -0.274847, 13.3, 1.0]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "name": "Outcrop 2",
+        "model": "rock-2",
+        "transform": {
+          "entityToWorld": [
+            [2.822264, 0.0, 0.396643, 0.0],
+            [0.0, 2.622, 0.0, 0.0],
+            [-0.396643, 0.0, 2.822264, 0.0],
+            [-4.5, 0.142663, 12.0, 1.0]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "name": "Outcrop 3",
+        "model": "rock-1",
+        "transform": {
+          "entityToWorld": [
+            [0.598535, 0.0, -1.644462, 0.0],
+            [0.0, 1.61, 0.0, 0.0],
+            [1.644462, 0.0, 0.598535, 0.0],
+            [-4.65, 0.586147, 8.5, 1.0]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "name": "Outcrop 4",
+        "model": "rock-2",
+        "transform": {
+          "entityToWorld": [
+            [2.5, 0.0, -0.0, 0.0],
+            [0.0, 2.3, 0.0, 0.0],
+            [0.0, 0.0, 2.5, 0.0],
+            [-5.9, 0.944986, 6.5, 1.0]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "name": "Outcrop 5",
+        "model": "rock-1",
+        "transform": {
+          "entityToWorld": [
+            [3.140782, 0.0, 2.635429, 0.0],
+            [0.0, 3.772, 0.0, 0.0],
+            [-2.635429, 0.0, 3.140782, 0.0],
+            [-8.0, 0.576748, 7.4, 1.0]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "name": "Outcrop 6",
+        "model": "rock-2",
+        "transform": {
+          "entityToWorld": [
+            [1.549056, 0.0, -0.054094, 0.0],
+            [0.0, 1.426, 0.0, 0.0],
+            [0.054094, 0.0, 1.549056, 0.0],
+            [-3.9, 0.339736, 13.0, 1.0]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "name": "Outcrop 7",
+        "model": "rock-1",
+        "transform": {
+          "entityToWorld": [
+            [0.846456, 0.0, -0.431291, 0.0],
+            [0.0, 0.874, 0.0, 0.0],
+            [0.431291, 0.0, 0.846456, 0.0],
+            [-3.8, 0.494815, 11.4, 1.0]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "name": "Outcrop 8",
+        "model": "rock-2",
+        "transform": {
+          "entityToWorld": [
+            [1.299038, 0.0, -0.75, 0.0],
+            [0.0, 1.38, 0.0, 0.0],
+            [0.75, 0.0, 1.299038, 0.0],
+            [-3.2, 0.559164, 6.8, 1.0]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "name": "Outcrop 9",
+        "model": "rock-1",
+        "transform": {
+          "entityToWorld": [
+            [0.476927, 0.0, -0.763243, 0.0],
+            [0.0, 0.828, 0.0, 0.0],
+            [0.763243, 0.0, 0.476927, 0.0],
+            [-1.6, 0.568174, 5.5, 1.0]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "name": "Outcrop 10",
+        "model": "rock-2",
+        "transform": {
+          "entityToWorld": [
+            [2.255262, 0.0, -0.820848, 0.0],
+            [0.0, 2.208, 0.0, 0.0],
+            [0.820848, 0.0, 2.255262, 0.0],
+            [-3.8, 0.870822, 4.0, 1.0]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "name": "Outcrop 11",
+        "model": "rock-1",
+        "transform": {
+          "entityToWorld": [
+            [2.068096, 0.0, -0.364661, 0.0],
+            [0.0, 1.932, 0.0, 0.0],
+            [0.364661, 0.0, 2.068096, 0.0],
+            [-4.0, 0.9113, 1.0, 1.0]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "name": "Outcrop 12",
+        "model": "rock-2",
+        "transform": {
+          "entityToWorld": [
+            [1.699165, 0.0, 2.098294, 0.0],
+            [0.0, 2.484, 0.0, 0.0],
+            [-2.098294, 0.0, 1.699165, 0.0],
+            [9.0, 0.991087, 7.8, 1.0]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "name": "Outcrop 13",
+        "model": "rock-1",
+        "transform": {
+          "entityToWorld": [
+            [-0.122018, 0.0, -1.394673, 0.0],
+            [0.0, 1.288, 0.0, 0.0],
+            [1.394673, 0.0, -0.122018, 0.0],
+            [8.2, 1.025039, 6.3, 1.0]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "name": "Outcrop 14",
+        "model": "rock-2",
+        "transform": {
+          "entityToWorld": [
+            [0.856783, 0.0, -0.151074, 0.0],
+            [0.0, 0.8004, 0.0, 0.0],
+            [0.151074, 0.0, 0.856783, 0.0],
+            [7.7, 1.051543, 7.0, 1.0]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "name": "Outcrop 15",
+        "model": "rock-1",
+        "transform": {
+          "entityToWorld": [
+            [1.846984, 0.0, -2.364032, 0.0],
+            [0.0, 2.76, 0.0, 0.0],
+            [2.364032, 0.0, 1.846984, 0.0],
+            [11.0, 1.180165, 6.0, 1.0]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "name": "Mountain access road and station site",
+        "model": "hillside",
+        "transform": {
+          "entityToWorld": [
+            [1.0, 0.0, -0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "name": "Near ridge",
+        "model": "near-ridge",
+        "transform": {
+          "entityToWorld": [
+            [1.0, 0.0, -0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+            [-14.0, 0.0, -17.0, 1.0]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "name": "Far ridge",
+        "model": "far-ridge",
+        "transform": {
+          "entityToWorld": [
+            [1.0, 0.0, -0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+            [11.0, 0.0, -39.0, 1.0]
+          ]
+        }
       }
     }
+  ],
+  "diffuseIrradiance": [
+    [0.78, 1.0, 1.32],
+    [0, 0, 0],
+    [0, 0, 0],
+    [0, 0, 0],
+    [0, 0, 0],
+    [0, 0, 0],
+    [0, 0, 0],
+    [0, 0, 0],
+    [0, 0, 0]
   ]
 }
