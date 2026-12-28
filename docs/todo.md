@@ -16,6 +16,7 @@ Record concrete code improvements the operator agrees to defer. Keep manual chec
 
 ### Low priority
 
+- [ ] **Unify forward render path construction.** `ForwardRenderPathBuilder` stores a complete path and copies it into shared ownership, while `MaterialScene.cpp` and `ShadowDemo.cpp` allocate paths directly. This gives callers two ways to construct the same kind of path. Try storing only settings in the builder and constructing the immutable shared path directly in `build()`. Use the shadow-only callers to judge whether one API can cover both cases while preserving builder reuse.
 - [ ] **Document the renderer lifecycle.** Authors of custom render paths must piece together ownership and failure guarantees across several headers. Add a guide under `docs/public/architecture/` tracing a custom `RenderPath` from submission through GPU completion, including pass ordering, persistent resources, frame-local textures and error reporting.
 - [ ] **Remove the test-only renderer command.** `RendererNoop` adds a production command and dispatcher branch solely to fill the queue in `AssetSystem.test.cpp`. Use existing commands in a test fixture to preserve queue saturation coverage, then remove the variant and handler.
 
