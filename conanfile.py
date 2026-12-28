@@ -6,11 +6,11 @@ from conan.tools.cmake import CMakeToolchain, cmake_layout
 class StarlightConan(ConanFile):
     settings = "os", "compiler", "build_type", "arch"
     generators = "CMakeDeps"
-    options = {"editor": [True, False], "sandbox": [True, False]}
+    options = {"editor": [True, False], "examples": [True, False]}
 
     default_options = {
         "editor": True,
-        "sandbox": True,
+        "examples": True,
         "*:fPIC": True,
         "*:shared": False,
     }
@@ -55,7 +55,7 @@ class StarlightConan(ConanFile):
     def generate(self):
         toolchain = CMakeToolchain(self)
         toolchain.cache_variables["SL_BUILD_EDITOR"] = bool(self.options.editor)
-        toolchain.cache_variables["SL_BUILD_SANDBOX"] = bool(self.options.sandbox)
+        toolchain.cache_variables["SL_BUILD_EXAMPLES"] = bool(self.options.examples)
         if self.options.editor:
             toolchain.cache_variables["Qt6_DIR"] = self.generators_folder
             qt_package = self.dependencies.host["qt"]

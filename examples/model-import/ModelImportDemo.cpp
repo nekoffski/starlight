@@ -3,7 +3,7 @@
 #include <cmath>
 #include <kcore/Unwrap.hh>
 
-#include "../DemoRunner.hh"
+#include "DemoRunner.hh"
 #include "starlight/geometry/ProceduralGeometry.hh"
 #include "starlight/renderer/frame/ForwardRenderPath.hh"
 #include "starlight/scene/SceneSerializer.hh"

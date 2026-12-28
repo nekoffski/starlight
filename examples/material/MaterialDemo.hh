@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../MaterialScene.hh"
+#include "MaterialScene.hh"
 #include "starlight/app/Application.hh"
 #include "starlight/asset/Geometry.hh"
 #include "starlight/camera/OrbitCameraController.hh"

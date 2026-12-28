@@ -1,16 +1,14 @@
 #pragma once
 
-#include <array>
-
-#include "../MaterialScene.hh"
+#include "MaterialScene.hh"
 #include "starlight/app/Application.hh"
 #include "starlight/camera/OrbitCameraController.hh"
 
 namespace sl::sandbox {
 
-class OrbitingLightsDemo {
+class PointLightDemo {
    public:
-    explicit OrbitingLightsDemo(Application& app, WindowId);
+    explicit PointLightDemo(Application& app, WindowId);
 
     Result<void> update(const Window& window, f32 deltaTime);
     Result<DrawOutcome> draw(
@@ -19,7 +17,7 @@ class OrbitingLightsDemo {
 
    private:
     MaterialScene m_materialScene;
-    std::array<Entity, 2> m_lights;
+    Entity m_lightEntity;
     EulerCamera m_camera;
     OrbitCameraController m_cameraController;
     f32 m_lightAngle{0.0f};

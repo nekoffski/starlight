@@ -28,7 +28,11 @@ include(CTest)
 
 option(KCORE_BUILD_TESTS "Build kcore tests" ${BUILD_TESTING})
 option(SL_BUILD_EDITOR "Build the Qt Widgets editor" ON)
-option(SL_BUILD_SANDBOX "Build the rendering sandbox" ON)
+option(SL_BUILD_EXAMPLES "Build the standalone examples" ON)
 
 add_subdirectory(external/kcore)
 add_subdirectory(src)
+
+if(SL_BUILD_EXAMPLES)
+    add_subdirectory(examples)
+endif()

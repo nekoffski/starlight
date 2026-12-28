@@ -2,7 +2,7 @@
 
 CLANG_FORMAT ?= clang-format
 EDITOR ?= True
-SANDBOX ?= True
+EXAMPLES ?= True
 FILTER ?= *
 BOOTSTRAP_PROFILE := .starlight/bootstrap.profile
 CONAN_INSTALL := conan install
@@ -37,7 +37,7 @@ build-debug: preset := conan-debug
 
 build-release build-debug: require-bootstrap
 	$(CONAN_INSTALL) . --build=missing -pr:a $(BOOTSTRAP_PROFILE) -s:a build_type=$(build_type) \
-		-o '&:editor=$(EDITOR)' -o '&:sandbox=$(SANDBOX)' $(CONAN_QT_OPTIONS)
+		-o '&:editor=$(EDITOR)' -o '&:examples=$(EXAMPLES)' $(CONAN_QT_OPTIONS)
 	cmake --preset $(preset)
 	cmake --build --preset $(preset)
 
