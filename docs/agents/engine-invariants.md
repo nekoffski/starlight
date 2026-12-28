@@ -4,6 +4,8 @@ These rules govern the engine's production code, tests, and build targets. The e
 
 ## Engine and application boundary
 
+- Keep demo behavior, scene content and controls in the sandbox. Keep authoring workflows and Qt UI in the editor. Both applications use the same engine APIs available to games.
+- When an application needs a new engine capability, ask whether another application could use it unchanged without the original caller’s assets, conventions or workflows. Keep the specific behavior in the calling application. For example, the engine can serialize a scene while the editor decides when to prompt for unsaved changes.
 - The editor and sandbox depend on the engine. Engine production and test targets must build with both applications disabled. Check source files, headers, include directories, and direct and transitive target dependencies at this boundary.
 - Test engine behavior through engine APIs with engine-owned fixtures. Put tests that exercise editor or sandbox behavior with the application that owns it. For example, test a scene save and reload in the engine suite, and test the sandbox's keyboard controls after reload in a sandbox-owned integration test.
 

@@ -1,6 +1,6 @@
 # Working on Starlight
 
-Starlight is a C++23 game engine with a rendering sandbox and an optional Qt editor.
+Starlight is a C++23 game engine. Treat the rendering sandbox and optional Qt editor as applications built with Starlight, just like games. Follow the [engine and application boundary](docs/agents/engine-invariants.md#engine-and-application-boundary) when deciding where behavior belongs.
 
 ## Guides
 
