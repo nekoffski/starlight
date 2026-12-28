@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "resources": {
+    "pad": {
+      "kind": "cube",
+      "name": "Pad",
+      "shader": "shaders/metallic_roughness.metallib",
+      "baseColor": [0.20, 0.23, 0.26, 1],
+      "perceptualRoughness": 1,
+      "metallic": 0,
+      "emissiveRadiance": [0, 0, 0]
+    },
+    "station": {
+      "kind": "cube",
+      "name": "Station",
+      "shader": "shaders/metallic_roughness.metallib",
+      "baseColor": [0.62, 0.54, 0.44, 1],
+      "perceptualRoughness": 0.9,
+      "metallic": 0,
+      "emissiveRadiance": [0, 0, 0]
+    },
+    "mast": {
+      "kind": "cube",
+      "name": "Mast",
+      "shader": "shaders/metallic_roughness.metallib",
+      "baseColor": [0.095, 0.12, 0.16, 1],
+      "perceptualRoughness": 0.8,
+      "metallic": 0,
+      "emissiveRadiance": [0, 0, 0]
+    }
+  },
+  "entities": [
+    {
+      "components": {
+        "name": "Sloping pad",
+        "model": "pad",
+        "transform": {"entityToWorld": [[50,0,0,0], [0,0.995,0.0995,0], [0,-5,50,0], [0,1.1,0,1]]}
+      }
+    },
+    {
+      "components": {
+        "name": "Station block",
+        "model": "station",
+        "transform": {"entityToWorld": [[7.76,0,-1.92,0], [0,4,0,0], [1.44,0,5.82,0], [4,3.55,-4,1]]}
+      }
+    },
+    {
+      "components": {
+        "name": "Mast",
+        "model": "mast",
+        "transform": {"entityToWorld": [[0.55,0,0,0], [0,10,0,0], [0,0,0.55,0], [-5,7.05,-6,1]]}
+      }
+    },
+    {
+      "components": {
+        "directionalLight": {"directionTo": [-1.6,0.82,1], "intensity": 3.2}
+      }
+    }
+  ]
+}
