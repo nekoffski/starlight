@@ -5,7 +5,7 @@ description: Research a technical topic for Starlight using original papers, spe
 
 # Starlight external exploration
 
-Start from the operator's question. If the operator supplies a proposal workspace, read its `spec.md` for context. Identify what needs explaining or deciding, then follow the evidence from the foundations to current practice.
+Start from the operator's question. If the operator supplies a proposal workspace, read its `spec.md` for context. For a supplied or linked epic, read `epic.md` and the relevant entries in `roadmap.md`. Identify what needs explaining or deciding, then follow the evidence from the foundations to current practice.
 
 1. **Foundations.** Find the original papers, specifications, or other authoritative explanations. Read the relevant sections in full. Explain the mechanism, assumptions, and limitations in your own words. For an algorithm, identify its inputs, main steps, and what the output represents.
 2. **Implementations.** When code is relevant, inspect maintained engines or reference implementations. Trace an actual call path and its tests where available. Cite the source file and revision. Explain how each project applies the method, including constraints or trade-offs visible in its implementation.

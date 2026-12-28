@@ -10,8 +10,9 @@ Starlight is a C++23 game engine with a rendering sandbox and an optional Qt edi
 - Read the [build system guide](docs/agents/build-system.md) before changing CMake or build configuration.
 - Read the [design and maintainability guide](docs/agents/design-guidelines.md) before adding or changing a type, interface, ownership relationship, or dependency.
 - Read the [engine invariants](docs/agents/engine-invariants.md) before changing engine behavior, tests, build dependencies, or module boundaries.
-- Use the [change workflow](docs/agents/change-workflow.md) when the operator requests a proposal or selects an active change workspace.
-- Use the [review guide](docs/agents/review.md) when reviewing implementation changes.
+- Follow the [implementation guide](docs/agents/implementation.md) for all coding work, including direct requests and approved plan tasks.
+- Use the [change workflow](docs/agents/change-workflow.md) when the operator opens, plans, resumes, revises, or closes a change or works on an epic.
+- Use the [review guide](docs/agents/review.md) when reviewing a change or existing code.
 - Select checks according to the [verification scope](docs/agents/review.md#verification-scope). Use incremental builds and focused tests during implementation.
 - Update documentation only when the operator explicitly requests it. Follow the [documentation guide](docs/agents/writing-docs.md) for technical docs and diagrams.
 - Use the [build and test guide](docs/build.md) for setup, builds, tests, and sandbox runs.
@@ -35,16 +36,15 @@ Keep disposable work in `agent-out/`, including scratch notes, research drafts, 
 
 ## Skills
 
-Name repository skills with the `starlight-` prefix. Update this list when adding, renaming, or removing a skill.
+Name repository skills with the `starlight-` prefix. Update this list when adding, renaming, or removing a skill. Keep shared policies and workflow routing in guides. Reference another skill directly only when execution depends on it.
 
 - [starlight-add-todo](.agents/skills/starlight-add-todo/SKILL.md) records or updates an agreed code improvement in `docs/todo.md`.
-- [starlight-close](.agents/skills/starlight-close/SKILL.md) closes an accepted change and removes its disposable workspace.
+- [starlight-change](.agents/skills/starlight-change/SKILL.md) defines, plans, revises, resumes, and closes standalone changes and epic entries.
+- [starlight-code](.agents/skills/starlight-code/SKILL.md) handles direct coding requests, including fixes, features, refactoring, tests and selected review findings.
+- [starlight-epic](.agents/skills/starlight-epic/SKILL.md) coordinates independently planned changes toward a shared outcome.
 - [starlight-explore-external](.agents/skills/starlight-explore-external/SKILL.md) researches technical topics through foundational sources, production implementations, and recent work.
 - [starlight-explore-internal](.agents/skills/starlight-explore-internal/SKILL.md) investigates a code scope and reports on behavior, docs, tests, maintainability, and improvements.
 - [starlight-implement](.agents/skills/starlight-implement/SKILL.md) implements and reviews tasks from an approved change plan.
-- [starlight-improve-architecture](.agents/skills/starlight-improve-architecture/SKILL.md) challenges domain responsibilities, dependency direction, and class and interface design in a chosen scope.
-- [starlight-improve-codestyle](.agents/skills/starlight-improve-codestyle/SKILL.md) checks logical grouping, blank lines, naming, and C++ usage in a chosen scope while preserving the design.
-- [starlight-plan](.agents/skills/starlight-plan/SKILL.md) prepares a reviewable design and task checklist for a proposal.
-- [starlight-propose](.agents/skills/starlight-propose/SKILL.md) defines a change's scope and acceptance criteria with the operator.
 - [starlight-retro](.agents/skills/starlight-retro/SKILL.md) reviews finished Codex sessions for outcomes, guideline adherence, and agent harness improvements.
+- [starlight-review](.agents/skills/starlight-review/SKILL.md) assesses a change, diff, or existing code and reports prioritized findings without editing files.
 - [starlight-update-docs](.agents/skills/starlight-update-docs/SKILL.md) updates technical Markdown and diagrams when the operator asks.

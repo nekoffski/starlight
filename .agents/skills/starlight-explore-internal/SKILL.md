@@ -5,7 +5,7 @@ description: Explore a Starlight module, class, code flow, or the whole engine a
 
 # Starlight internal exploration
 
-Keep the code and docs investigation read-only and within the requested scope. If the operator supplies a proposal workspace, read its `spec.md` for context. Start at the normal entry points and trace relevant callers, dependencies, and ownership. Read the matching docs, test cases and registration, and the relevant guides in [AGENTS.md](../../../AGENTS.md). For a broad scope, map the modules first and say which paths you examined in detail.
+Keep the code and docs investigation read-only and within the requested scope. If the operator supplies a proposal workspace, read its `spec.md` for context. For a supplied or linked epic, read `epic.md` and the relevant entries in `roadmap.md`. Start at the normal entry points and trace relevant callers, dependencies, and ownership. Read the matching docs, test cases and registration, and the relevant guides in [AGENTS.md](../../../AGENTS.md). For a broad scope, map the modules first and say which paths you examined in detail.
 
 Return a short report with five parts.
 

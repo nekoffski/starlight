@@ -1,6 +1,8 @@
 # Starlight change workflow
 
-Use this workflow when the operator asks to open a proposal or work from an active change workspace. Standalone research, documentation, and implementation requests follow their usual paths. Use the workspace the operator identifies. Ask which one to use if more than one fits the request.
+Use this workflow when the operator asks to open a proposal, work from an active change workspace, or coordinate changes in an epic. A change can have its own workspace without belonging to an epic. Use the workspace the operator identifies. Ask which one to use if more than one fits the request.
+
+For direct coding requests outside this workflow, follow the [implementation guide](implementation.md) with or without [$starlight-code](../../.agents/skills/starlight-code/SKILL.md). No proposal is required. This includes addressing selected findings from an existing code assessment. Work on an active change retains its approval requirements, including fixes from a change review.
 
 ## Workspace
 
@@ -14,11 +16,42 @@ Keep one disposable folder per proposal under `agent-out/changes/<name>/`. A new
 
 ## From proposal to close
 
-1. **Propose.** Use [$starlight-propose](../../.agents/skills/starlight-propose/SKILL.md) to discuss the behavior, define observable acceptance criteria, and create `spec.md`. Record material questions for the operator.
-2. **Explore.** Use either exploration skill as needed. Give it the proposal path for context and an explicit destination under `agent-out/` if you want a note saved. For example, ask it to save a finding to `agent-out/changes/shadows/research/filtering.md`. Use the proposal or planning skill to record agreed conclusions in the spec.
-3. **Design and plan.** Use [$starlight-plan](../../.agents/skills/starlight-plan/SKILL.md) to prepare the design and task checklist. Review the proposed call flow, interface names, ownership, file changes, and tests. The operator can review the design and checklist together or settle the design first. Record explicit approval of the design and task plan before implementation.
-4. **Implement and review.** Use [$starlight-implement](../../.agents/skills/starlight-implement/SKILL.md) with the workspace and the task IDs or scope to implement. Review each coherent task using the [review guide](review.md) and record checks in `plan.md`. Take material design deviations, scope changes, and breaking changes back to the operator before implementing them. Task status records progress. The operator decides whether to accept the change.
+Use [$starlight-change](../../.agents/skills/starlight-change/SKILL.md) for proposal, design, planning, revision, status and closure. When the requirements are clear, prepare the spec and plan together. Pause for material decisions or when the operator asks to review a particular stage. For example, “Define the scope of shadows first” stops before design, while “Plan shadows” continues through the task checklist.
+
+To resume, read the spec, any plan and the linked epic if present. A status request leaves the workspace untouched. Report what is decided, what is verified and what comes next. When revising, preserve unaffected task IDs and progress. Mark affected approvals pending if the scope, design or task plan changes materially.
+
+1. **Propose.** Discuss the behavior, define observable acceptance criteria, and create `spec.md`. Record material questions for the operator.
+2. **Explore.** Use either exploration skill as needed. Give it the proposal path for context and an explicit destination under `agent-out/` if you want a note saved. For example, ask it to save a finding to `agent-out/changes/shadows/research/filtering.md`. Use `$starlight-change` to record agreed conclusions in the spec.
+3. **Design and plan.** Prepare the design and task checklist. Review the proposed call flow, interface names, ownership, file changes, and tests. The operator can review the design and checklist together or settle the design first. Record explicit approval of the design and task plan before implementation.
+4. **Implement and review.** Use [$starlight-implement](../../.agents/skills/starlight-implement/SKILL.md) with the workspace and the task IDs or scope to implement. Follow the [implementation guide](implementation.md) for each coherent task and record checks in `plan.md`. For an optional read-only assessment before acceptance, use [$starlight-review](../../.agents/skills/starlight-review/SKILL.md) with the change workspace and the diff or commit range. Give findings back to the implementer for in-scope fixes. Take material design deviations, scope changes, and breaking changes back to the operator before implementing them. Task status records progress. The operator decides whether to accept the change.
 5. **Document if requested.** Use [$starlight-update-docs](../../.agents/skills/starlight-update-docs/SKILL.md) when the operator asks for permanent docs. They describe verified behavior in the code.
-6. **Close.** Use [$starlight-close](../../.agents/skills/starlight-close/SKILL.md) when the operator explicitly asks to close the named workspace. Confirm acceptance, verify that requested follow-ups are settled, and remove that workspace. Record only agreed code improvements in [docs/todo.md](../todo.md). Report verification gaps in the handoff. A declined check does not block closure.
+6. **Close.** Use `$starlight-change` to close a named workspace only when the operator explicitly requests closure. Confirm acceptance, verify that requested follow-ups are settled, and remove that workspace. Use [$starlight-add-todo](../../.agents/skills/starlight-add-todo/SKILL.md) for agreed code improvements deferred to [docs/todo.md](../todo.md). Report verification gaps in the handoff. A declined check does not block closure.
 
 The operator can approve and request implementation together, as in “Approve the plan for `agent-out/changes/shadows/` and implement T1.” They can also accept and close in one request, as in “Accept and close `agent-out/changes/shadows/`.” Record approvals only when the operator gives them.
+
+## Epics
+
+Use [$starlight-epic](../../.agents/skills/starlight-epic/SKILL.md) when the operator wants several changes to share an outcome. Keep the epic in `agent-out/epics/<name>/` in the same checkout. Both kinds of workspace are disposable and Git-ignored.
+
+- `epic.md` records the intended result, scope, non-goals, shared constraints, overall acceptance criteria, agreed decisions and open questions. Keep shared findings in `research/` and reference material in `references/` as needed.
+- `roadmap.md` records stable change IDs, observable outcomes, dependencies, status and handoffs. Keep future entries brief. Design each change when it starts.
+
+For example, the operator could ask `$starlight-change Start C2 from the volumetric-fog epic` after accepting C1.
+
+| ID | Outcome | Depends on | Status | Workspace or result |
+| --- | --- | --- | --- | --- |
+| C1 | Distant objects fade into uniform fog | None | Accepted | Verified in the courtyard view |
+| C2 | Sunlight forms shafts through openings | C1 | Active | `agent-out/changes/fog-scattering/` |
+| C3 | Shafts stay stable as the camera moves | C2 | Pending | |
+
+Record the operator's agreement on direction and sequencing separately from change approvals. Start a pending entry once its dependencies are accepted. Use the [ordinary change cycle](#from-proposal-to-close) for each entry, including explicit approval of its own design and tasks. A roadmap decision never authorizes implementation. When shared decisions or constraints change, check all active plans. Record the reason and mark invalidated approvals pending in each affected `plan.md`. Preserve unaffected approvals and require renewed approval before resuming affected tasks.
+
+At proposal time, put the epic path and entry ID together in the change's `spec.md`, for example `Epic: agent-out/epics/volumetric-fog/ C2`. Mark the entry active and record the change workspace path in the roadmap. Check both ends of the link before updating either workspace. Resolve missing or conflicting links before proceeding, following the [epic handoff](#epic-handoff) rules for interrupted closures. Keep task status and verification in the change's `plan.md`.
+
+### Epic handoff
+
+Before removing an accepted change, save its outcome, relevant decisions, verification results and gaps under its roadmap ID. Preserve any evidence needed later in the epic workspace and verify it remains accessible independently of the change folder. Put agreed decisions affecting other changes in `epic.md`. Mark the entry accepted and keep its workspace path alongside the verified result until removal succeeds. After verifying removal, clear only the path.
+
+If closure was interrupted, use the retained path to reconcile the handoff. If the folder still exists, keep the epic open. Only an explicit request to close that named change authorizes retrying removal. Repeat the normal closure checks and update the existing result in place. If the folder is already gone, clear the path only when the accepted entry, saved result and exact workspace path match the requested closure. Never infer acceptance from a missing folder. Leave ambiguous entries untouched and report the discrepancy.
+
+Use the results to reconsider pending work. For example, inspect the moving camera view after C2 before deciding how to address C3. When the roadmap is complete, assess the combined result against `epic.md`. The operator accepts and closes the epic separately through `$starlight-epic`. Closing the last change leaves the epic available for that review. Before deleting the epic, verify that [docs/todo.md](../todo.md) contains any agreed deferred code improvements, including those from final integration review. Report verification gaps and declined checks in the handoff and exclude them from the backlog.
