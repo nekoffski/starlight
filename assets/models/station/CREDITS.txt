@@ -7,7 +7,10 @@ https://creativecommons.org/licenses/by/3.0/
 
 station.glb — Cabin — Poly by Google
 https://poly.pizza/m/1GpgtI-C05M
-Changed minification to linear filtering for Starlight. Scaled and rotated in the scene.
+Adapted for Starlight with linear filtering and scene placement.
+Reworked the siding, timber, doors, hardware and concrete with new textures
+and materials. Added door casings, handles, thresholds and tread edges.
+Extended the supports into the slope and repaired mesh winding and normals.
 
 mast.glb — Radio tower — Poly by Google
 https://poly.pizza/m/eWEYV9ppUjv
