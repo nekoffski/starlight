@@ -119,6 +119,14 @@ OutlinerWidget::OutlinerWidget(SceneSession& session)
         }
     );
     connect(
+        m_view, &QTreeView::doubleClicked, this,
+        [this](const QModelIndex& index) {
+            if (m_session.selectedEntity() == m_rows.at(index.row())) {
+                m_session.focusSelection();
+            }
+        }
+    );
+    connect(
         &m_session, &SceneSession::entitiesChanged, this,
         &OutlinerWidget::rebuildRows
     );

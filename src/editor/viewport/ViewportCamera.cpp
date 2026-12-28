@@ -86,6 +86,12 @@ Result<Segment3f> ViewportProjection::pickSegment(Vec2f position) const {
     return segment;
 }
 
+Result<void> ViewportCamera::centerOn(Vec3f pivot) {
+    auto orbit = m_orbit;
+    orbit.pivot = pivot;
+    return setOrbit(orbit);
+}
+
 Result<void> ViewportCamera::orbit(Vec2f delta) {
     auto orbit = m_orbit;
     orbit.yaw = std::remainder(

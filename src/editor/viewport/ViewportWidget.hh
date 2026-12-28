@@ -24,6 +24,7 @@ class ViewportWidget final : public QWidget {
         QPointF last;
         u64 revision;
         bool canSelect;
+        bool doubleClick;
         bool dragging{false};
     };
 

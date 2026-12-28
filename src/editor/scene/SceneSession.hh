@@ -91,6 +91,7 @@ class SceneSession final : public QObject {
     Opt<EntityView> selectedEntity() const;
 
     Result<void> selectEntity(Opt<EntityView> selection);
+    void focusSelection();
     Result<void> addEntity();
 
     Result<void> canAddComponent(ComponentKind kind) const;
@@ -130,6 +131,7 @@ class SceneSession final : public QObject {
     void skyboxChanged();
     void entitiesChanged();
     void selectionChanged();
+    void focusRequested(Vec3f position);
     void componentsChanged();
     void transformChanged();
     void boundingBoxChanged();

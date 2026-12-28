@@ -61,6 +61,33 @@ TEST(ViewportCamera, InitiallyFramesAUnitCubeAtTheOrigin) {
     }
 }
 
+TEST(ViewportCamera, CentersTheOrbitOnAPointAtTheCurrentAngleAndDistance) {
+    ViewportCamera viewport;
+    ASSERT_TRUE(viewport.orbit({24, 18}));
+    ASSERT_TRUE(viewport.zoom(2));
+    const auto initial = viewport.camera().matrices(1.25f);
+    ASSERT_TRUE(initial);
+
+    ASSERT_TRUE(viewport.pan({32, -14}, 420));
+    const Vec3f target{5, -2, 3};
+    ASSERT_TRUE(viewport.centerOn(target));
+    const auto centered = viewport.camera().matrices(1.25f);
+    ASSERT_TRUE(centered);
+    EXPECT_EQ(Mat3f{centered->worldToView}, Mat3f{initial->worldToView});
+    const auto point = centered->worldToView * Vec4f{target, 1};
+    EXPECT_NEAR(point.x, 0, 0.0001f);
+    EXPECT_NEAR(point.y, 0, 0.0001f);
+    EXPECT_NEAR(point.z, initial->worldToView[3].z, 0.0001f);
+
+    ASSERT_TRUE(viewport.orbit({60, -35}));
+    const auto view = viewport.projection({800, 600}, {800, 600});
+    ASSERT_TRUE(view);
+    const auto pixel = view->project(target);
+    ASSERT_TRUE(pixel);
+    EXPECT_NEAR(pixel->x, 400, 0.001f);
+    EXPECT_NEAR(pixel->y, 300, 0.001f);
+}
+
 TEST(ViewportCamera, OrbitPanAndZoomMoveTheViewAndPreserveProjection) {
     ViewportCamera viewport;
     const auto initial = viewport.camera().matrices(1.25f);

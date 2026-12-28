@@ -82,6 +82,17 @@ Result<void> SceneSession::selectEntity(Opt<EntityView> selection) {
     return {};
 }
 
+void SceneSession::focusSelection() {
+    const auto entity = selectedEntity();
+    if (not entity) {
+        return;
+    }
+
+    if (const auto transform = entity->read<Transform>()) {
+        emit focusRequested(Vec3f{transform->entityToWorld()[3]});
+    }
+}
+
 Result<void> SceneSession::addEntity() {
     if (const auto allowed = canEdit(); not allowed) {
         return allowed;

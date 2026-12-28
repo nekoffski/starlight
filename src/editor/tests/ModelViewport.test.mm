@@ -399,6 +399,24 @@ TEST(ModelViewport, ClicksOnReleaseAndPreservesSelectionDuringNavigation) {
     const auto created = session.selectedEntity();
     send(QEvent::MouseButtonRelease, corner);
     EXPECT_EQ(session.selectedEntity(), created);
+
+    const QPointF shifted = center + QPointF{160, 0};
+    send(QEvent::MouseButtonPress, center, Qt::ShiftModifier);
+    send(QEvent::MouseMove, shifted, Qt::ShiftModifier);
+    send(QEvent::MouseButtonRelease, shifted, Qt::ShiftModifier);
+    send(QEvent::MouseButtonPress, center);
+    send(QEvent::MouseButtonRelease, center);
+    EXPECT_FALSE(session.selectedEntity());
+
+    send(QEvent::MouseButtonPress, shifted);
+    send(QEvent::MouseButtonRelease, shifted);
+    ASSERT_EQ(session.selectedEntity(), target);
+    send(QEvent::MouseButtonDblClick, shifted);
+    send(QEvent::MouseButtonRelease, shifted);
+    ASSERT_TRUE(session.selectEntity({}));
+    send(QEvent::MouseButtonPress, center);
+    send(QEvent::MouseButtonRelease, center);
+    EXPECT_EQ(session.selectedEntity(), target);
 }
 
 TEST(ModelViewport, RendersAuthoredModelsAndTransformChanges) {

@@ -31,6 +31,7 @@
 #include <QtLogging>
 #include <algorithm>
 #include <kcore/io/FileSystem.hh>
+#include <vector>
 
 #include "EditorTheme.hh"
 #include "ModelFixture.hh"
@@ -935,6 +936,60 @@ TEST(WorkspaceAuthoring, EditsTransformFieldsAndRejectsInvalidInput) {
             restored->mapTo(components->viewport(), QPoint{}), restored->size()
         }
     ));
+}
+
+TEST(WorkspaceAuthoring, DoubleClickRequestsFocusOnlyForPositionedEntities) {
+    SceneSession session{defaultNearPlane};
+    ASSERT_TRUE(session.addEntity());
+    ASSERT_TRUE(session.addComponent(ComponentKind::transform));
+    const auto target = *session.selectedEntity();
+    const Vec3f position{2, -3, 5};
+    ASSERT_TRUE(session.setTransform(target, {.position = position}));
+    ASSERT_TRUE(session.addEntity());
+    const auto revision = session.revision();
+
+    ProjectAssets assets{kc::Path{}};
+    Workspace workspace{session, assets, {}};
+    workspace.resize(1200, 760);
+    workspace.show();
+    QApplication::processEvents();
+    auto* outliner = workspace.findChild<QTreeView*>("sceneEntities");
+    ASSERT_NE(outliner, nullptr);
+    std::vector<Vec3f> requests;
+    QObject::connect(
+        &session, &SceneSession::focusRequested, &workspace,
+        [&](Vec3f point) { requests.push_back(point); }
+    );
+    const auto click = [&](int row, QEvent::Type type) {
+        const auto index = outliner->model()->index(row, 0);
+        const QPointF point = outliner->visualRect(index).center();
+        auto* view = outliner->viewport();
+        QMouseEvent press{
+            type,           point,          view->mapToGlobal(point),
+            Qt::LeftButton, Qt::LeftButton, Qt::NoModifier
+        };
+        QApplication::sendEvent(view, &press);
+        QMouseEvent release{
+            QEvent::MouseButtonRelease,
+            point,
+            view->mapToGlobal(point),
+            Qt::LeftButton,
+            Qt::NoButton,
+            Qt::NoModifier
+        };
+        QApplication::sendEvent(view, &release);
+    };
+
+    click(0, QEvent::MouseButtonPress);
+    EXPECT_EQ(session.selectedEntity(), target);
+    EXPECT_TRUE(requests.empty());
+    click(0, QEvent::MouseButtonDblClick);
+    EXPECT_EQ(requests, std::vector<Vec3f>{position});
+
+    click(1, QEvent::MouseButtonPress);
+    click(1, QEvent::MouseButtonDblClick);
+    EXPECT_EQ(requests.size(), 1);
+    EXPECT_EQ(session.revision(), revision);
 }
 
 TEST(WorkspaceAuthoring, EditsTheSelectedEntityAcrossLayoutReset) {

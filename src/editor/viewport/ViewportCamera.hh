@@ -28,6 +28,7 @@ class ViewportCamera final {
 
     const Camera& camera() const { return m_camera; }
     Result<ViewportProjection> projection(Vec2f size, Vec2u drawableSize) const;
+    Result<void> centerOn(Vec3f pivot);
     Result<void> orbit(Vec2f delta);
     Result<void> pan(Vec2f delta, f32 viewportHeight);
     Result<void> zoom(f32 steps);

@@ -36,6 +36,15 @@ ViewportWidget::ViewportWidget(
     setObjectName(QStringLiteral("perspectiveViewport"));
     setAttribute(Qt::WA_DontCreateNativeAncestors);
     setAttribute(Qt::WA_NativeWindow);
+
+    connect(
+        &session, &SceneSession::focusRequested, this, [this](Vec3f position) {
+            const auto centered = m_camera.centerOn(position);
+            if (not centered) {
+                reportError(centered.error());
+            }
+        }
+    );
 }
 
 void ViewportWidget::bindToolbar(GizmoToolbar& toolbar) {
@@ -197,6 +206,7 @@ void ViewportWidget::mousePressEvent(QMouseEvent* event) {
         .last = event->position(),
         .revision = m_session.revision(),
         .canSelect = plainPress,
+        .doubleClick = event->type() == QEvent::MouseButtonDblClick,
     };
     event->accept();
 }
@@ -305,6 +315,8 @@ void ViewportWidget::mouseReleaseEvent(QMouseEvent* event) {
     if (const auto selected = ViewportPicker::selectAt(m_session, *segment);
         not selected) {
         reportError(selected.error());
+    } else if (gesture.doubleClick) {
+        m_session.focusSelection();
     }
 }
 
