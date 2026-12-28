@@ -1192,7 +1192,7 @@ TEST_P(ShadowReceivers, ForwardShadowsFollowMovingCasters) {
             // Draw the far receiver second so the foreground needs depth.
             std::swap(items.front(), items.back());
         }
-        const auto frame = path->prepare(
+        const auto frame = (*path)->prepare(
             {
                 .scene =
                     {

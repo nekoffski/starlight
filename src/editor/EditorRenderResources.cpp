@@ -278,11 +278,7 @@ Result<std::shared_ptr<const RenderPath>> EditorRenderResources::buildPath(
         path.enableShadows(*shadows);
     }
 
-    auto builtPath = path.build();
-    if (not builtPath) {
-        return Error::unexpected(builtPath.error());
-    }
-    return std::make_shared<const ForwardRenderPath>(std::move(*builtPath));
+    return path.build();
 }
 
 }  // namespace sl::editor

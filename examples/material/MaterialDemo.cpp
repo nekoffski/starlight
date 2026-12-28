@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cmath>
 #include <kcore/Unwrap.hh>
-#include <memory>
 
 #include "SkyboxAssets.hh"
 #include "starlight/asset/MaterialBuilder.hh"
@@ -125,8 +124,7 @@ void MaterialDemo::setExposureStops(i32 stops) {
     builder.useToneMapping(toneMapping)
         .enableShadows(m_materialScene.shadowSettings());
     m_hdrOptions = m_materialScene.drawOptions();
-    m_hdrOptions.path =
-        std::make_shared<const ForwardRenderPath>(kc::unwrap(builder.build()));
+    m_hdrOptions.path = kc::unwrap(builder.build());
 }
 
 void MaterialDemo::handleControl(Key key) {

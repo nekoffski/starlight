@@ -1,5 +1,6 @@
 #include "ForwardRenderPath.hh"
 
+#include <memory>
 #include <ranges>
 #include <span>
 #include <utility>
@@ -364,7 +365,8 @@ ForwardRenderPathBuilder& ForwardRenderPathBuilder::disableBloom() {
     return *this;
 }
 
-Result<ForwardRenderPath> ForwardRenderPathBuilder::build() const {
+Result<std::shared_ptr<const ForwardRenderPath>>
+ForwardRenderPathBuilder::build() const {
     const auto* output =
         std::get_if<ForwardRenderPath::ToneMappedOutput>(&m_path.m_output);
     if (const auto* bloom = std::get_if<BloomSettings>(&m_path.m_bloom)) {
@@ -382,7 +384,7 @@ Result<ForwardRenderPath> ForwardRenderPathBuilder::build() const {
             return Error::unexpected(r.error());
         }
     }
-    return m_path;
+    return std::make_shared<const ForwardRenderPath>(m_path);
 }
 
 }  // namespace sl

@@ -123,12 +123,8 @@ void ModelImportDemo::configurePostprocess(AssetSystem& assets) {
         .strength = 0.55f,
     };
     ForwardRenderPathBuilder builder;
-    m_hdrPath = std::make_shared<const ForwardRenderPath>(
-        kc::unwrap(builder.useToneMapping(toneMapping).build())
-    );
-    m_bloomPath = std::make_shared<const ForwardRenderPath>(
-        kc::unwrap(builder.enableBloom(bloom).build())
-    );
+    m_hdrPath = kc::unwrap(builder.useToneMapping(toneMapping).build());
+    m_bloomPath = kc::unwrap(builder.enableBloom(bloom).build());
 }
 
 Result<void> ModelImportDemo::update(const Window& window, f32 deltaTime) {

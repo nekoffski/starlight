@@ -1,5 +1,7 @@
 #pragma once
 
+#include <memory>
+
 #include "RenderPath.hh"
 #include "starlight/renderer/lighting/ForwardLighting.hh"
 #include "starlight/renderer/postprocess/Bloom.hh"
@@ -43,8 +45,8 @@ class ForwardRenderPathBuilder {
     ForwardRenderPathBuilder& enableBloom(const BloomSettings& settings);
     ForwardRenderPathBuilder& disableBloom();
 
-    // Validate the configuration and copy it into an independent path.
-    Result<ForwardRenderPath> build() const;
+    // Each successful build shares an immutable snapshot of the configuration.
+    Result<std::shared_ptr<const ForwardRenderPath>> build() const;
 
    private:
     ForwardRenderPath m_path;

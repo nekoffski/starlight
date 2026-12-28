@@ -1138,7 +1138,7 @@ TEST(ForwardSkybox, DrawsIntoHdrBeforeBloomAndPreservesShadowPasses) {
         }
         const auto path = builder.build();
         ASSERT_TRUE(path) << path.error().message();
-        const auto frame = path->prepare(request, {.lookupShader = lookup});
+        const auto frame = (*path)->prepare(request, {.lookupShader = lookup});
         ASSERT_TRUE(frame) << frame.error().message();
         ASSERT_EQ(frame->passes.size(), bloom ? 6 : 3);
         ASSERT_EQ(frame->passes[0].drawLists.size(), 1);
@@ -1277,7 +1277,7 @@ TEST(ForwardHdr, DrawsOpaqueIntoMatchingColorAndDepthBeforeToneMapping) {
         .clearColor = clear,
     };
 
-    const auto frame = hdr->prepare(request, {});
+    const auto frame = (*hdr)->prepare(request, {});
     ASSERT_TRUE(frame) << frame.error().message();
     ASSERT_EQ(frame->passes.size(), 2);
     EXPECT_EQ(
@@ -1359,7 +1359,7 @@ TEST(
                  .drawableSize = {80, 60}}
             }
         };
-        const auto ordinary = path->prepare(request, {});
+        const auto ordinary = (*path)->prepare(request, {});
         ASSERT_TRUE(ordinary);
         ASSERT_TRUE(ordinary->passes.front().description.depthAttachment);
         EXPECT_EQ(
@@ -1374,7 +1374,7 @@ TEST(
                 {.center = {}, .halfExtents = Vec3f{0.5f}, .color = Vec4f{1}}
             }
         };
-        const auto debug = path->prepare(request, {});
+        const auto debug = (*path)->prepare(request, {});
         ASSERT_TRUE(debug);
         ASSERT_EQ(debug->passes.size(), ordinary->passes.size() + 1);
         const auto& scene = debug->passes.front().description;
@@ -1401,7 +1401,7 @@ TEST(ForwardHdr, RejectsInvalidViewsBeforeQueueing) {
     ASSERT_TRUE(hdr) << hdr.error().message();
     const auto rejects = [&](const RenderRequest& request,
                              std::string_view message) {
-        const auto r = renderer.submit(request, *hdr);
+        const auto r = renderer.submit(request, **hdr);
         ASSERT_FALSE(r);
         EXPECT_EQ(r.error().message(), message);
         EXPECT_EQ(
@@ -1465,13 +1465,13 @@ TEST(ForwardRenderPathBuilder, BloomToggleKeepsExistingPathsAndShader) {
     const auto direct = builder.useSurfaceOutput().build();
     ASSERT_TRUE(direct) << direct.error().message();
 
-    const auto directFrame = direct->prepare(request, {});
+    const auto directFrame = (*direct)->prepare(request, {});
     ASSERT_TRUE(directFrame) << directFrame.error().message();
     EXPECT_EQ(directFrame->passes.size(), 1);
     EXPECT_TRUE(directFrame->colorTextures.empty());
 
-    for (const ForwardRenderPath* path : {&*hdr, &*withoutBloom, &*withBloom}) {
-        const bool usesBloom = path == &*withBloom;
+    for (const auto& path : {*hdr, *withoutBloom, *withBloom}) {
+        const bool usesBloom = path == *withBloom;
         SCOPED_TRACE(usesBloom);
         const auto frame = path->prepare(request, {});
         ASSERT_TRUE(frame) << frame.error().message();
@@ -1541,7 +1541,7 @@ TEST(ForwardBloom, DefersAllFiltersUntilDrawablePreflightSucceeds) {
     ASSERT_TRUE(path) << path.error().message();
     auto request = shadowRequest(*primitive);
     request.views.front().drawableSize = {80, 60};
-    auto r = renderer.submit(request, *path);
+    auto r = renderer.submit(request, **path);
     ASSERT_TRUE(r) << r.error().message();
 
     device.busyAttempts = 1;
@@ -1554,7 +1554,7 @@ TEST(ForwardBloom, DefersAllFiltersUntilDrawablePreflightSucceeds) {
     EXPECT_TRUE(device.frame.depthAcquisitions.empty());
 
     device.frame.drawableSize = Vec2u{101, 79};
-    r = renderer.submit(request, *path);
+    r = renderer.submit(request, **path);
     ASSERT_TRUE(r) << r.error().message();
     EXPECT_EQ(renderer.processPendingFrame(), sl::FrameProgress::consumed);
     EXPECT_EQ(device.frame.drawableAcquisitions.size(), 2);
@@ -1563,7 +1563,7 @@ TEST(ForwardBloom, DefersAllFiltersUntilDrawablePreflightSucceeds) {
     EXPECT_TRUE(device.frame.targets.empty());
 
     request.views.front().drawableSize = *device.frame.drawableSize;
-    r = renderer.submit(request, *path);
+    r = renderer.submit(request, **path);
     ASSERT_TRUE(r) << r.error().message();
     EXPECT_EQ(renderer.processPendingFrame(), sl::FrameProgress::consumed);
     EXPECT_EQ(
@@ -1638,7 +1638,7 @@ TEST(ForwardHdr, DropsUnavailableAndResizedFramesBeforeAnyAllocation) {
     ASSERT_TRUE(path) << path.error().message();
     auto request = shadowRequest(*primitive);
     request.views.front().drawableSize = {80, 60};
-    const auto queued = renderer.submit(request, *path);
+    const auto queued = renderer.submit(request, **path);
     ASSERT_TRUE(queued) << queued.error().message();
 
     device.busyAttempts = 1;
@@ -1653,7 +1653,7 @@ TEST(ForwardHdr, DropsUnavailableAndResizedFramesBeforeAnyAllocation) {
     EXPECT_TRUE(device.frame.colorAcquisitions.empty());
     EXPECT_TRUE(device.frame.depthAcquisitions.empty());
 
-    const auto resized = renderer.submit(request, *path);
+    const auto resized = renderer.submit(request, **path);
     ASSERT_TRUE(resized) << resized.error().message();
     device.frame.drawableSize = Vec2u{120, 90};
     EXPECT_EQ(renderer.processPendingFrame(), sl::FrameProgress::consumed);
@@ -1667,7 +1667,7 @@ TEST(ForwardHdr, DropsUnavailableAndResizedFramesBeforeAnyAllocation) {
     EXPECT_TRUE(device.frame.targets.empty());
 
     request.views.front().drawableSize = *device.frame.drawableSize;
-    const auto recovered = renderer.submit(request, *path);
+    const auto recovered = renderer.submit(request, **path);
     ASSERT_TRUE(recovered) << recovered.error().message();
     EXPECT_EQ(renderer.processPendingFrame(), sl::FrameProgress::consumed);
     EXPECT_EQ(

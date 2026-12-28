@@ -1,7 +1,7 @@
 #include "StationDemo.hh"
 
 #include <kcore/Unwrap.hh>
-#include <memory>
+#include <utility>
 
 #include "DemoRunner.hh"
 #include "SkyboxAssets.hh"
@@ -155,7 +155,7 @@ Result<void> StationDemo::setupRenderPath(
     m_materialShader = *material;
     m_shadowedShader = *shadowed;
     m_rigidDepthShader = *depth;
-    m_drawOptions.path = std::make_shared<const ForwardRenderPath>(*path);
+    m_drawOptions.path = std::move(*path);
     return {};
 }
 
