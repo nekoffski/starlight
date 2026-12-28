@@ -83,8 +83,11 @@ MaterialDemo::MaterialDemo(Application& app, WindowId windowId)
     );
     const auto environment =
         kc::unwrap(assets.loadEnvironmentMap(sandboxPanoramaPath));
-    const auto skybox =
-        makeSkybox(assets, environment.radiance, m_fullscreenTriangle);
+    const auto skybox = kc::unwrap(
+        SkyboxAssets::makeSkybox(
+            assets, environment.radiance, m_fullscreenTriangle
+        )
+    );
     auto& scene = m_materialScene.scene();
     kc::unwrap(scene.setSkybox(skybox));
     m_environmentIrradiance = environment.diffuseIrradiance;

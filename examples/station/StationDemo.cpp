@@ -1,9 +1,14 @@
 #include "StationDemo.hh"
 
 #include <kcore/Unwrap.hh>
+#include <memory>
 
 #include "DemoRunner.hh"
+#include "SkyboxAssets.hh"
+#include "starlight/asset/AssetSystem.hh"
 #include "starlight/core/Config.hh"
+#include "starlight/geometry/ProceduralGeometry.hh"
+#include "starlight/renderer/frame/ForwardRenderPath.hh"
 #include "starlight/scene/SceneSerializer.hh"
 #include "starlight/window/WindowEvents.hh"
 
@@ -26,6 +31,11 @@ int StationDemo::run() {
         }
         log::info("Loaded Station '{}'", path.str());
         StationDemo demo{app, window.window.id(), **loaded};
+        if (auto setup = demo.setupLighting(app.assets(), **loaded);
+            not setup) {
+            log::error("Failed to set up Station lighting: {}", setup.error());
+            return 1;
+        }
         return DemoRunner::loop(app, window, demo);
     };
     return DemoRunner::runWithWindow(runStation, config);
@@ -49,6 +59,106 @@ StationDemo::StationDemo(
     );
 }
 
+Result<void> StationDemo::setupLighting(AssetSystem& assets, Scene& scene) {
+    auto environment = assets.loadEnvironmentMap(sandboxPanoramaPath);
+    if (not environment) {
+        return Error::unexpected(environment.error());
+    }
+    auto triangle =
+        assets.createGeometry(ProceduralGeometry::fullscreenTriangle());
+    if (not triangle) {
+        return Error::unexpected(triangle.error());
+    }
+    auto skybox =
+        SkyboxAssets::makeSkybox(assets, environment->radiance, *triangle);
+    if (not skybox) {
+        return Error::unexpected(skybox.error());
+    }
+    if (auto result = scene.setSkybox(*skybox); not result) {
+        return result;
+    }
+    constexpr Vec3f skyFill{1.65f, 1.95f, 2.35f};
+    for (auto& coefficient : environment->diffuseIrradiance.coefficients) {
+        coefficient *= skyFill;
+    }
+    auto fill = scene.setDiffuseIrradiance(environment->diffuseIrradiance);
+    if (not fill) {
+        return fill;
+    }
+    return setupRenderPath(assets, *triangle);
+}
+
+Result<void> StationDemo::setupRenderPath(
+    AssetSystem& assets, const GeometryRef& triangle
+) {
+    const auto toneMapping =
+        assets.loadShader("shaders/postprocess/tone_mapping.metallib");
+    if (not toneMapping) {
+        return Error::unexpected(toneMapping.error());
+    }
+    const auto material =
+        assets.loadShader("shaders/metallic_roughness.metallib");
+    if (not material) {
+        return Error::unexpected(material.error());
+    }
+    const auto shadowed =
+        assets.loadShader("shaders/metallic_roughness_shadowed.metallib");
+    if (not shadowed) {
+        return Error::unexpected(shadowed.error());
+    }
+    const auto depth = assets.loadShader("shaders/shadow_caster.metallib");
+    if (not depth) {
+        return Error::unexpected(depth.error());
+    }
+    if (auto ready = assets.waitForPending(); not ready) {
+        return ready;
+    }
+
+    // Uploads can complete with a per-shader error even after the queue drains.
+    const auto toneMappingHandle = toneMapping->handle();
+    if (not toneMappingHandle) {
+        return Error::unexpected(toneMappingHandle.error());
+    }
+    const auto materialHandle = material->handle();
+    if (not materialHandle) {
+        return Error::unexpected(materialHandle.error());
+    }
+    const auto shadowedHandle = shadowed->handle();
+    if (not shadowedHandle) {
+        return Error::unexpected(shadowedHandle.error());
+    }
+    const auto depthHandle = depth->handle();
+    if (not depthHandle) {
+        return Error::unexpected(depthHandle.error());
+    }
+
+    const ToneMappingSettings settings{
+        .shader = *toneMappingHandle,
+        .fullscreenTriangle = kc::unwrap(triangle.handle()),
+        .exposure = 0.31f,
+    };
+    const ForwardShadowSettings shadows{
+        .rigidDepth = *depthHandle,
+        .shaders =
+            {{*materialHandle,
+              {.supportsRigidDepth = true, .receiver = *shadowedHandle}}},
+        .coverage = {.shadowDistance = 45.0f, .casterReach = 20.0f},
+        .resolution = 2048,
+    };
+    ForwardRenderPathBuilder builder;
+    builder.useToneMapping(settings).enableShadows(shadows);
+    auto path = builder.build();
+    if (not path) {
+        return Error::unexpected(path.error());
+    }
+    m_toneMappingShader = *toneMapping;
+    m_materialShader = *material;
+    m_shadowedShader = *shadowed;
+    m_rigidDepthShader = *depth;
+    m_drawOptions.path = std::make_shared<const ForwardRenderPath>(*path);
+    return {};
+}
+
 void StationDemo::resetView() {
     m_controller = FlyCameraController{};
     kc::unwrap(m_camera.setPose({
@@ -67,10 +177,7 @@ Result<void> StationDemo::update(const Window& window, f32 deltaTime) {
 Result<DrawOutcome> StationDemo::draw(
     Application& app, const RenderWindow& window
 ) const {
-    const DrawOptions options{
-        .clearColor = {0.22f, 0.32f, 0.44f, 1.0f},
-    };
-    return app.draw(window, m_scene, m_camera, options);
+    return app.draw(window, m_scene, m_camera, m_drawOptions);
 }
 
 }  // namespace sl::sandbox
