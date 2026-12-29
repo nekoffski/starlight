@@ -13,7 +13,7 @@ Starlight is a C++23 game engine. Treat the rendering sandbox and optional Qt ed
 - Follow the [implementation guide](docs/agents/implementation.md) for all coding work, including direct requests and approved plan tasks.
 - Use the [change workflow](docs/agents/change-workflow.md) when the operator opens, plans, resumes, revises, or closes a change or works on an epic.
 - Use the [review guide](docs/agents/review.md) when reviewing a change or existing code.
-- Select checks according to the [verification scope](docs/agents/review.md#verification-scope). Use incremental builds and focused tests during implementation.
+- Use the [verification scope](docs/agents/review.md#verification-scope). Prefer one focused check and reuse passing results while they still cover the change.
 - Update documentation only when the operator explicitly requests it. Follow the [documentation guide](docs/agents/writing-docs.md) for technical docs and diagrams.
 - Use the [build and test guide](docs/build.md) for setup, builds, tests, and sandbox runs.
 
@@ -45,6 +45,7 @@ Name repository skills with the `starlight-` prefix. Update this list when addin
 - [starlight-explore-external](.agents/skills/starlight-explore-external/SKILL.md) researches technical topics through foundational sources, production implementations, and recent work.
 - [starlight-explore-internal](.agents/skills/starlight-explore-internal/SKILL.md) investigates a code scope and reports on behavior, docs, tests, maintainability, and improvements.
 - [starlight-implement](.agents/skills/starlight-implement/SKILL.md) implements and reviews tasks from an approved change plan.
+- [starlight-improve-architecture](.agents/skills/starlight-improve-architecture/SKILL.md) audits ownership, dependency direction, interface design, complexity and reuse.
+- [starlight-improve-codestyle](.agents/skills/starlight-improve-codestyle/SKILL.md) audits C++ usage, naming and logical grouping while preserving the design.
 - [starlight-retro](.agents/skills/starlight-retro/SKILL.md) reviews finished Codex sessions for outcomes, guideline adherence, and agent harness improvements.
-- [starlight-review](.agents/skills/starlight-review/SKILL.md) assesses a change, diff, or existing code and reports prioritized findings without editing files.
 - [starlight-update-docs](.agents/skills/starlight-update-docs/SKILL.md) updates technical Markdown and diagrams when the operator asks.

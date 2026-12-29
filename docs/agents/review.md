@@ -1,57 +1,52 @@
 # Reviewing Starlight code
 
-Review the requested scope against the agreed behavior and trace a representative call from its entry point to the result. For a proposal, use `spec.md` and the approved `plan.md` as the review baseline. Follow the [C++ style guide](cpp.md), [design guidelines](design-guidelines.md), and [engine invariants](engine-invariants.md) for the areas touched.
+During implementation, review each coherent diff against the requested outcome. For an independent review, give the reviewer the intended behavior, approved design if present, diff or commit range and recorded checks. The reviewer reports in chat and leaves code, workspaces and task status untouched. For a focused architecture or code style audit, use the [matching specialist](../../AGENTS.md#skills) and stay within its scope.
 
 ## Review coverage
 
-1. For a module, identify the relevant declarations, definitions, callers and tests. For a commit range, inspect its complete diff including deletions and renames. For working tree changes, list the files in scope with `git status --short --untracked-files=all`. Inspect the staged and unstaged changes and read new files in full. A standard Git diff omits untracked files.
-2. Read the formatted source against the applicable guides. Check logical spacing, direct includes, use of the [kcore filesystem wrappers](cpp.md#filesystem-access) and unexplained constants by hand. For editor changes, compare new controls and icons with the [editor visual guidelines](editor-visuals.md), the theme and nearby panels before checking rendered output.
-3. Before reporting coverage, reconcile the files inspected with the list from step 1. Report any gaps separately from build, test and formatting results.
+1. Identify the behavior that changes and the guarantees callers still rely on. For planned work, read `spec.md`, the approved design, the requested tasks and recorded checks in `plan.md`, and any linked epic constraints. Judge completed work against its task boundary.
+2. For local work, run `git status --short --untracked-files=all`. Inspect staged and unstaged diffs and read new files in full. For committed work, inspect the requested range including deletions and renames. For an existing scope, locate the declarations, definitions, callers and tests. Resolve an ambiguous scope or baseline before drawing conclusions.
+3. Separate unrelated edits. For a change, report issues it introduces or exposes. For existing code, include pre-existing issues. Reconcile what you inspected with the requested scope and report gaps separately from build, test and formatting results.
 
-## Modern C++ and correctness
+## Trace the behavior
 
-- Use the supported C++23 language and library features where they make the contract clearer or prevent mistakes. Look for opportunities to express ownership with RAII and value semantics, model distinct states with types, and make invalid states harder to represent. Preserve the project's `Result<T>` and `Error::unexpected` convention for recoverable failures.
-- Flag manual resource or lifetime management, untyped data, opaque flags, unchecked narrowing, and macros where a typed C++ facility makes the code clearer or safer. Keep C and platform interop at the appropriate boundary. Judge template, concept, and ranges usage by the guarantees and readability it gives callers.
-- Check the real success and failure paths. Look for incomplete cleanup, invalidated borrows, thread-affinity violations, and state published before validation or completion.
+- Start at a real caller. Follow one input through validation, state changes and the result the caller observes. Compare the old and new paths. For a refactor, look for a caller that could tell the difference.
+- Where an operation can fail after work starts, pick a realistic failure. Trace the error back to the caller. What has already changed? What must still be usable? Check cleanup and the next retry against the [error contract](cpp.md#errors-and-state-changes). For example, when a reload fails, check whether the editor can still use the unsaved scene. A test that checks only the error would miss lost edits.
+- When data escapes a call, identify its owner and last use. Follow stored views and callbacks through replacement, cancellation and shutdown. At a thread boundary, check who can access and destroy the object and when the caller can rely on completion. For example, trace a queued frame while the live scene changes using the [engine invariants](engine-invariants.md).
+- For editor changes, compare new controls and icons with the theme and nearby panels, then exercise the affected interaction using the [editor visual guidelines](editor-visuals.md).
 
-## Architecture and maintainability
+## Challenge the design
 
-- Check the [structure of functions in scope](cpp.md#function-structure). Review functions exceeding 50 lines of code for decomposition, and look for mixed levels of abstraction, deep nesting, and distinct steps that would benefit from named helpers.
-- Trace ownership, wiring, data flow and teardown. For each significant dependency, identify the consumer, provider and required capability. Distinguish runtime calls from compile-time dependencies. Check [module boundaries](engine-invariants.md#module-boundaries) and [internal dependencies](engine-invariants.md#dependencies-inside-a-module), including indirect references and cycles.
-- Ask whether the chosen layer owns the responsibility and lifetime. Even for permitted dependencies, consider passing data or a narrower contract. Check [patterns and antipatterns](design-guidelines.md#patterns-and-antipatterns) for split invariants, leaked implementation details and hidden ordering requirements. Flag duplicated sources of truth, sideways or upward dependencies that cross a boundary, and callers that have to construct or know about unrelated collaborators.
-- Inspect free functions in scope for an owning type. For groups of stateless declarations in a header, including internal headers, check whether they belong on an existing type or a focused `kc::StaticClass`. For file-local helpers, check whether they should be private static members. Apply the [static helper rules](cpp.md#static-helpers-and-factories) when deciding whether a non-member is appropriate.
-- Assess complexity across production code and tests. For a diff, account for additions and removals and trace significant growth to required behavior. Consider line counts, types, interfaces, code paths and dependencies. For existing code, assess the same costs in the requested scope.
-- Look for existing domain owners, contracts, implementations and test fixtures that could replace duplicated policy, repeated validation, wrappers, redundant state or speculative abstractions. Consolidate only where responsibilities and reasons for change align. Identify affected files and callers, what can be removed or reused, and the likely net cost including tests. Preserve readability, ownership, boundaries and coverage.
-- Compare each proposal with the strongest reason to keep the current design. Walk a plausible follow-up through both designs and compare callers, lifetimes, modules and tests. Flag changes that spread unrelated edits across layers. Drop speculative abstractions and label challenges to documented boundaries as design proposals.
+For changes to responsibilities, ownership or dependencies, read the [design guidelines](design-guidelines.md) and check the affected boundaries against the [engine invariants](engine-invariants.md).
 
-## Code style
+- For each new dependency, identify the caller, the provider and the operation the caller needs. Follow includes and target wiring as well as runtime calls. Ask which layer should own the decision and whether the caller could pass the result instead. For example, if a renderer reads scene state to decide what to draw, check whether the scene can make that decision when building the render request.
+- Look for an existing owner before accepting a new type, helper or fixture. Compare the change with nearby implementations and reuse established interfaces, error contracts and ownership models where they still fit. Explain any justified departure.
+- For a new abstraction, try removing it. Identify what guarantee, lifetime or translation would be lost and what the callers and tests would have to do instead. Walk one plausible follow-up through both designs when the choice affects a public interface or crosses a module boundary. Recommend the smaller design when it preserves the guarantees.
 
-- Compare declarations and definitions with nearby code. Respect documented exceptions. Review [logical grouping and blank lines](cpp.md#formatting-and-files) by hand. Within functions, separate distinct steps with a single blank line and keep coherent steps together. In headers and between definitions, explain which groups a spacing change clarifies.
-- Apply the [naming guide](naming.md) to types, methods, files and other identifiers. Compare each type's name with its actual use. Show proposed renames alongside current names and nearby identifiers at a representative call site. Explain the distinction gained and flag any impact on callers.
-- Review comments, direct includes, expressions, control flow, helpers and factories. Check [types and interfaces](cpp.md#types-and-interfaces), const usage, local resources, filesystem APIs and [error handling](cpp.md#errors-and-state-changes) against the existing contract. Apply test conventions where relevant. Group repeated issues with representative locations and counts when known.
+## Read the code in context
+
+Read the full [C++ style guide](cpp.md) and [naming guide](naming.md) for C++ changes. Apply each relevant section to the formatted source, including tests. Check documented exceptions before raising a violation.
+
+- Compare each changed declaration with its definition and a real use. At the call site, can the reader tell what the operation does, which values it borrows or consumes and how it can fail? For a confusing name, show the current and proposed calls side by side and identify affected callers.
+- Read a changed function one step at a time. Mark where the purpose changes and inspect the grouping by hand. Explain which steps a blank line would separate or unite. Before extracting a helper, name its inputs, result and owner and check which invariant must stay together.
+- Compare the formatted file with its neighbors. Check direct includes against symbols actually used and trace new helpers to their callers. For style-only work, preserve the current behavior and design.
+- Try a concrete counterexample at each changed guard or conversion. If a calculation moves out of a conditional, which inputs now reach it? If a helper changes the error type, which caller sees the difference? Check the source against the full applicable rule before suggesting a fix.
 
 ## Verification scope
 
-Select the smallest checks that establish the changed production behavior and affected callers. During implementation and review fixes, build affected targets incrementally and run focused tests. Consolidate broader verification after the implementation and review converge. Repeat a completed check when subsequent changes could invalidate its evidence.
+Choose one check that would fail for the likely regression. Reuse valid results across tasks, fixes and independent review. **Stop when the changed behavior is covered.**
 
-| Change | Default checks |
-| --- | --- |
-| Formatting, comments, identifier or source renames | Check changed files and compile affected targets when code or includes change. |
-| Internal refactor | Build affected targets and run tests of the changed contracts and callers. |
-| Engine behavior | Run affected subsystem tests and focused coverage of changed guarantees and failure paths. |
-| Editor layout or interaction | Run focused editor tests and inspect the changed flow using the [visual guidelines](editor-visuals.md#verification-before-handoff). |
-| Rendering behavior | Run relevant GPU readbacks or rendered-output checks. |
-| Build dependencies, component switches, engine/application boundaries | Verify the affected configurations, including default and engine-only where specified by the [build guide](build-system.md). |
-| Broad cross-module behavior change | Run relevant focused checks during implementation and one complete suite against the reviewed result. |
+- For docs or comments, inspect the diff and check affected links or examples. For formatting, check the changed files. For compile-only changes, build the affected target incrementally.
+- For behavior changes and refactors, run the closest existing case using a test filter. Identify the assertion that would catch the regression. Extend a [focused test](cpp.md#tests-and-verification) only for a missing guarantee. Check [target ownership](build-system.md#test-target-ownership) if test dependencies change.
+- For visible editor changes, follow the [visual checks](editor-visuals.md#verification-before-handoff). For rendered output, choose the relevant GPU readback or image check. For build changes, check the affected [configurations](build-system.md).
+- Widen the run only for a specific uncovered risk, an unexplained failure or an explicit requirement. Reserve full suites for explicit requirements or changes whose impact cannot be isolated. Run them once after the affected work settles. Repeat a check only when a later edit could invalidate its result.
 
-Use the [build and test commands](../build.md) for the applicable configuration. When a planned check requires native windows or GPU access, use the authorized execution scope that provides them from the start. Read skip results as verification gaps and report them accurately, including individual skipped cases inside an aggregate test.
+Use the [build guide](../build.md) for commands. Count skipped cases as gaps, including skips inside a passing aggregate.
 
-Record the checks and remaining gaps. Widen verification when evidence identifies another affected contract, a failure, or a material dependency change.
+## Resolve and report findings
 
-## Verification and review findings
+For an independent review, order findings by impact and number them. Cite the file and line or symbol, the triggering case and its consequence, and the smallest useful correction. Link the exact instruction for a documented violation. Separate defects, rule violations and design suggestions. Group repeated instances with representative locations and a count when known.
 
-- Apply the [C++ test guidelines](cpp.md#tests-and-verification). For each test in scope, identify the production guarantee or regression it covers. Flag redundant cases, assertions that only verify test setup, inconsistent suite or case names, and test-only production paths. Check the relevant failure and lifecycle cases as well as the normal call path.
-- For each test dependency in scope, identify who owns the behavior under test. Review both the code and the [CMake target wiring](build-system.md#test-target-ownership). Repeat this check on review fixes that introduce a dependency before marking the finding resolved.
-- Put findings in order of impact. For each, cite the affected file and location, explain the concrete failure or maintenance cost, and suggest a focused correction. When calling something a rule violation, identify the applicable instruction and check that it covers the file and behavior under review. Label design suggestions separately. Report checks, results, and remaining gaps even when there are no findings.
+The implementer resolves in-scope findings from self-review and any requested independent review. Inspect the corrected diff and revisit the affected callers. Bring material changes of scope or design to the operator. The operator decides acceptance.
 
-An independent reviewer receives the intended behavior, approved design if there is one, diff, and checks already run. The review pass is read-only. The implementation agent resolves in-scope findings, and the operator decides acceptance.
+State coverage, checks, results and gaps even when there are no findings. Distinguish results supplied by the implementer from checks the reviewer ran. For approved tasks, the implementer records findings and verification in `plan.md`.

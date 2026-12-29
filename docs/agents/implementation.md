@@ -10,7 +10,7 @@ Apply these policies to all coding work. For a direct request, work from the req
 
 ## Implement and verify
 
-1. Make coherent, scoped edits. Establish regression coverage where behavior is at risk. For a breaking change, material design deviation or expansion of scope, explain the impact and pause the affected work for the operator's decision.
-2. Review each coherent diff against the intended behavior using the [review guide](review.md). Run focused checks using the [verification scope](review.md#verification-scope) and [build guide](../build.md). When the operator requests independent review, provide the intended behavior, approved design if present, diff and check results.
-3. Assess findings from self-review and any independent review on their merits. Resolve in-scope issues, review the fixes and rerun checks whose evidence the fixes could invalidate. Reuse valid evidence and consolidate broad checks after fixes converge.
+1. Make coherent, scoped edits. For a breaking change, material design deviation or expansion of scope, explain the impact and pause the affected work for the operator's decision.
+2. Read and apply the [review guide](review.md) to each coherent diff against the intended behavior. Choose [focused checks](review.md#verification-scope) for the outcome and reuse valid results across related edits.
+3. Assess findings from self-review and any requested independent review on their merits. Resolve in-scope issues and [review the fixes](review.md#resolve-and-report-findings).
 4. Report what changed, how it satisfies the request, checks and results, and remaining gaps. Account for each selected finding. Distinguish observed results from assumptions.

@@ -15,14 +15,14 @@ For a new change, choose a short name and create `agent-out/changes/<name>/spec.
 
 Inspect the relevant code and guides. Record the outcome, scope, observable acceptance criteria, agreed decisions and open questions. Separate assumptions from agreements and keep evidence with the decision it informs. Raise breaking changes and questions that materially affect the outcome, scope or acceptance with the operator.
 
-Continue into design and tasks when the requirements are clear. Pause at a requested boundary or an unresolved material decision. For example, a request to discuss requirements only ends with the spec and remaining questions.
+Continue through design and tasks when the requirements are clear. Stop at an earlier stage when requested. For a proposal-only request, return the spec path and the open questions.
 
 ## Design and plan
 
-Trace the actual call paths. Follow the [design guidelines](../../../docs/agents/design-guidelines.md) and [engine invariants](../../../docs/agents/engine-invariants.md).
+Resolve material scope and acceptance questions with the operator and update `spec.md` with the agreed decisions. Trace the actual call paths. Follow the [design guidelines](../../../docs/agents/design-guidelines.md) and [engine invariants](../../../docs/agents/engine-invariants.md).
 
 1. Prepare `plan.md` with a **Design** section. Show a representative call flow, proposed interface and type names, ownership and lifetimes, files to add, change, or remove, and the tests to add, update, or retire. Explain the main trade-off and walk through one plausible follow-up change.
-2. Add a **Tasks** checklist with stable IDs. Give each task a concrete outcome and proportionate verification using the [verification scope](../../../docs/agents/review.md#verification-scope). Identify focused checks for intermediate tasks and consolidate any broad checks at the end of the plan. Include native editor or GPU checks when the changed behavior requires them. Order tasks by their dependencies and keep the code coherent between tasks.
+2. Add a **Tasks** checklist with stable IDs in dependency order. Keep the code coherent between tasks. Give each task an observable outcome. Use the [verification scope](../../../docs/agents/review.md#verification-scope) to choose the smallest checks that cover those outcomes. List a shared check once after the last task that could invalidate it and reference it from the covered tasks.
 3. Present the design and tasks for review. If the operator wants to settle the design first, wait to prepare tasks. Record approval in `plan.md` only for what the operator explicitly approves. Implementation can begin only when the operator approves both design and tasks and requests implementation.
 
 ## Revise
