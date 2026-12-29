@@ -1,5 +1,6 @@
 #include "FlyCameraController.hh"
 
+#include <algorithm>
 #include <cmath>
 
 #include "starlight/window/Window.hh"
@@ -10,6 +11,8 @@ namespace {
 constexpr f32 movementSpeed = 3.0f;
 constexpr f32 rollSpeed = 1.5f;
 constexpr f32 mouseSensitivity = 0.003f;
+constexpr f32 radiansPerScrollUnit = glm::radians(1.0f);
+constexpr f32 maxLevelPitch = glm::radians(89.0f);
 
 f32 keyAxis(const Window& window, Key positive, Key negative) {
     return f32(window.isPressed(positive)) - f32(window.isPressed(negative));
@@ -52,7 +55,8 @@ Vec2f FlyCameraController::mouseLookDelta(const Window& window) {
 }
 
 Result<void> FlyCameraController::update(
-    EulerCamera& camera, const Window& window, f32 deltaSeconds
+    EulerCamera& camera, const Window& window, f32 deltaSeconds,
+    const FlyCameraInput& input
 ) {
     if (not std::isfinite(deltaSeconds) || deltaSeconds < 0) {
         return Error::unexpected(
@@ -71,12 +75,19 @@ Result<void> FlyCameraController::update(
 
     auto pose = camera.pose();
     pose.position += movementDelta(camera, window, deltaSeconds);
-    const auto rollInput = keyAxis(window, Key::z, Key::c);
-    pose.rollRadians += rollInput * rollSpeed * deltaSeconds;
-
-    const auto lookDelta = mouseLookDelta(window) * mouseSensitivity;
-    pose.yawRadians -= lookDelta.x;
-    pose.pitchRadians -= lookDelta.y;
+    // Scroll and drag already describe displacement over this frame.
+    const auto drag = mouseLookDelta(window) * mouseSensitivity;
+    const auto scroll = input.scrollDelta * radiansPerScrollUnit;
+    pose.yawRadians -= drag.x + scroll.x;
+    pose.pitchRadians += scroll.y - drag.y;
+    if (input.keepHorizonLevel) {
+        pose.rollRadians = 0.0f;
+        pose.pitchRadians =
+            std::clamp(pose.pitchRadians, -maxLevelPitch, maxLevelPitch);
+    } else {
+        const auto rollInput = keyAxis(window, Key::z, Key::c);
+        pose.rollRadians += rollInput * rollSpeed * deltaSeconds;
+    }
     return camera.setPose(pose);
 }
 

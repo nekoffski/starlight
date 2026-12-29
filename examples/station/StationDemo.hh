@@ -30,6 +30,7 @@ class StationDemo {
     Scene& m_scene;
     EulerCamera m_camera;
     FlyCameraController m_controller;
+    Vec2f m_scrollDelta{0.0f};
     EventBus m_controls;
     Entity m_fan;
     Mat4f m_fanRest{1.0f};

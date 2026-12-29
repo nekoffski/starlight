@@ -187,6 +187,61 @@ TEST(FlyCameraController, ResetsMouseLookAcrossDragFocusAndWindowChanges) {
     EXPECT_EQ(camera.pose().yawRadians, pose.yawRadians);
 }
 
+TEST(FlyCameraController, SteersWithFractionalScrollAndKeepsTheHorizonLevel) {
+    EulerCamera camera;
+    FlyCameraController controller;
+    TestWindow window;
+    window.keys = {Key::z};
+    const FlyCameraInput input{
+        .scrollDelta = {0.5f, 1.25f},
+        .keepHorizonLevel = true,
+    };
+    ASSERT_TRUE(controller.update(camera, window, 0.0f, input));
+    const auto turned = camera.pose();
+    EXPECT_LT(turned.yawRadians, 0.0f);
+    EXPECT_GT(turned.pitchRadians, 0.0f);
+    EXPECT_EQ(turned.position, Vec3f{0.0f});
+
+    ASSERT_TRUE(controller.update(camera, window, 0.5f, input));
+    EXPECT_NEAR(camera.pose().yawRadians, 2.0f * turned.yawRadians, tolerance);
+    EXPECT_NEAR(
+        camera.pose().pitchRadians, 2.0f * turned.pitchRadians, tolerance
+    );
+    EXPECT_EQ(camera.pose().rollRadians, 0.0f);
+
+    window.keys = {Key::w, Key::c};
+    ASSERT_TRUE(
+        controller.update(camera, window, 0.5f, {.keepHorizonLevel = true})
+    );
+    EXPECT_GT(camera.pose().position.x, 0.0f);
+    EXPECT_GT(camera.pose().position.y, 0.0f);
+    EXPECT_EQ(camera.pose().rollRadians, 0.0f);
+    EXPECT_NEAR(camera.pose().yawRadians, 2.0f * turned.yawRadians, tolerance);
+}
+
+TEST(FlyCameraController, LimitsLevelLookAndIgnoresUnfocusedScroll) {
+    EulerCamera camera;
+    FlyCameraController controller;
+    TestWindow window;
+    const FlyCameraInput up{.scrollDelta = {0, 1000}, .keepHorizonLevel = true};
+    window.focused = false;
+    ASSERT_TRUE(controller.update(camera, window, 0, up));
+    EXPECT_EQ(camera.pose().pitchRadians, 0.0f);
+
+    window.focused = true;
+    ASSERT_TRUE(controller.update(camera, window, 0, up));
+    EXPECT_GT(camera.pose().pitchRadians, 0.0f);
+    EXPECT_LT(camera.pose().pitchRadians, glm::half_pi<f32>());
+    window.dragging = true;
+    ASSERT_TRUE(controller.update(camera, window, 0, up));
+    window.cursor = {0, 2000};
+    ASSERT_TRUE(
+        controller.update(camera, window, 0, {.keepHorizonLevel = true})
+    );
+    EXPECT_LT(camera.pose().pitchRadians, 0.0f);
+    EXPECT_GT(camera.pose().pitchRadians, -glm::half_pi<f32>());
+}
+
 TEST(FlyCameraController, RejectsInvalidTimeWithoutMoving) {
     EulerCamera camera;
     FlyCameraController controller;

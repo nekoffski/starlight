@@ -83,9 +83,14 @@ StationDemo::StationDemo(Application& app, WindowId windowId, Scene& scene)
             resetView();
         }
     });
+    m_controls.on<MouseWheelEvent>([this, windowId](const auto& event) {
+        if (event.window == windowId) {
+            m_scrollDelta += event.delta;
+        }
+    });
     log::info(
-        "WASD moves, Q/E lowers or raises, Z/C rolls, right-drag looks around. "
-        "R resets the view. Escape exits."
+        "Two-finger swipe or right-drag to look around. "
+        "WASD moves, Q/E lowers or raises. R resets the view. Escape exits."
     );
 }
 
@@ -238,6 +243,7 @@ Result<void> StationDemo::setupMotion() {
 
 void StationDemo::resetView() {
     m_controller = FlyCameraController{};
+    m_scrollDelta = Vec2f{0.0f};
     kc::unwrap(m_camera.setPose({
         .position = {0.0f, 1.6f, 22.0f},
         .pitchRadians = glm::radians(10.5f),
@@ -248,7 +254,11 @@ void StationDemo::resetView() {
 }
 
 Result<void> StationDemo::update(const Window& window, f32 deltaTime) {
-    if (auto moved = m_controller.update(m_camera, window, deltaTime);
+    const FlyCameraInput input{
+        .scrollDelta = std::exchange(m_scrollDelta, Vec2f{0.0f}),
+        .keepHorizonLevel = true,
+    };
+    if (auto moved = m_controller.update(m_camera, window, deltaTime, input);
         not moved) {
         return moved;
     }
