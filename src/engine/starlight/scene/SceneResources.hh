@@ -13,6 +13,7 @@
 #include "starlight/core/Error.hh"
 #include "starlight/geometry/PrimitiveShape.hh"
 #include "starlight/math/Math.hh"
+#include "starlight/renderer/frame/RenderScene.hh"
 #include "starlight/renderer/lighting/DiffuseIrradiance.hh"
 #include "starlight/renderer/sky/Background.hh"
 
@@ -20,6 +21,13 @@ namespace sl {
 
 class SceneResourceBatch;
 class SceneResourceLoader;
+
+struct SpecularEnvironmentAssets {
+    TextureRef texture;
+    SamplerRef sampler;
+
+    Result<SpecularEnvironment> snapshot() const;
+};
 
 struct Skybox {
     TextureRef texture;

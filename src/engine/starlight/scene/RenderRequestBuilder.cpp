@@ -150,6 +150,7 @@ RenderRequestBuilder& RenderRequestBuilder::setScene(const Scene& scene) {
     m_request.boundingBoxes = {};
     m_sceneModels = std::move(models);
     m_background = std::move(background);
+    m_specularEnvironment = scene.specularEnvironment();
     return *this;
 }
 
@@ -204,6 +205,14 @@ Result<RenderRequest> RenderRequestBuilder::build() const {
             return Error::unexpected(skybox.error());
         }
         request.scene.background = *skybox;
+    }
+    if (m_specularEnvironment) {
+        const auto environment = m_specularEnvironment->snapshot();
+        if (not environment) {
+            return Error::unexpected(environment.error());
+        }
+        request.scene.specularEnvironment = *environment;
+        request.resources.mergeWith(environment->resources());
     }
 
     const auto appendItems = [&](const auto& source) -> Result<void> {

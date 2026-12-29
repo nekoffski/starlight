@@ -185,6 +185,35 @@ const DiffuseIrradiance& Scene::diffuseIrradiance() const {
     return (*environment)->irradiance;
 }
 
+Result<void> Scene::setSpecularEnvironment(
+    const TextureRef& texture, const SamplerRef& sampler
+) {
+    if (const auto r = m_registry->checkWrite(); not r) {
+        return r;
+    }
+    SpecularEnvironmentAssets environment{
+        .texture = texture, .sampler = sampler
+    };
+    if (const auto ready = environment.snapshot(); not ready) {
+        return Error::unexpected(ready.error());
+    }
+    m_specularEnvironment = std::move(environment);
+    return {};
+}
+
+Result<void> Scene::clearSpecularEnvironment() {
+    if (const auto r = m_registry->checkWrite(); not r) {
+        return r;
+    }
+    m_specularEnvironment.reset();
+    return {};
+}
+
+Opt<SpecularEnvironmentAssets> Scene::specularEnvironment() const {
+    m_registry->expectEngineThread();
+    return m_specularEnvironment;
+}
+
 bool Scene::usesPanoramaLighting() const {
     m_registry->expectEngineThread();
     return std::holds_alternative<PanoramaLighting>(m_lighting);

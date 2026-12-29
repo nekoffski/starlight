@@ -4018,6 +4018,61 @@ TEST_F(Assets, ProjectPanoramaReplacementAndLightingRoundTrip) {
     EXPECT_TRUE(serializer.load(output));
 }
 
+TEST_F(Assets, CapturesSpecularEnvironmentBeforeReplacementAndClear) {
+    const TextureUploadData upload{
+        .width = 1,
+        .height = 1,
+        .format = TextureFormat::rgba16float,
+        .pixels = Bytes(cubeFaceCount * rgba16floatBytesPerPixel),
+        .shape = TextureShape::cube,
+    };
+    auto texture = assets->createTexture(upload);
+    auto replacement = assets->createTexture(upload);
+    auto flat = assets->createTexture(*makeCheckerboard(4, 2));
+    auto sampler = assets->createSampler({});
+    ASSERT_TRUE(texture);
+    ASSERT_TRUE(replacement);
+    ASSERT_TRUE(flat);
+    ASSERT_TRUE(sampler);
+    Scene scene;
+    EXPECT_FALSE(scene.setSpecularEnvironment(*texture, *sampler));
+    publish();
+    ASSERT_TRUE(scene.setSpecularEnvironment(*texture, *sampler));
+    EXPECT_FALSE(scene.setSpecularEnvironment(*flat, *sampler));
+    EXPECT_FALSE(scene.setSpecularEnvironment(*texture, {}));
+    RenderRequestBuilder builder;
+    builder.setScene(scene);
+    const auto original = *texture->handle();
+    texture = TextureRef{};
+    ASSERT_TRUE(scene.setSpecularEnvironment(*replacement, *sampler));
+    const auto current = RenderRequestBuilder{}.setScene(scene).build();
+    ASSERT_TRUE(current);
+    ASSERT_TRUE(current->scene.specularEnvironment);
+    EXPECT_EQ(
+        current->scene.specularEnvironment->texture, *replacement->handle()
+    );
+    // A caller can bind the returned selection locally and keep using it
+    // after the scene has released its references.
+    const auto& selection = scene.specularEnvironment();
+    ASSERT_TRUE(scene.clearSpecularEnvironment());
+    ASSERT_TRUE(selection);
+    EXPECT_EQ(selection->texture, *replacement);
+    EXPECT_EQ(selection->sampler, *sampler);
+
+    const auto captured = builder.build();
+    ASSERT_TRUE(captured);
+    ASSERT_TRUE(captured->scene.specularEnvironment);
+    EXPECT_EQ(captured->scene.specularEnvironment->texture, original);
+    EXPECT_TRUE(captured->resources.containsAll(
+        {.textures = {original}, .samplers = {*sampler->handle()}}
+    ));
+    const auto cleared = builder.setScene(scene).build();
+    ASSERT_TRUE(cleared);
+    EXPECT_FALSE(cleared->scene.specularEnvironment);
+    EXPECT_TRUE(cleared->resources.textures.empty());
+    EXPECT_TRUE(cleared->resources.samplers.empty());
+}
+
 TEST_F(Assets, SkyboxCollectionRetainsAssetsAndSnapshotsPublishedHandles) {
     writeSkyShader();
     const TextureUploadData upload{

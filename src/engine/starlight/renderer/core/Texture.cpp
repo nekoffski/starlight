@@ -1,9 +1,22 @@
 #include "Texture.hh"
 
 #include <algorithm>
+#include <bit>
 #include <unordered_set>
 
 namespace sl {
+
+TextureUploadLayout TextureUploadLayout::nextLevel() const {
+    // Additional levels are supported only for square HDR cubes.
+    const auto edge = bytesPerRow / rgba16floatBytesPerPixel;
+    const auto nextEdge = edge / 2;
+    return {
+        .bytesPerRow = nextEdge * rgba16floatBytesPerPixel,
+        .bytesPerSlice = nextEdge * nextEdge * rgba16floatBytesPerPixel,
+        .sliceCount = sliceCount,
+        .offset = offset + bytesPerSlice * sliceCount,
+    };
+}
 
 Result<TextureUploadLayout> TextureUploadData::layout() const {
     const bool validDimensions = width > 0 && width <= maxTextureDimension2D &&
@@ -13,7 +26,9 @@ Result<TextureUploadLayout> TextureUploadData::layout() const {
                              format == TextureFormat::rgba8unormSrgb);
     const bool validCube = shape == TextureShape::cube && width == height &&
                            format == TextureFormat::rgba16float;
-    if (not validDimensions || (not validImage && not validCube)) {
+    const auto maxLevels = validCube ? std::bit_width(width) : 1u;
+    if (not validDimensions || (not validImage && not validCube) ||
+        mipLevels == 0 || mipLevels > maxLevels) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument, "Invalid texture upload description"
         );
@@ -27,7 +42,11 @@ Result<TextureUploadLayout> TextureUploadData::layout() const {
         .bytesPerSlice = rowBytes * height,
         .sliceCount = validCube ? cubeFaceCount : 1,
     };
-    if (pixels.size() != layout.bytesPerSlice * layout.sliceCount) {
+    auto last = layout;
+    for (u32 level = 1; level < mipLevels; ++level) {
+        last = last.nextLevel();
+    }
+    if (pixels.size() != last.offset + last.bytesPerSlice * last.sliceCount) {
         return Error::unexpected(
             kc::ErrorCode::invalidArgument, "Invalid texture upload byte count"
         );

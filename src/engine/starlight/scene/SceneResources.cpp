@@ -97,6 +97,24 @@ const Skybox& SceneResources::skybox(const LoadedSkybox& value) {
     return std::get<Skybox>(value);
 }
 
+Result<SpecularEnvironment> SpecularEnvironmentAssets::snapshot() const {
+    const auto cube = texture.handle();
+    if (not cube) {
+        return Error::unexpected(cube.error());
+    }
+    if (not texture.isCube()) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Specular lighting requires a radiance cube"
+        );
+    }
+    const auto sampling = sampler.handle();
+    if (not sampling) {
+        return Error::unexpected(sampling.error());
+    }
+    return SpecularEnvironment{.texture = *cube, .sampler = *sampling};
+}
+
 Result<SkyboxBackground> Skybox::snapshot() const {
     const auto cube = texture.handle();
     if (not cube) {

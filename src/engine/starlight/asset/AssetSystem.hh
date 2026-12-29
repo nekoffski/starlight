@@ -12,6 +12,7 @@
 #include "Sampler.hh"
 #include "Shader.hh"
 #include "Texture.hh"
+#include "loaders/EnvironmentFilter.hh"
 #include "starlight/core/Config.hh"
 
 namespace sl {
@@ -24,7 +25,9 @@ class AssetSystem : public kc::NonCopyable, public kc::NonMovable {
     Result<ShaderRef> loadShader(const kc::Path& path);
     Result<TextureRef> createTexture(const TextureUploadData& data);
     Result<TextureRef> loadTexture(const kc::Path& path);
-    Result<EnvironmentMap> loadEnvironmentMap(const kc::Path& path);
+    Result<EnvironmentMap> loadEnvironmentMap(
+        const kc::Path& path, EnvironmentFilter filter = EnvironmentFilter::none
+    );
     Result<EnvironmentMap> loadEnvironmentMap(
         const AssetLookup& lookup, const AssetGuid& guid
     );
@@ -67,7 +70,9 @@ class AssetSystem : public kc::NonCopyable, public kc::NonMovable {
     using ShaderPaths = std::unordered_map<Str, std::weak_ptr<ShaderAsset>>;
     using ModelMaterialSource = std::variant<MaterialRef, ShaderRef>;
 
-    Result<EnvironmentMap> loadEnvironmentFile(const kc::Path& fullPath);
+    Result<EnvironmentMap> loadEnvironmentFile(
+        const kc::Path& fullPath, EnvironmentFilter filter
+    );
 
     Result<ModelRef> loadGltfModel(
         const kc::Path& path, const ModelMaterialSource& material

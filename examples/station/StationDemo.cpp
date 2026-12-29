@@ -95,7 +95,9 @@ StationDemo::StationDemo(Application& app, WindowId windowId, Scene& scene)
 }
 
 Result<void> StationDemo::setupLighting(AssetSystem& assets, Scene& scene) {
-    auto environment = assets.loadEnvironmentMap(sandboxPanoramaPath);
+    auto environment = assets.loadEnvironmentMap(
+        sandboxPanoramaPath, EnvironmentFilter::specular
+    );
     if (not environment) {
         return Error::unexpected(environment.error());
     }
@@ -110,6 +112,12 @@ Result<void> StationDemo::setupLighting(AssetSystem& assets, Scene& scene) {
         return Error::unexpected(skybox.error());
     }
     if (auto result = scene.setSkybox(*skybox); not result) {
+        return result;
+    }
+    if (auto result = scene.setSpecularEnvironment(
+            environment->radiance, skybox->sampler
+        );
+        not result) {
         return result;
     }
     constexpr Vec3f skyFill{1.65f, 1.95f, 2.35f};

@@ -1,9 +1,11 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <glm/ext/matrix_clip_space.hpp>
+#include <glm/gtc/packing.hpp>
 #include <kcore/io/FileSystem.hh>
 
 #include "starlight/asset/loaders/ShaderLoader.hh"
@@ -132,6 +134,7 @@ TEST(MetallicRoughness, RendersDirectLightForOpaqueMaterials) {
         u32 column{1};
         std::vector<PointLight> pointLights;
         DiffuseIrradiance diffuseIrradiance;
+        Opt<SpecularEnvironment> reflections;
     };
     // Expected linear RGB bytes for base color (0.7, 0.3, 0.15).
     const std::array cases{
@@ -258,6 +261,103 @@ TEST(MetallicRoughness, RendersDirectLightForOpaqueMaterials) {
         pointAt("point inside near floor", 0.005f, {4, 1, 2}, 1e-5f),
         emissivePoint,
     };
+    // A bright +Z face at level zero and a quarter-strength uniform last
+    // level isolate orientation and interpolation from the CPU bake.
+    constexpr u32 edge = 2;
+    constexpr u32 facePixels = edge * edge;
+    std::array<u64, cubeFaceCount*(facePixels + 1)> pixelsByLevel{};
+    std::fill_n(
+        pixelsByLevel.begin() + u32(CubeFace::positiveZ) * facePixels,
+        facePixels, glm::packHalf4x16(Vec4f{1.0f})
+    );
+    std::fill_n(
+        pixelsByLevel.begin() + cubeFaceCount * facePixels, cubeFaceCount,
+        glm::packHalf4x16(Vec4f{0.25f})
+    );
+    TextureUploadData upload{
+        .width = edge,
+        .height = edge,
+        .format = TextureFormat::rgba16float,
+        .pixels = Bytes(sizeof(pixelsByLevel)),
+        .shape = TextureShape::cube,
+        .mipLevels = 2,
+    };
+    std::memcpy(
+        upload.pixels.data(), pixelsByLevel.data(), sizeof(pixelsByLevel)
+    );
+    const auto cube = resources.createTexture(upload);
+    const auto linear = resources.createSampler(
+        {.filter = TextureFilter::linear,
+         .addressMode = TextureAddressMode::clampToEdge}
+    );
+    ASSERT_TRUE(cube);
+    ASSERT_TRUE(linear);
+    const SpecularEnvironment sky{.texture = *cube, .sampler = *linear};
+    const CameraMatrices sideView{
+        .worldToView = turned(glm::radians(70.0f)),
+        .viewToClip = ortho.viewToClip
+    };
+    const std::array reflectionCases{
+        LightingCase{
+            .label = "mirror toward +Z",
+            .surface = {0, 1},
+            .camera = ortho,
+            .rgb = {179, 78, 40},
+            .intensity = 0,
+            .reflections = sky
+        },
+        LightingCase{
+            .label = "weak dielectric",
+            .surface = {0, 0},
+            .camera = ortho,
+            .rgb = {12, 12, 12},
+            .intensity = 0,
+            .reflections = sky
+        },
+        // A 30-degree turn in world space still samples +Z, near its
+        // linear filtering border. A view-space ray would already hit X.
+        LightingCase{
+            .label = "mirror near edge of +Z",
+            .surface = {0, 1},
+            .camera = rotatedOrtho,
+            .rgb = {165, 72, 37},
+            .intensity = 0,
+            .reflections = sky
+        },
+        LightingCase{
+            .label = "mirror rotates off +Z",
+            .surface = {0, 1},
+            .camera = sideView,
+            .rgb = {0, 0, 0},
+            .intensity = 0,
+            .reflections = sky
+        },
+        LightingCase{
+            .label = "fractional roughness",
+            .surface = {0.5f, 1},
+            .camera = ortho,
+            .rgb = {81, 35, 18},
+            .intensity = 0,
+            .reflections = sky
+        },
+        LightingCase{
+            .label = "rough peak",
+            .surface = {1, 1},
+            .camera = ortho,
+            .rgb = {20, 8, 4},
+            .intensity = 0,
+            .reflections = sky
+        },
+        LightingCase{
+            .label = "rough off-axis",
+            .surface = {1, 1},
+            .camera = sideView,
+            .rgb = {20, 8, 4},
+            .intensity = 0,
+            .reflections = sky
+        },
+    };
+
     const ShaderResourceDependencies sampledResources{
         .textures = {*white}, .samplers = {*sampler}
     };
@@ -268,7 +368,8 @@ TEST(MetallicRoughness, RendersDirectLightForOpaqueMaterials) {
         RenderRequest request{
             .scene =
                 {.pointLights = sample.pointLights,
-                 .diffuseIrradiance = sample.diffuseIrradiance},
+                 .diffuseIrradiance = sample.diffuseIrradiance,
+                 .specularEnvironment = sample.reflections},
             .views = {{.camera = sample.camera}},
         };
         if (sample.intensity > 0.0f) {
@@ -320,6 +421,8 @@ TEST(MetallicRoughness, RendersDirectLightForOpaqueMaterials) {
             *shader, item, frame->passes.front().parameters
         );
 
+        auto dependencies = sampledResources;
+        dependencies.mergeWith(frame->resources);
         auto* commands = context.commandQueue().commandBuffer();
         auto* native = commands->renderCommandEncoder(pass);
         ASSERT_NE(native, nullptr);
@@ -327,8 +430,7 @@ TEST(MetallicRoughness, RendersDirectLightForOpaqueMaterials) {
             MetalRenderPassEncoder encoder{resources, native, *pass};
             ASSERT_TRUE(encoder.setPipeline(*pipeline));
             ASSERT_TRUE(encoder.setVertexBuffer({.handle = *vertices}));
-            const auto r =
-                encoder.setShaderParameters(blocks, sampledResources);
+            const auto r = encoder.setShaderParameters(blocks, dependencies);
             ASSERT_TRUE(r) << r.error().message();
             ASSERT_TRUE(encoder.draw(3));
         }
@@ -350,6 +452,9 @@ TEST(MetallicRoughness, RendersDirectLightForOpaqueMaterials) {
         check(sample);
     }
     for (const auto& sample : environmentCases) {
+        check(sample);
+    }
+    for (const auto& sample : reflectionCases) {
         check(sample);
     }
     for (const auto& sample : pointCases) {

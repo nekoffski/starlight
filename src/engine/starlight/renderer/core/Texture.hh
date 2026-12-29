@@ -36,6 +36,9 @@ struct TextureUploadLayout {
     u64 bytesPerRow;
     u64 bytesPerSlice;
     u32 sliceCount;
+    u64 offset{0};
+
+    TextureUploadLayout nextLevel() const;
 };
 
 struct TextureUploadData {
@@ -45,6 +48,8 @@ struct TextureUploadData {
     // Tightly packed rows, top row first. Cube slices follow CubeFace order.
     Bytes pixels;
     TextureShape shape{TextureShape::texture2D};
+    // Largest first, all six faces together per cube level.
+    u32 mipLevels{1};
 
     Result<TextureUploadLayout> layout() const;
 };

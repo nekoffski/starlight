@@ -64,6 +64,15 @@ class Scene : public kc::NonCopyable, public kc::NonMovable {
     const DiffuseIrradiance& diffuseIrradiance() const;
     bool usesPanoramaLighting() const;
 
+    // Independent of the background. Supply a GGX-filtered cube and a linear
+    // clamp sampler. The scene retains both until replacement or clear.
+    Result<void> setSpecularEnvironment(
+        const TextureRef& texture, const SamplerRef& sampler
+    );
+    Result<void> clearSpecularEnvironment();
+    // The returned selection keeps the assets alive across scene edits.
+    Opt<SpecularEnvironmentAssets> specularEnvironment() const;
+
    private:
     struct PanoramaLighting {
         Str key;
@@ -74,6 +83,7 @@ class Scene : public kc::NonCopyable, public kc::NonMovable {
     SceneResources m_resources;
     SceneBackground m_background;
     Lighting m_lighting;
+    Opt<SpecularEnvironmentAssets> m_specularEnvironment;
 };
 
 }  // namespace sl

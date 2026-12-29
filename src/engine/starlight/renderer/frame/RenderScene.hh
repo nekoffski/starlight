@@ -29,12 +29,22 @@ struct DrawGroup {
     std::vector<SampledTextureRequirement> textureRequirements;
 };
 
+struct SpecularEnvironment {
+    TextureHandle texture;
+    SamplerHandle sampler;
+
+    ShaderResourceDependencies resources() const {
+        return {.textures = {texture}, .samplers = {sampler}};
+    }
+};
+
 struct RenderScene {
     std::vector<DrawGroup> drawGroups;
     std::vector<DirectionalLightRef> directionalLights;
     std::vector<PointLight> pointLights;
     RenderBackground background;
     DiffuseIrradiance diffuseIrradiance;
+    Opt<SpecularEnvironment> specularEnvironment;
 };
 
 }  // namespace sl

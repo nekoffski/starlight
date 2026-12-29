@@ -92,6 +92,7 @@ class RenderRequestBuilder {
     std::vector<ModelDraw> m_sceneModels;
     std::vector<Draw> m_draws;
     SceneBackground m_background;
+    Opt<SpecularEnvironmentAssets> m_specularEnvironment;
 };
 
 }  // namespace sl

@@ -226,6 +226,7 @@ Result<TextureHandle> MetalResourcePool::createTexture(
                             : MTL::TextureDescriptor::texture2DDescriptor(
                                   format, data.width, data.height, false
                               );
+    descriptor->setMipmapLevelCount(data.mipLevels);
     const auto storageMode = m_ctx.device().hasUnifiedMemory()
                                  ? MTL::StorageModeShared
                                  : MTL::StorageModeManaged;
@@ -237,12 +238,17 @@ Result<TextureHandle> MetalResourcePool::createTexture(
             ErrorCode::metalError, "Failed to create texture"
         );
     }
-    const MTL::Region region{0, 0, data.width, data.height};
-    for (u32 slice = 0; slice < layout->sliceCount; ++slice) {
-        const auto* pixels = data.pixels.data() + slice * layout->bytesPerSlice;
-        texture->replaceRegion(
-            region, 0, slice, pixels, layout->bytesPerRow, 0
-        );
+    auto level = *layout;
+    for (u32 mip = 0; mip < data.mipLevels; ++mip) {
+        const MTL::Region region{0, 0, data.width >> mip, data.height >> mip};
+        for (u32 slice = 0; slice < level.sliceCount; ++slice) {
+            const auto offset = level.offset + slice * level.bytesPerSlice;
+            texture->replaceRegion(
+                region, mip, slice, data.pixels.data() + offset,
+                level.bytesPerRow, 0
+            );
+        }
+        level = level.nextLevel();
     }
     m_textures[handle->id].resource = std::move(texture);
     return handle;
@@ -402,6 +408,9 @@ Result<SamplerHandle> MetalResourcePool::createSampler(
                 : MTL::SamplerAddressModeClampToEdge;
         descriptor->setMinFilter(filter);
         descriptor->setMagFilter(filter);
+        if (description.filter == TextureFilter::linear) {
+            descriptor->setMipFilter(MTL::SamplerMipFilterLinear);
+        }
         descriptor->setSAddressMode(address);
         descriptor->setTAddressMode(address);
         descriptor->setSupportArgumentBuffers(true);

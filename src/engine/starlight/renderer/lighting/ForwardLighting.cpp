@@ -3,10 +3,12 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <memory>
 #include <ranges>
 #include <span>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "starlight/renderer/core/TransformParameters.hh"
 #include "starlight/renderer/frame/FrameTextureParameters.hh"
@@ -300,6 +302,8 @@ Result<ShadowReceivers> resolveShadowReceivers(
     return receivers;
 }
 
+constexpr std::string_view environmentBlock = "specularEnvironment";
+
 struct LightingBlocks {
     ForwardDirectionalLightParameters directional;
     ForwardLightingBlocks parameters;
@@ -329,6 +333,21 @@ Result<LightingBlocks> prepareLightBlocks(
         [](const Vec3f& value) { return Vec4f{value, 0.0f}; }
     );
 
+    Vec4u environmentIndices{0};
+    if (scene.specularEnvironment) {
+        const auto& environment = *scene.specularEnvironment;
+        if (not environment.texture.valid() ||
+            not environment.sampler.valid()) {
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument,
+                "Invalid specular environment binding"
+            );
+        }
+        environmentIndices = {
+            environment.texture.id, environment.sampler.id, 1, 0
+        };
+    }
+
     return LightingBlocks{
         .directional = *directional,
         .parameters = std::array{
@@ -339,6 +358,9 @@ Result<LightingBlocks> prepareLightBlocks(
                 Str{ForwardPointLightParameters::blockName}, *point
             ),
             ShaderParameterBlock::fromValue("diffuseIrradiance", irradiance),
+            ShaderParameterBlock::fromValue(
+                Str{environmentBlock}, environmentIndices
+            ),
             ShaderParameterBlock::fromValue(
                 "forwardLightCounts", Vec4u{
                                           u32(scene.directionalLights.size()),
@@ -449,13 +471,40 @@ Result<void> appendDirectionalShadows(
     return {};
 }
 
+// Bind after receiver selection. Camera-less views may still use the
+// original program while a camera view uses the shadow receiver.
+struct OpaqueDraws {
+    Opt<SpecularEnvironment> environment;
+    const RenderPath::ShaderLookup& lookupShader;
+
+    std::shared_ptr<const DrawGroupList> makeList(
+        std::vector<DrawGroup> groups
+    ) const {
+        if (environment) {
+            const auto resources = environment->resources();
+            for (auto& group : groups) {
+                const auto* shader = lookupShader(group.shader);
+                if (shader &&
+                    hasUniform(*shader, environmentBlock, sizeof(Vec4u))) {
+                    group.sampledResources.mergeWith(resources);
+                    group.textureRequirements.push_back(
+                        {environment->texture, ShaderResourceKind::colorCube}
+                    );
+                }
+            }
+        }
+        return std::make_shared<const DrawGroupList>(std::move(groups));
+    }
+};
+
 void useDrawsForAllViews(
-    ForwardLightingPlan& plan, std::vector<DrawGroup>&& groups
+    ForwardLightingPlan& plan, std::vector<DrawGroup>&& groups,
+    const OpaqueDraws& opaque
 ) {
     if (plan.views.empty()) {
         return;
     }
-    const auto draws = std::make_shared<const DrawGroupList>(std::move(groups));
+    const auto draws = opaque.makeList(std::move(groups));
     for (auto& view : plan.views) {
         view.draws = draws;
     }
@@ -464,7 +513,7 @@ void useDrawsForAllViews(
 void completeShadowInputs(
     ForwardLightingPlan& plan, std::vector<DrawGroup>&& groups,
     const ShadowReceivers& receivers, const PointShadows& points,
-    bool hasDirectionalShadow
+    bool hasDirectionalShadow, const OpaqueDraws& opaque
 ) {
     const auto hasDirectionalPass = [](const ForwardViewLighting& view) {
         return not view.shadowPasses.empty();
@@ -476,15 +525,14 @@ void completeShadowInputs(
         points.reads.empty() &&
         not std::ranges::all_of(plan.views, hasDirectionalPass);
     if (needsOrdinaryDraws) {
-        ordinary = std::make_shared<const DrawGroupList>(groups);
+        ordinary = opaque.makeList(groups);
     }
 
     const auto inputs = selectShadowReceivers(
         groups, receivers, plan.resources, hasDirectionalShadow,
         not points.reads.empty()
     );
-    const auto shadowed =
-        std::make_shared<const DrawGroupList>(std::move(groups));
+    const auto shadowed = opaque.makeList(std::move(groups));
     for (auto& lighting : plan.views) {
         if (lighting.shadowPasses.empty() && points.reads.empty()) {
             lighting.draws = ordinary;
@@ -539,10 +587,18 @@ Result<ForwardLightingPlan> planForwardLighting(
         .parameters = std::move(blocks->parameters),
     };
     plan.views.resize(views.size());
+    const OpaqueDraws opaque{scene.specularEnvironment, lookupShader};
+    if (scene.specularEnvironment && not lookupShader &&
+        not scene.drawGroups.empty()) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Missing specular environment shader lookup"
+        );
+    }
 
     const auto* settings = std::get_if<ForwardShadowSettings>(&mode);
     if (not settings) {
-        useDrawsForAllViews(plan, std::move(scene.drawGroups));
+        useDrawsForAllViews(plan, std::move(scene.drawGroups), opaque);
         return plan;
     }
 
@@ -575,7 +631,7 @@ Result<ForwardLightingPlan> planForwardLighting(
         (wantsDirectionalShadow || wantsPointShadow) &&
         hasShadowDrawCandidates(scene.drawGroups, *settings);
     if (not needsShadows) {
-        useDrawsForAllViews(plan, std::move(scene.drawGroups));
+        useDrawsForAllViews(plan, std::move(scene.drawGroups), opaque);
         return plan;
     }
 
@@ -589,7 +645,7 @@ Result<ForwardLightingPlan> planForwardLighting(
         wantsDirectionalShadow && available.directional;
     const bool renderPointShadow = wantsPointShadow && available.point;
     if (not fitDirectionalShadows && not renderPointShadow) {
-        useDrawsForAllViews(plan, std::move(scene.drawGroups));
+        useDrawsForAllViews(plan, std::move(scene.drawGroups), opaque);
         return plan;
     }
 
@@ -637,7 +693,7 @@ Result<ForwardLightingPlan> planForwardLighting(
 
     completeShadowInputs(
         plan, std::move(scene.drawGroups), *receivers, shadows,
-        fitDirectionalShadows
+        fitDirectionalShadows, opaque
     );
     return plan;
 }

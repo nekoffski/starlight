@@ -388,6 +388,66 @@ sl::RenderRequest shadowRequest(sl::PrimitiveHandle primitive) {
     };
 }
 
+TEST(ForwardShadows, BindsSpecularEnvironmentOnlyToOpaqueConsumers) {
+    using namespace sl;
+    auto programs = makeShadowPrograms();
+    for (const auto shader : {litShader, shadowedLitShader}) {
+        programs.at(shader).uniforms.push_back(
+            {3, sizeof(Vec4u), "specularEnvironment"}
+        );
+    }
+    auto request = shadowRequest(PrimitiveHandle{1, 1});
+    request.views.push_back({.target = SurfaceHandle{2}});
+    const SpecularEnvironment sky{.texture = {5, 1}, .sampler = {7, 1}};
+    request.scene.specularEnvironment = sky;
+    const auto frame = prepareShadowFrame(request, programs);
+    ASSERT_TRUE(frame) << frame.error().message();
+    ASSERT_EQ(frame->passes.size(), 3);
+    EXPECT_TRUE(frame->resources.containsAll(sky.resources()));
+    const auto& caster = frame->passes[0].drawLists.at(0).draws->groups.front();
+    EXPECT_TRUE(caster.sampledResources.textures.empty());
+    for (const auto index : {1, 2}) {
+        const auto& pass = frame->passes[index];
+        const auto& groups = pass.drawLists.at(0).draws->groups;
+        EXPECT_EQ(
+            groups.front().shader, index == 1 ? shadowedLitShader : litShader
+        );
+        EXPECT_TRUE(
+            groups.front().sampledResources.containsAll(sky.resources())
+        );
+        ASSERT_EQ(groups.front().textureRequirements.size(), 1);
+        EXPECT_EQ(
+            groups.front().textureRequirements.front().kind,
+            ShaderResourceKind::colorCube
+        );
+        EXPECT_TRUE(groups.back().textureRequirements.empty());
+        EXPECT_FALSE(
+            groups.back().sampledResources.containsAll(sky.resources())
+        );
+        const auto block = std::ranges::find(
+            pass.parameters, "specularEnvironment", &ShaderParameterBlock::name
+        );
+        ASSERT_NE(block, pass.parameters.end());
+        EXPECT_EQ(
+            block->bytes, ShaderParameterBlock::fromValue(
+                              "specularEnvironment", Vec4u{5, 7, 1, 0}
+                          )
+                              .bytes
+        );
+    }
+
+    request.scene.specularEnvironment->texture = {};
+    EXPECT_FALSE(prepareShadowFrame(request, programs));
+    request.scene.specularEnvironment.reset();
+    const auto disabled = prepareShadowFrame(request, programs);
+    ASSERT_TRUE(disabled);
+    EXPECT_TRUE(disabled->resources.textures.empty());
+    EXPECT_TRUE(disabled->passes.at(1)
+                    .drawLists.at(0)
+                    .draws->groups.front()
+                    .textureRequirements.empty());
+}
+
 TEST(ForwardShadows, SharesDrawsAndFitsIndependentMapsForTypedViews) {
     using namespace sl;
     auto request = shadowRequest(PrimitiveHandle{1, 1});

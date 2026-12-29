@@ -48,6 +48,25 @@ TEST(TextureUpload, ValidatesLinearHdrCubeLayout) {
     EXPECT_EQ(layout->bytesPerSlice, faceBytes);
     EXPECT_EQ(layout->sliceCount, cubeFaceCount);
 
+    auto filtered = cube;
+    filtered.mipLevels = 2;
+    EXPECT_FALSE(filtered.layout());
+    filtered.pixels.resize(
+        cube.pixels.size() + cubeFaceCount * rgba16floatBytesPerPixel
+    );
+    const auto levels = filtered.layout();
+    ASSERT_TRUE(levels);
+    const auto last = levels->nextLevel();
+    EXPECT_EQ(last.offset, cube.pixels.size());
+    EXPECT_EQ(last.bytesPerSlice, rgba16floatBytesPerPixel);
+    EXPECT_EQ(
+        last.offset + last.bytesPerSlice * cubeFaceCount, filtered.pixels.size()
+    );
+    filtered.mipLevels = 3;
+    EXPECT_FALSE(filtered.layout());
+    filtered.mipLevels = 0;
+    EXPECT_FALSE(filtered.layout());
+
     auto invalid = cube;
     invalid.height = 1;
     EXPECT_FALSE(invalid.layout());

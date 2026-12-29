@@ -176,8 +176,10 @@ Result<TextureRef> AssetSystem::loadTexture(const kc::Path& path) {
     return createTexture(*cube);
 }
 
-Result<EnvironmentMap> AssetSystem::loadEnvironmentMap(const kc::Path& path) {
-    return loadEnvironmentFile(kc::Path::join(m_assetPath, path));
+Result<EnvironmentMap> AssetSystem::loadEnvironmentMap(
+    const kc::Path& path, EnvironmentFilter filter
+) {
+    return loadEnvironmentFile(kc::Path::join(m_assetPath, path), filter);
 }
 
 Result<EnvironmentMap> AssetSystem::loadEnvironmentMap(
@@ -197,7 +199,7 @@ Result<EnvironmentMap> AssetSystem::loadEnvironmentMap(
             guid.text(), file.error().message()
         );
     }
-    auto result = loadEnvironmentFile(*file);
+    auto result = loadEnvironmentFile(*file, EnvironmentFilter::none);
     if (not result) {
         return Error::unexpected(
             result.error().code(), "Panorama '{}' at '{}': {}", guid.text(),
@@ -208,7 +210,7 @@ Result<EnvironmentMap> AssetSystem::loadEnvironmentMap(
 }
 
 Result<EnvironmentMap> AssetSystem::loadEnvironmentFile(
-    const kc::Path& fullPath
+    const kc::Path& fullPath, EnvironmentFilter filter
 ) {
     checkThread();
     if (m_closed) {
@@ -223,8 +225,9 @@ Result<EnvironmentMap> AssetSystem::loadEnvironmentFile(
         );
     }
 
-    const auto map =
-        HdrPanoramaLoader::loadEnvironmentMap(fullPath, panoramaCubeFaceSize);
+    const auto map = HdrPanoramaLoader::loadEnvironmentMap(
+        fullPath, panoramaCubeFaceSize, filter
+    );
     if (not map) {
         return Error::unexpected(
             map.error().code(), "Could not load environment map '{}': {}",

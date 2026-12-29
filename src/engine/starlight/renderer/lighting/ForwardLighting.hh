@@ -43,8 +43,8 @@ struct ForwardViewLighting {
     std::vector<PassPlan> shadowPasses;
 };
 
-// Directional lights, point lights, diffuse irradiance and active counts.
-inline constexpr std::size_t forwardLightingBlockCount = 4;
+// Shared light parameters and environment bindings for every opaque view.
+inline constexpr std::size_t forwardLightingBlockCount = 5;
 using ForwardLightingBlocks =
     std::array<ShaderParameterBlock, forwardLightingBlockCount>;
 

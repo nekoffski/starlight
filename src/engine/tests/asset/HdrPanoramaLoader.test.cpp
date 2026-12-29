@@ -31,8 +31,17 @@ Bytes rlePanorama() {
     return bytes;
 }
 
-glm::vec4 sample(const TextureUploadData& cube, CubeFace face, u32 x, u32 y) {
-    const auto index = (u64(face) * cube.height + y) * cube.width + x;
+glm::vec4 sample(
+    const TextureUploadData& cube, CubeFace face, u32 x, u32 y, u32 level = 0
+) {
+    auto layout = *cube.layout();
+    for (u32 mip = 0; mip < level; ++mip) {
+        layout = layout.nextLevel();
+    }
+    const auto index = (layout.offset + u64(face) * layout.bytesPerSlice +
+                        y * layout.bytesPerRow) /
+                           rgba16floatBytesPerPixel +
+                       x;
     u64 pixel = 0;
     std::memcpy(
         &pixel, cube.pixels.data() + index * sizeof(pixel), sizeof(pixel)
@@ -133,6 +142,49 @@ TEST(HdrPanoramaLoader, TinyUniformPanoramaHasDirectionIndependentIrradiance) {
         EXPECT_NEAR(value.g, 4.0 * std::numbers::pi, 1e-5);
         EXPECT_NEAR(value.b, 8.0 * std::numbers::pi, 1e-5);
     }
+}
+
+TEST(HdrPanoramaLoader, KeepsTheLastLongitudeOfOddReducedLevels) {
+    // The second reduction starts at 5x2. All energy is in the last column.
+    auto bytes = hdrFile("-Y 5 +X 10\n");
+    for (u32 row = 0; row < 5; ++row) {
+        for (u32 column = 0; column < 10; ++column) {
+            bytes.insert(bytes.end(), {Byte(column == 9 ? 16 : 0), 0, 0, 136});
+        }
+    }
+    const auto cube =
+        HdrPanoramaLoader::decode(bytes, 16, EnvironmentFilter::specular);
+    ASSERT_TRUE(cube) << cube.error().message();
+    ASSERT_TRUE(cube->layout());
+    EXPECT_GT(
+        sample(*cube, CubeFace::positiveZ, 0, 0, cube->mipLevels - 1).r, 1.0f
+    );
+}
+
+TEST(HdrPanoramaLoader, FiltersSpecularRadianceAcrossCubeEdges) {
+    auto bytes = hdrFile("-Y 4 +X 8\n");
+    // Uniform HDR green plus a narrow red band on the -Z side of the +X seam.
+    for (u32 y = 0; y < 4; ++y) {
+        for (u32 x = 0; x < 8; ++x) {
+            bytes.insert(bytes.end(), {Byte(x == 4 ? 64 : 0), 8, 0, 136});
+        }
+    }
+    const auto cube =
+        HdrPanoramaLoader::decode(bytes, 16, EnvironmentFilter::specular);
+    ASSERT_TRUE(cube) << cube.error().message();
+    ASSERT_TRUE(cube->layout());
+    ASSERT_EQ(cube->mipLevels, 5u);
+    for (u32 level = 0; level < cube->mipLevels; ++level) {
+        for (u32 face = 0; face < cubeFaceCount; ++face) {
+            EXPECT_FLOAT_EQ(sample(*cube, CubeFace(face), 0, 0, level).g, 8.0f);
+        }
+    }
+    EXPECT_FLOAT_EQ(sample(*cube, CubeFace::positiveX, 8, 8).r, 0.0f);
+    EXPECT_GT(sample(*cube, CubeFace::positiveX, 0, 0, 4).r, 0.5f);
+    EXPECT_LT(
+        sample(*cube, CubeFace::negativeZ, 0, 0, 4).r,
+        sample(*cube, CubeFace::negativeZ, 4, 8).r
+    );
 }
 
 TEST(HdrPanoramaLoader, BakesSkyboxWorldOrientation) {

@@ -250,6 +250,11 @@ Result<FramePlan> ForwardRenderPath::prepare(
 ) const {
     const auto& lookupShader = context.lookupShader;
     const auto background = request.scene.background;
+    if (request.scene.specularEnvironment) {
+        request.resources.mergeWith(
+            request.scene.specularEnvironment->resources()
+        );
+    }
     auto lighting = planForwardLighting(
         std::move(request.scene), request.views, m_lighting, context
     );

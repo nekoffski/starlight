@@ -951,6 +951,7 @@ struct ShadowReceiverCase {
     bool opposingDirectional{false};
     bool hdr{false};
     Vec3f receiverEmission{0.0f};
+    bool reflections{false};
 };
 
 std::ostream& operator<<(
@@ -1047,6 +1048,26 @@ TEST_P(ShadowReceivers, ForwardShadowsFollowMovingCasters) {
     ASSERT_TRUE(receiverVertices);
     ASSERT_TRUE(white);
     ASSERT_TRUE(sampler);
+
+    Opt<SpecularEnvironment> environment;
+    if (sample.reflections) {
+        // Constant 0.125 radiance in all RGB channels (binary16).
+        TextureUploadData cube{
+            .width = 1,
+            .height = 1,
+            .format = TextureFormat::rgba16float,
+            .shape = TextureShape::cube,
+        };
+        for (u32 face = 0; face < cubeFaceCount; ++face) {
+            cube.pixels.insert(
+                cube.pixels.end(), {0, 0x30, 0, 0x30, 0, 0x30, 0, 0x3c}
+            );
+        }
+        const auto texture = resources.createTexture(cube);
+        ASSERT_TRUE(texture);
+        environment =
+            SpecularEnvironment{.texture = *texture, .sampler = *sampler};
+    }
 
     constexpr u32 size = 32;
     auto* description = MTL::TextureDescriptor::texture2DDescriptor(
@@ -1199,6 +1220,7 @@ TEST_P(ShadowReceivers, ForwardShadowsFollowMovingCasters) {
                         .drawGroups = std::move(items),
                         .directionalLights = std::move(directions),
                         .pointLights = std::move(pointLights),
+                        .specularEnvironment = environment,
                     },
                 .views =
                     {{.target = SurfaceHandle{0},
@@ -1377,6 +1399,13 @@ INSTANTIATE_TEST_SUITE_P(
         },
         ShadowReceiverCase{.name = "Dielectric", .lit = 56},
         ShadowReceiverCase{.name = "Metal", .metallic = 1.0f, .lit = 93},
+        ShadowReceiverCase{
+            .name = "ReflectiveMetal",
+            .metallic = 1.0f,
+            .lit = 113,
+            .shadowed = 20,
+            .reflections = true
+        },
         ShadowReceiverCase{
             .name = "MetalWithPointLight",
             .metallic = 1.0f,

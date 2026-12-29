@@ -108,6 +108,49 @@ float3 evaluateDiffuseEnvironment(float3 worldNormal, float3 diffuseColor) {
     return max(irradianceOverPi, float3(0.0)) * diffuseColor;
 }
 
+struct SpecularEnvironmentParameters {
+    uint textureIndex;
+    uint samplerIndex;
+    uint enabled;
+    uint padding;
+};
+ConstantBuffer<SpecularEnvironmentParameters> specularEnvironment;
+
+struct ReflectionResources {
+    TextureCube<float4> cubes[64];
+};
+ParameterBlock<ReflectionResources> reflections;
+
+// Analytic split-sum approximation of GGX visibility and Schlick Fresnel.
+// The scale and bias integrate the material response under a white sky.
+float3 environmentResponse(float3 f0, float roughness, float noV) {
+    float4 fit = roughness * float4(-1.0, -0.0275, -0.572, 0.022) +
+                 float4(1.0, 0.0425, 1.04, -0.04);
+    float grazing = min(fit.x * fit.x, exp2(-9.28 * noV)) * fit.x + fit.y;
+    float2 response = float2(-1.04, 1.04) * grazing + fit.zw;
+    return max(f0 * response.x + response.y, float3(0.0));
+}
+
+float3 evaluateSpecularEnvironment(float3 normal, float3 toView, float3 color) {
+    float noV = saturate(dot(normal, toView));
+    if (specularEnvironment.enabled == 0 || noV <= 0.0) {
+        return float3(0.0);
+    }
+
+    float3 reflected = reflect(-toView, normal);
+    float3 worldRay = mul(reflected, (float3x3)view.worldToView);
+    float roughness = saturate(surface.perceptualRoughness);
+    uint edge, height, levels;
+    uint index = specularEnvironment.textureIndex;
+    reflections.cubes[index].GetDimensions(0, edge, height, levels);
+    float lod = roughness * float(levels - 1);
+    float3 radiance = reflections.cubes[index].SampleLevel(
+        resources.samplers[specularEnvironment.samplerIndex], worldRay, lod
+    ).rgb;
+    float3 f0 = lerp(float3(dielectricReflectance), color, saturate(surface.metallic));
+    return radiance * environmentResponse(f0, roughness, noV);
+}
+
 float3 shadeMetallicRoughness(
     VertexOutput input, float3 color
 ) {
@@ -162,5 +205,6 @@ float3 shadeMetallicRoughness(
         normalizeLightingDirection(input.worldNormal),
         color * (1.0 - saturate(surface.metallic))
     );
-    return direct + indirectDiffuse + surface.emissiveRadiance.rgb;
+    float3 indirectSpecular = evaluateSpecularEnvironment(normal, toView, color);
+    return direct + indirectDiffuse + indirectSpecular + surface.emissiveRadiance.rgb;
 }
