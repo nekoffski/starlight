@@ -67,9 +67,6 @@ class Registry : public std::enable_shared_from_this<Registry>,
     template <Component... Types>
     Result<EntityHandle<false>> createEntity(Types... components);
 
-    template <Component T>
-    bool hasComponent(const EntityHandle<false>& entity) const;
-
     template <Component... Types>
     auto entitiesWith(this auto& self);
 
@@ -419,14 +416,6 @@ Result<EntityHandle<false>> Registry::createEntity(Types... components) {
     }
     m_live.insert(stagedLiveId.extract(*id));
     return EntityHandle<false>{weak_from_this(), *id};
-}
-
-template <Component T>
-bool Registry::hasComponent(const EntityHandle<false>& entity) const {
-    expectEngineThread();
-    const auto owner = weak_from_this();
-    return not owner.owner_before(entity.m_registry) &&
-           not entity.m_registry.owner_before(owner) && find<T>(entity.m_id);
 }
 
 template <Component... Types>

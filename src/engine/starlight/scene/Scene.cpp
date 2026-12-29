@@ -40,18 +40,6 @@ Result<Entity> Scene::addModel(ModelRef model, Mat4f modelToWorld) {
     );
 }
 
-Result<void> Scene::setModelTransform(Entity entity, Mat4f modelToWorld) {
-    if (const auto r = m_registry->checkWrite(); not r) {
-        return r;
-    }
-    if (not m_registry->hasComponent<ModelComponent>(entity)) {
-        return Error::unexpected(
-            kc::ErrorCode::invalidArgument, "Unknown scene model entity"
-        );
-    }
-    return entity.set(Transform{modelToWorld});
-}
-
 Result<Entity> Scene::addDirectionalLight(const DirectionalLight& light) {
     if (const auto r = m_registry->checkWrite(); not r) {
         return Error::unexpected(r.error());
@@ -70,26 +58,6 @@ Result<Entity> Scene::addPointLight(const PointLight& light) {
                                .castsShadows = light.castsShadows,
                            }
     );
-}
-
-Result<void> Scene::setPointLightPosition(Entity entity, Vec3f position) {
-    if (const auto r = m_registry->checkWrite(); not r) {
-        return r;
-    }
-    if (not m_registry->hasComponent<PointLightComponent>(entity)) {
-        return Error::unexpected(
-            kc::ErrorCode::invalidArgument, "Unknown point light entity"
-        );
-    }
-    const auto transform = entity.read<Transform>();
-    if (not transform) {
-        return Error::unexpected(transform.error());
-    }
-    const auto moved = transform->withPosition(position);
-    if (not moved) {
-        return Error::unexpected(moved.error());
-    }
-    return entity.set(*moved);
 }
 
 Result<bool> Scene::replaceEnvironment(

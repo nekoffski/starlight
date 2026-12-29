@@ -20,6 +20,10 @@ Record concrete code improvements the operator agrees to defer. Keep manual chec
 - [ ] **Document the renderer lifecycle.** Authors of custom render paths must piece together ownership and failure guarantees across several headers. Add a guide under `docs/public/architecture/` tracing a custom `RenderPath` from submission through GPU completion, including pass ordering, persistent resources, frame-local textures and error reporting.
 - [ ] **Remove the test-only renderer command.** `RendererNoop` adds a production command and dispatcher branch solely to fill the queue in `AssetSystem.test.cpp`. Use existing commands in a test fixture to preserve queue saturation coverage, then remove the variant and handler.
 
+## Scenes and assets
+
+- [ ] **Clarify scene and asset ownership.** `SceneSession.cpp` registers a model resource before editing the entity, so the editor must undo registration if the edit fails and retire unused models after replacement. Trace model assignment from `AssetSystem` through `SceneResourceLoader` and move registration and cleanup into one engine operation that preserves resources shared by other entities or attachments.
+
 ## Scene components
 
 - [ ] **Keep bounding boxes on model entities.** `SceneComponents.cpp` supplies a missing `BoundingBoxComponent` when adding a model, but a later removal through `EntityWriter` can leave a rendered model without bounds for overlays or picking. Enforce the dependency against the final staged components at commit, preserving custom boxes and allowing both components to be removed together.

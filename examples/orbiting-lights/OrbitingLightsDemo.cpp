@@ -65,9 +65,15 @@ Result<void> OrbitingLightsDemo::update(const Window& window, f32 deltaTime) {
         m_lightAngle + lightOrbitSpeed * deltaTime, glm::two_pi<f32>()
     );
     for (const auto [entity, orbit] : std::views::zip(m_lights, orbits)) {
-        const auto r = m_materialScene.scene().setPointLightPosition(
-            entity, orbit.position(angle)
-        );
+        const auto transform = entity.read<Transform>();
+        if (not transform) {
+            return Error::unexpected(transform.error());
+        }
+        const auto moved = transform->withPosition(orbit.position(angle));
+        if (not moved) {
+            return Error::unexpected(moved.error());
+        }
+        const auto r = entity.set(*moved);
         if (not r) {
             return r;
         }

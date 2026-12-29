@@ -271,7 +271,7 @@ Result<void> StationDemo::update(const Window& window, f32 deltaTime) {
     );
     const auto fanToWorld =
         glm::rotate(m_fanRest, m_fanRadians, Vec3f{0.0f, 0.0f, 1.0f});
-    return m_scene.setModelTransform(m_fan, fanToWorld);
+    return m_fan.set(Transform{fanToWorld});
 }
 
 Result<DrawOutcome> StationDemo::draw(

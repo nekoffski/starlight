@@ -45,12 +45,10 @@ class Scene : public kc::NonCopyable, public kc::NonMovable {
     }
 
     Result<Entity> addModel(ModelRef model, Mat4f modelToWorld = Mat4f{1.0f});
-    Result<void> setModelTransform(Entity entity, Mat4f modelToWorld);
 
     Result<Entity> addDirectionalLight(const DirectionalLight& light);
 
     Result<Entity> addPointLight(const PointLight& light);
-    Result<void> setPointLightPosition(Entity entity, Vec3f position);
 
     Result<bool> replaceEnvironment(
         EnvironmentTarget target, DisplacedEnvironment displaced

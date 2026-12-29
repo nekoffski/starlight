@@ -488,7 +488,10 @@ TEST(Scene, PointLightRequestsCapturePositionsWhenScenesAreCollected) {
 
     RenderRequestBuilder beforeMove;
     beforeMove.setScene(scene);
-    ASSERT_TRUE(scene.setPointLightPosition(*entity, movedPosition));
+    const auto movedTransform =
+        entity->get<Transform>().withPosition(movedPosition);
+    ASSERT_TRUE(movedTransform);
+    ASSERT_TRUE(entity->set(*movedTransform));
     RenderRequestBuilder afterMove;
     afterMove.setScene(scene);
     ASSERT_TRUE(entity->destroy());
@@ -513,24 +516,17 @@ TEST(Scene, PointLightRequestsCapturePositionsWhenScenesAreCollected) {
 
 TEST(Scene, PointLightsShareEntityLifetimeAndRejectInvalidEdits) {
     Scene scene;
-    const auto model = Model::create({{}});
-    ASSERT_TRUE(model);
     EXPECT_TRUE(hasInvalidArgument(scene.addPointLight({.range = 0.0f})));
     EXPECT_TRUE(scene.entitiesWith<>().empty());
 
     const Vec3f position{1, 2, 3};
     const auto entity = scene.addPointLight({.position = position});
     ASSERT_TRUE(entity);
-    const auto modelEntity = scene.addModel(*model);
-    ASSERT_TRUE(modelEntity);
-    EXPECT_EQ(scene.entitiesWith<>(), (std::vector{*entity, *modelEntity}));
+    EXPECT_EQ(scene.entitiesWith<>(), (std::vector{*entity}));
     const auto infinity = std::numeric_limits<f32>::infinity();
     EXPECT_TRUE(hasInvalidArgument(
-        scene.setPointLightPosition(*entity, {0, infinity, 0})
+        entity->get<Transform>().withPosition({0, infinity, 0})
     ));
-    EXPECT_TRUE(
-        hasInvalidArgument(scene.setPointLightPosition(*modelEntity, position))
-    );
     const auto transform = entity->read<Transform>();
     ASSERT_TRUE(transform);
     EXPECT_EQ(Vec3f{transform->entityToWorld()[3]}, position);
@@ -539,9 +535,7 @@ TEST(Scene, PointLightsShareEntityLifetimeAndRejectInvalidEdits) {
     const auto replacement = scene.addPointLight({});
     ASSERT_TRUE(replacement);
     EXPECT_NE(*replacement, *entity);
-    EXPECT_TRUE(
-        hasInvalidArgument(scene.setPointLightPosition(*entity, {0, 0, 0}))
-    );
+    EXPECT_TRUE(hasInvalidArgument(entity->set(Transform{})));
     EXPECT_TRUE(hasInvalidArgument(entity->destroy()));
 }
 
@@ -557,9 +551,9 @@ TEST(
     ));
     ASSERT_TRUE(entity->add<PointLightComponent>());
     ASSERT_TRUE(entity->add<ModelComponent>(*model));
-    const auto positionEdit = scene.setPointLightPosition(*entity, Vec3f{0.0f});
-    ASSERT_FALSE(positionEdit);
-    EXPECT_EQ(positionEdit.error().code(), ErrorCode::componentNotFound);
+    const auto missingTransform = entity->read<Transform>();
+    ASSERT_FALSE(missingTransform);
+    EXPECT_EQ(missingTransform.error().code(), ErrorCode::componentNotFound);
     const auto withoutTransform =
         RenderRequestBuilder{}.setScene(scene).build();
     ASSERT_TRUE(withoutTransform);
@@ -568,7 +562,9 @@ TEST(
     const auto pose = glm::scale(Mat4f{1.0f}, Vec3f{2.0f, 3.0f, 4.0f});
     ASSERT_TRUE(entity->add<Transform>(pose));
     const Vec3f position{1.0f, 2.0f, 3.0f};
-    ASSERT_TRUE(scene.setPointLightPosition(*entity, position));
+    const auto moved = entity->get<Transform>().withPosition(position);
+    ASSERT_TRUE(moved);
+    ASSERT_TRUE(entity->set(*moved));
     const auto transform = entity->read<Transform>();
     ASSERT_TRUE(transform);
     EXPECT_EQ(transform->entityToWorld()[0], pose[0]);
@@ -594,14 +590,12 @@ TEST(Scene, KeepsStableIdsAcrossRemovalAndNeverReusesThem) {
     EXPECT_NE(*first, *second);
     ASSERT_TRUE(first->destroy());
     const auto transform = glm::translate(Mat4f{1.0f}, Vec3f{1, 2, 3});
-    ASSERT_TRUE(scene.setModelTransform(*second, transform));
+    ASSERT_TRUE(second->set(Transform{transform}));
     const auto third = scene.addModel(*model);
     ASSERT_TRUE(third);
     EXPECT_NE(*third, *first);
     EXPECT_TRUE(hasInvalidArgument(first->destroy()));
-    EXPECT_TRUE(
-        hasInvalidArgument(scene.setModelTransform(*first, Mat4f{1.0f}))
-    );
+    EXPECT_TRUE(hasInvalidArgument(first->set(Transform{})));
     EXPECT_EQ(
         (scene.entitiesWith<Transform, ModelComponent>()),
         (std::vector{*second, *third})
@@ -658,10 +652,8 @@ TEST(Scene, RejectsInvalidInputsWithoutChangingStoredInstances) {
     ASSERT_TRUE(entity);
     Mat4f invalid{1.0f};
     invalid[3][0] = std::numeric_limits<f32>::infinity();
-    EXPECT_TRUE(hasInvalidArgument(scene.setModelTransform(*entity, invalid)));
-    EXPECT_TRUE(
-        hasInvalidArgument(scene.setModelTransform(Entity{}, Mat4f{1.0f}))
-    );
+    EXPECT_TRUE(hasInvalidArgument(entity->set(Transform{invalid})));
+    EXPECT_TRUE(hasInvalidArgument(Entity{}.set(Transform{})));
     EXPECT_TRUE(hasInvalidArgument(Entity{}.destroy()));
     EXPECT_EQ(scene.entitiesWith<>(), (std::vector{*entity}));
     const auto stored = entity->read<Transform>();
@@ -732,9 +724,8 @@ TEST(Scene, HandlesRetainSceneIdentityWithoutKeepingScenesAlive) {
         const auto foreign = other.addModel(*model);
         ASSERT_TRUE(foreign);
         EXPECT_NE(*foreign, expired);
-        EXPECT_TRUE(
-            hasInvalidArgument(other.setModelTransform(expired, Mat4f{2.0f}))
-        );
+        ASSERT_TRUE(entity->set(Transform{Mat4f{2.0f}}));
+        EXPECT_EQ(foreign->get<Transform>().entityToWorld(), Mat4f{1.0f});
     }
     EXPECT_EQ(expired, expiredView);
     const auto expiredModel = expired.read<ModelComponent>();
@@ -850,9 +841,6 @@ TEST(Scene, ReentrantMutationsAbortTheActiveTransaction) {
     verifyBlocked([&] { return entity->set(Name{"Direct"}); });
     verifyBlocked([&] { return entity->remove<Name>(); });
     verifyBlocked([&] { return other->destroy(); });
-    verifyBlocked([&] {
-        return scene.setPointLightPosition(*other, Vec3f{0.0f});
-    });
     verifyBlocked([&] {
         return other->transaction([](EntityWriter&) {
             ADD_FAILURE() << "Nested callback must stay uncalled";

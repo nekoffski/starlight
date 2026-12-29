@@ -50,9 +50,15 @@ Result<void> PointLightDemo::update(const Window& window, f32 deltaTime) {
     const auto angle = std::fmod(
         m_lightAngle + lightOrbitSpeed * deltaTime, glm::two_pi<f32>()
     );
-    const auto r = m_materialScene.scene().setPointLightPosition(
-        m_lightEntity, lightPosition(angle)
-    );
+    const auto transform = m_lightEntity.read<Transform>();
+    if (not transform) {
+        return Error::unexpected(transform.error());
+    }
+    const auto moved = transform->withPosition(lightPosition(angle));
+    if (not moved) {
+        return Error::unexpected(moved.error());
+    }
+    const auto r = m_lightEntity.set(*moved);
     if (not r) {
         return r;
     }
