@@ -1,5 +1,6 @@
 #include "StationDemo.hh"
 
+#include <cmath>
 #include <kcore/Unwrap.hh>
 #include <utility>
 
@@ -9,10 +10,37 @@
 #include "starlight/core/Config.hh"
 #include "starlight/geometry/ProceduralGeometry.hh"
 #include "starlight/renderer/frame/ForwardRenderPath.hh"
+#include "starlight/scene/Scene.hh"
 #include "starlight/scene/SceneSerializer.hh"
 #include "starlight/window/WindowEvents.hh"
 
 namespace sl::sandbox {
+namespace {
+
+Result<Entity> findMovingModel(Scene& scene, const Str& tag) {
+    Opt<Entity> target;
+    for (const auto& entity : scene.entitiesWith<Tag<Str>>()) {
+        if (entity.get<Tag<Str>>().get() != tag) {
+            continue;
+        }
+        if (target || not entity.read<ModelComponent>() ||
+            not entity.read<Transform>()) {
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument,
+                "Expected one model with transform and tag '{}'", tag
+            );
+        }
+        target = entity;
+    }
+    if (not target) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Missing Station model '{}'", tag
+        );
+    }
+    return *target;
+}
+
+}  // namespace
 
 int StationDemo::run() {
     Config config;
@@ -36,14 +64,16 @@ int StationDemo::run() {
             log::error("Failed to set up Station lighting: {}", setup.error());
             return 1;
         }
+        if (auto setup = demo.setupMotion(); not setup) {
+            log::error("Failed to set up Station motion: {}", setup.error());
+            return 1;
+        }
         return DemoRunner::loop(app, window, demo);
     };
     return DemoRunner::runWithWindow(runStation, config);
 }
 
-StationDemo::StationDemo(
-    Application& app, WindowId windowId, const Scene& scene
-)
+StationDemo::StationDemo(Application& app, WindowId windowId, Scene& scene)
     : m_scene(scene), m_controls(app.createEventBus()) {
     resetView();
 
@@ -183,6 +213,29 @@ Result<void> StationDemo::setupRenderPath(
     return {};
 }
 
+Result<void> StationDemo::setupMotion() {
+    const auto beacon = findMovingModel(m_scene, "beacon");
+    if (not beacon) {
+        return Error::unexpected(beacon.error());
+    }
+    const auto dark = m_scene.resources().model("beacon-dark");
+    if (not dark) {
+        return Error::unexpected(dark.error());
+    }
+
+    const auto fan = findMovingModel(m_scene, "fan");
+    if (not fan) {
+        return Error::unexpected(fan.error());
+    }
+
+    m_fan = *fan;
+    m_fanRest = m_fan.get<Transform>().entityToWorld();
+    m_beacon = *beacon;
+    m_beaconLit = m_beacon.get<ModelComponent>().model;
+    m_beaconDark = *dark;
+    return {};
+}
+
 void StationDemo::resetView() {
     m_controller = FlyCameraController{};
     kc::unwrap(m_camera.setPose({
@@ -195,7 +248,30 @@ void StationDemo::resetView() {
 }
 
 Result<void> StationDemo::update(const Window& window, f32 deltaTime) {
-    return m_controller.update(m_camera, window, deltaTime);
+    if (auto moved = m_controller.update(m_camera, window, deltaTime);
+        not moved) {
+        return moved;
+    }
+
+    constexpr f32 blinkPeriodSeconds = 2.0f;
+    constexpr f32 pulseSeconds = 0.42f;
+    m_beaconSeconds =
+        std::fmod(m_beaconSeconds + deltaTime, blinkPeriodSeconds);
+    const auto& lens =
+        m_beaconSeconds < pulseSeconds ? m_beaconLit : m_beaconDark;
+    if (m_beacon.get<ModelComponent>().model != lens) {
+        if (auto changed = m_beacon.set(ModelComponent{lens}); not changed) {
+            return changed;
+        }
+    }
+
+    constexpr f32 fanRadiansPerSecond = glm::radians(138.0f);
+    m_fanRadians = std::fmod(
+        m_fanRadians + deltaTime * fanRadiansPerSecond, glm::two_pi<f32>()
+    );
+    const auto fanToWorld =
+        glm::rotate(m_fanRest, m_fanRadians, Vec3f{0.0f, 0.0f, 1.0f});
+    return m_scene.setModelTransform(m_fan, fanToWorld);
 }
 
 Result<DrawOutcome> StationDemo::draw(

@@ -1,9 +1,11 @@
 #pragma once
 
 #include "starlight/app/Application.hh"
+#include "starlight/asset/Model.hh"
 #include "starlight/asset/Shader.hh"
 #include "starlight/camera/EulerCamera.hh"
 #include "starlight/camera/FlyCameraController.hh"
+#include "starlight/scene/ecs/Registry.hh"
 
 namespace sl::sandbox {
 
@@ -17,19 +19,26 @@ class StationDemo {
     ) const;
 
    private:
-    explicit StationDemo(
-        Application& app, WindowId windowId, const Scene& scene
-    );
+    explicit StationDemo(Application& app, WindowId windowId, Scene& scene);
     Result<void> setupLighting(AssetSystem& assets, Scene& scene);
     Result<void> setupRenderPath(
         AssetSystem& assets, const GeometryRef& triangle
     );
+    Result<void> setupMotion();
     void resetView();
 
-    const Scene& m_scene;
+    Scene& m_scene;
     EulerCamera m_camera;
     FlyCameraController m_controller;
     EventBus m_controls;
+    Entity m_fan;
+    Mat4f m_fanRest{1.0f};
+    f32 m_fanRadians{0.0f};
+    Entity m_beacon;
+    ModelRef m_beaconLit;
+    ModelRef m_beaconDark;
+    f32 m_beaconSeconds{0.0f};
+
     ShaderRef m_toneMappingShader;
     ShaderRef m_bloomExtractShader;
     ShaderRef m_bloomBlurShader;

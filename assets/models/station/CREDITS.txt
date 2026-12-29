@@ -16,7 +16,6 @@ mast.glb — Radio tower — Poly by Google
 https://poly.pizza/m/eWEYV9ppUjv
 Original GLB, renamed and placed using the scene transform.
 
-
 hillside.glb — Low-poly landscape (sirkitree)
 https://poly.pizza/m/bjsNFfddgOv
 Resampled the central terrain and graded it for the uphill site.
@@ -30,7 +29,8 @@ the graded surface, replaced its materials and baked a gravel approach.
 near-ridge.glb and far-ridge.glb — Valley Terrain (Zsky)
 https://poly.pizza/m/u78ByZHYB2
 Selected two ridge sections, adjusted their profiles, changed the scale
-and orientation, and applied separate blue-grey materials.
+and orientation, and applied separate blue-grey materials. Refined the valley profiles and
+lightened the distant layer for the evening view.
 
 Poly Haven assets
 https://polyhaven.com/license
@@ -44,6 +44,7 @@ Diffuse texture toned and tiled across the graded site.
 hillside.glb — Gravel Road (Amal Kumar)
 https://polyhaven.com/a/gravel_road
 Diffuse texture tinted and blended along the road and shoulders.
+Feathered the gravel into the slope with a mottled strip of gravel dust.
 
 rock-1.glb and rock-2.glb — Namaqualand Rocks 01 (Greg Zaal, Jenelle van Heerden)
 https://polyhaven.com/a/namaqualand_rocks_01
@@ -55,3 +56,39 @@ Sergej Majboroda (original), Jarod Guest (sky edits)
 https://polyhaven.com/a/industrial_sunset_puresky
 CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
 Bundled panorama used as supplied for the sky and diffuse lighting.
+
+Station kit additions
+
+The following Poly Pizza models permit redistribution and adaptation.
+Keep the creator, source, license and modification details with CC BY models.
+CC0 models may be redistributed and adapted without attribution.
+
+spruce.glb — Pine Tree (Quaternius)
+https://poly.pizza/m/gX8WmgkeEm
+CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
+Retinted the trunk and needles for dusk. Reused at varying scales and angles.
+
+generator.glb and rotor.glb — Large Electric Generator (miro_art_studio)
+https://poly.pizza/m/ZPlQHwiqTp
+CC-BY 3.0, https://creativecommons.org/licenses/by/3.0/
+Separated the fan assembly, retained the original disc as a radiator and fitted
+a fixed guard, vents and painted casing. Rescaled and retinted the housing.
+
+cabinet.glb — Cabinet (CreativeTrio)
+https://poly.pizza/m/wOiMrnUuhe
+CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
+Retained the casing, replaced the texture atlas with painted steel and fitted
+a handle and ventilation slots. Scaled the model for the service pad.
+
+rotor.glb — fan assembly — Attic fan (Poly by Google)
+https://poly.pizza/m/4oADs8d3Bj3
+CC-BY 3.0, https://creativecommons.org/licenses/by/3.0/
+Extracted the blades and hub. Recentered the axle, aligned it to local Z,
+rescaled and repainted the assembly to fit behind the generator guard.
+
+utility-pole.glb and service-line.glb — Telephone pole (Poly by Google)
+https://poly.pizza/m/7YIloiV4cAt
+CC-BY 3.0, https://creativecommons.org/licenses/by/3.0/
+Isolated one pole and its insulators, removed the stock span and centered
+the shaft. Resized and refinished the pole. Fitted sagging conductors,
+clips and conduit to the pad, switch cabinet and cabin.
