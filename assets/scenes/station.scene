@@ -6,6 +6,33 @@
       "path": "models/station/station.glb",
       "shader": "shaders/metallic_roughness.metallib"
     },
+    "pane": {
+      "kind": "cube",
+      "name": "Warm glass",
+      "shader": "shaders/metallic_roughness.metallib",
+      "baseColor": [0.035, 0.015, 0.006, 1],
+      "perceptualRoughness": 0.75,
+      "metallic": 0,
+      "emissiveRadiance": [4.8, 1.72, 0.34]
+    },
+    "window": {
+      "kind": "cube",
+      "name": "Amber window glass",
+      "shader": "shaders/metallic_roughness.metallib",
+      "baseColor": [0.035, 0.015, 0.006, 1],
+      "perceptualRoughness": 0.75,
+      "metallic": 0,
+      "emissiveRadiance": [2.4, 0.91, 0.21]
+    },
+    "lens": {
+      "kind": "sphere",
+      "name": "Porch lens",
+      "shader": "shaders/metallic_roughness.metallib",
+      "baseColor": [0.08, 0.04, 0.015, 1],
+      "perceptualRoughness": 0.75,
+      "metallic": 0,
+      "emissiveRadiance": [9, 4.35, 1.5]
+    },
     "mast": {
       "kind": "gltf",
       "path": "models/station/mast.glb",
@@ -48,6 +75,375 @@
             [0.0, 0.01, 0.0, 0.0],
             [-0.005592, 0.0, 0.00829, 0.0],
             [7.373132, 2.055, -9.755979, 1.0]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "name": "Front door upper left pane",
+        "model": "pane",
+        "transform": {
+          "entityToWorld": [
+            [0.227975, 0, 0.15378, 0],
+            [0, 0.2, 0, 0],
+            [-0.008388, 0, 0.012435, 0],
+            [5.3166165, 5.155, -6.059034, 1]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "name": "Front door upper right pane",
+        "model": "pane",
+        "transform": {
+          "entityToWorld": [
+            [0.227975, 0, 0.15378, 0],
+            [0, 0.2, 0, 0],
+            [-0.008388, 0, 0.012435, 0],
+            [5.6274915, 5.155, -5.849334, 1]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "name": "Front door lower left pane",
+        "model": "pane",
+        "transform": {
+          "entityToWorld": [
+            [0.227975, 0, 0.15378, 0],
+            [0, 0.2, 0, 0],
+            [-0.008388, 0, 0.012435, 0],
+            [5.3166165, 4.855, -6.059034, 1]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "name": "Front door lower right pane",
+        "model": "pane",
+        "transform": {
+          "entityToWorld": [
+            [0.227975, 0, 0.15378, 0],
+            [0, 0.2, 0, 0],
+            [-0.008388, 0, 0.012435, 0],
+            [5.6274915, 4.855, -5.849334, 1]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "name": "Rear door upper left pane",
+        "model": "pane",
+        "transform": {
+          "entityToWorld": [
+            [0.227975, 0, 0.15378, 0],
+            [0, 0.2, 0, 0],
+            [-0.008388, 0, 0.012435, 0],
+            [10.6737525, 5.155, -14.000854, 1]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "name": "Rear door upper right pane",
+        "model": "pane",
+        "transform": {
+          "entityToWorld": [
+            [0.227975, 0, 0.15378, 0],
+            [0, 0.2, 0, 0],
+            [-0.008388, 0, 0.012435, 0],
+            [10.9846275, 5.155, -13.791154, 1]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "name": "Rear door lower left pane",
+        "model": "pane",
+        "transform": {
+          "entityToWorld": [
+            [0.227975, 0, 0.15378, 0],
+            [0, 0.2, 0, 0],
+            [-0.008388, 0, 0.012435, 0],
+            [10.6737525, 4.855, -14.000854, 1]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "name": "Rear door lower right pane",
+        "model": "pane",
+        "transform": {
+          "entityToWorld": [
+            [0.227975, 0, 0.15378, 0],
+            [0, 0.2, 0, 0],
+            [-0.008388, 0, 0.012435, 0],
+            [10.9846275, 4.855, -13.791154, 1]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "name": "West window lower pane 1",
+        "model": "window",
+        "transform": {
+          "entityToWorld": [
+            [0.3316, 0, 0.22368, 0],
+            [0, 0.525, 0, 0],
+            [-0.008388, 0, 0.012435, 0],
+            [2.96087, 4.5925, -7.774749, 1]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "name": "West window lower pane 2",
+        "model": "window",
+        "transform": {
+          "entityToWorld": [
+            [0.3316, 0, 0.22368, 0],
+            [0, 0.525, 0, 0],
+            [-0.008388, 0, 0.012435, 0],
+            [3.37537, 4.5925, -7.495149, 1]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "name": "West window lower pane 3",
+        "model": "window",
+        "transform": {
+          "entityToWorld": [
+            [0.3316, 0, 0.22368, 0],
+            [0, 0.525, 0, 0],
+            [-0.008388, 0, 0.012435, 0],
+            [3.78987, 4.5925, -7.215549, 1]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "name": "West window lower pane 4",
+        "model": "window",
+        "transform": {
+          "entityToWorld": [
+            [0.3316, 0, 0.22368, 0],
+            [0, 0.525, 0, 0],
+            [-0.008388, 0, 0.012435, 0],
+            [4.20437, 4.5925, -6.935949, 1]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "name": "West window upper pane 1",
+        "model": "window",
+        "transform": {
+          "entityToWorld": [
+            [0.3316, 0, 0.22368, 0],
+            [0, 0.525, 0, 0],
+            [-0.008388, 0, 0.012435, 0],
+            [2.96087, 5.2175, -7.774749, 1]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "name": "West window upper pane 2",
+        "model": "window",
+        "transform": {
+          "entityToWorld": [
+            [0.3316, 0, 0.22368, 0],
+            [0, 0.525, 0, 0],
+            [-0.008388, 0, 0.012435, 0],
+            [3.37537, 5.2175, -7.495149, 1]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "name": "West window upper pane 3",
+        "model": "window",
+        "transform": {
+          "entityToWorld": [
+            [0.3316, 0, 0.22368, 0],
+            [0, 0.525, 0, 0],
+            [-0.008388, 0, 0.012435, 0],
+            [3.78987, 5.2175, -7.215549, 1]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "name": "West window upper pane 4",
+        "model": "window",
+        "transform": {
+          "entityToWorld": [
+            [0.3316, 0, 0.22368, 0],
+            [0, 0.525, 0, 0],
+            [-0.008388, 0, 0.012435, 0],
+            [4.20437, 5.2175, -6.935949, 1]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "name": "East window lower pane 1",
+        "model": "window",
+        "transform": {
+          "entityToWorld": [
+            [0.3316, 0, 0.22368, 0],
+            [0, 0.525, 0, 0],
+            [-0.008388, 0, 0.012435, 0],
+            [6.81572, 4.5925, -5.174469, 1]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "name": "East window lower pane 2",
+        "model": "window",
+        "transform": {
+          "entityToWorld": [
+            [0.3316, 0, 0.22368, 0],
+            [0, 0.525, 0, 0],
+            [-0.008388, 0, 0.012435, 0],
+            [7.23022, 4.5925, -4.894869, 1]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "name": "East window upper pane 1",
+        "model": "window",
+        "transform": {
+          "entityToWorld": [
+            [0.3316, 0, 0.22368, 0],
+            [0, 0.525, 0, 0],
+            [-0.008388, 0, 0.012435, 0],
+            [6.81572, 5.2175, -5.174469, 1]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "name": "East window upper pane 2",
+        "model": "window",
+        "transform": {
+          "entityToWorld": [
+            [0.3316, 0, 0.22368, 0],
+            [0, 0.525, 0, 0],
+            [-0.008388, 0, 0.012435, 0],
+            [7.23022, 5.2175, -4.894869, 1]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "name": "Loft window lower pane 1",
+        "model": "window",
+        "transform": {
+          "entityToWorld": [
+            [0.3316, 0, 0.22368, 0],
+            [0, 0.525, 0, 0],
+            [-0.008388, 0, 0.012435, 0],
+            [4.86757, 7.9925, -6.488589, 1]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "name": "Loft window lower pane 2",
+        "model": "window",
+        "transform": {
+          "entityToWorld": [
+            [0.3316, 0, 0.22368, 0],
+            [0, 0.525, 0, 0],
+            [-0.008388, 0, 0.012435, 0],
+            [5.28207, 7.9925, -6.208989, 1]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "name": "Loft window upper pane 1",
+        "model": "window",
+        "transform": {
+          "entityToWorld": [
+            [0.3316, 0, 0.22368, 0],
+            [0, 0.525, 0, 0],
+            [-0.008388, 0, 0.012435, 0],
+            [4.86757, 8.6175, -6.488589, 1]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "name": "Loft window upper pane 2",
+        "model": "window",
+        "transform": {
+          "entityToWorld": [
+            [0.3316, 0, 0.22368, 0],
+            [0, 0.525, 0, 0],
+            [-0.008388, 0, 0.012435, 0],
+            [5.28207, 8.6175, -6.208989, 1]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "name": "Porch lamp",
+        "model": "lens",
+        "transform": {
+          "entityToWorld": [
+            [0.14922, 0, 0.100656, 0],
+            [0, 0.08, 0, 0],
+            [-0.100656, 0, 0.14922, 0],
+            [4.577132, 6.355, -5.610979, 1]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "name": "Porch light",
+        "pointLight": {
+          "color": [1, 0.41, 0.15],
+          "intensity": 56,
+          "range": 6,
+          "castsShadows": false
+        },
+        "transform": {
+          "entityToWorld": [
+            [0.829, 0, 0.5592, 0],
+            [0, 1.0, 0, 0],
+            [-0.5592, 0, 0.829, 0],
+            [4.5582, 6.075, -5.189515, 1]
           ]
         }
       }

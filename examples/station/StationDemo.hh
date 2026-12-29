@@ -31,6 +31,8 @@ class StationDemo {
     FlyCameraController m_controller;
     EventBus m_controls;
     ShaderRef m_toneMappingShader;
+    ShaderRef m_bloomExtractShader;
+    ShaderRef m_bloomBlurShader;
     ShaderRef m_materialShader;
     ShaderRef m_shadowedShader;
     ShaderRef m_rigidDepthShader;

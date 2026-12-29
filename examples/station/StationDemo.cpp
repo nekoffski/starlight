@@ -96,6 +96,16 @@ Result<void> StationDemo::setupRenderPath(
     if (not toneMapping) {
         return Error::unexpected(toneMapping.error());
     }
+    const auto bloomExtract =
+        assets.loadShader("shaders/postprocess/bloom_extract.metallib");
+    if (not bloomExtract) {
+        return Error::unexpected(bloomExtract.error());
+    }
+    const auto bloomBlur =
+        assets.loadShader("shaders/postprocess/bloom_blur.metallib");
+    if (not bloomBlur) {
+        return Error::unexpected(bloomBlur.error());
+    }
     const auto material =
         assets.loadShader("shaders/metallic_roughness.metallib");
     if (not material) {
@@ -119,6 +129,14 @@ Result<void> StationDemo::setupRenderPath(
     if (not toneMappingHandle) {
         return Error::unexpected(toneMappingHandle.error());
     }
+    const auto bloomExtractHandle = bloomExtract->handle();
+    if (not bloomExtractHandle) {
+        return Error::unexpected(bloomExtractHandle.error());
+    }
+    const auto bloomBlurHandle = bloomBlur->handle();
+    if (not bloomBlurHandle) {
+        return Error::unexpected(bloomBlurHandle.error());
+    }
     const auto materialHandle = material->handle();
     if (not materialHandle) {
         return Error::unexpected(materialHandle.error());
@@ -137,6 +155,10 @@ Result<void> StationDemo::setupRenderPath(
         .fullscreenTriangle = kc::unwrap(triangle.handle()),
         .exposure = 0.31f,
     };
+    const BloomSettings bloom{
+        .filters = {.extract = *bloomExtractHandle, .blur = *bloomBlurHandle},
+        .strength = 0.18f,
+    };
     const ForwardShadowSettings shadows{
         .rigidDepth = *depthHandle,
         .shaders =
@@ -146,12 +168,14 @@ Result<void> StationDemo::setupRenderPath(
         .resolution = 2048,
     };
     ForwardRenderPathBuilder builder;
-    builder.useToneMapping(settings).enableShadows(shadows);
+    builder.useToneMapping(settings).enableShadows(shadows).enableBloom(bloom);
     auto path = builder.build();
     if (not path) {
         return Error::unexpected(path.error());
     }
     m_toneMappingShader = *toneMapping;
+    m_bloomExtractShader = *bloomExtract;
+    m_bloomBlurShader = *bloomBlur;
     m_materialShader = *material;
     m_shadowedShader = *shadowed;
     m_rigidDepthShader = *depth;
