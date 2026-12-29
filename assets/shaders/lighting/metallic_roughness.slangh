@@ -163,7 +163,9 @@ float3 shadeMetallicRoughness(
     for (uint i = 0; i < forwardLightCounts.counts.x; ++i) {
         float directionalVisibility = 1.0;
 #ifdef DIRECTIONAL_SHADOWS
-        directionalVisibility = shadowVisibility(input.worldPosition, i);
+        directionalVisibility = shadowVisibility(
+            input.worldPosition, i, forwardLightCounts.filterDirectionalShadows != 0
+        );
 #endif
         float4 directional = forwardLighting.directionToAndIntensity[i];
         if (directional.w > 0.0 && directionalVisibility > 0.0) {

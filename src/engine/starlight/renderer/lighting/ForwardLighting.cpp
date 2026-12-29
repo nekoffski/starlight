@@ -310,7 +310,8 @@ struct LightingBlocks {
 };
 
 Result<LightingBlocks> prepareLightBlocks(
-    const RenderScene& scene, ForwardLightLimits limits
+    const RenderScene& scene, ForwardLightLimits limits,
+    bool filterDirectionalShadows
 ) {
     const auto directional = ForwardDirectionalLightParameters::fromLights(
         scene.directionalLights, limits.directional
@@ -348,6 +349,12 @@ Result<LightingBlocks> prepareLightBlocks(
         };
     }
 
+    const Vec4u lightCounts{
+        u32(scene.directionalLights.size()),
+        u32(scene.pointLights.size()),
+        u32(filterDirectionalShadows),
+        0,
+    };
     return LightingBlocks{
         .directional = *directional,
         .parameters = std::array{
@@ -361,12 +368,7 @@ Result<LightingBlocks> prepareLightBlocks(
             ShaderParameterBlock::fromValue(
                 Str{environmentBlock}, environmentIndices
             ),
-            ShaderParameterBlock::fromValue(
-                "forwardLightCounts", Vec4u{
-                                          u32(scene.directionalLights.size()),
-                                          u32(scene.pointLights.size()), 0, 0
-                                      }
-            ),
+            ShaderParameterBlock::fromValue("forwardLightCounts", lightCounts),
         },
     };
 }
@@ -578,7 +580,11 @@ Result<ForwardLightingPlan> planForwardLighting(
     const ForwardLightingMode& mode, const RenderPath::PrepareContext& context
 ) {
     const auto& lookupShader = context.lookupShader;
-    auto blocks = prepareLightBlocks(scene, context.limits);
+    const auto* settings = std::get_if<ForwardShadowSettings>(&mode);
+    const bool filterDirectionalShadows =
+        settings && settings->filterDirectionalShadows;
+    auto blocks =
+        prepareLightBlocks(scene, context.limits, filterDirectionalShadows);
     if (not blocks) {
         return Error::unexpected(blocks.error());
     }
@@ -596,7 +602,6 @@ Result<ForwardLightingPlan> planForwardLighting(
         );
     }
 
-    const auto* settings = std::get_if<ForwardShadowSettings>(&mode);
     if (not settings) {
         useDrawsForAllViews(plan, std::move(scene.drawGroups), opaque);
         return plan;

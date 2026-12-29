@@ -12,25 +12,64 @@ ParameterBlock<ShadowResources> shadowResources;
 struct DirectionalShadowDepths { ShadowDepthIndex maps[64]; };
 ConstantBuffer<DirectionalShadowDepths> directionalShadowDepths;
 
-float shadowVisibility(float3 worldPosition, uint index) {
+// Quadratic weights for the neighboring, central and following texels.
+float3 shadowWeights(float offset) {
+    float left = 0.5 - offset;
+    float right = 0.5 + offset;
+    return float3(0.5 * left * left, 0.75 - offset * offset, 0.5 * right * right);
+}
+
+float shadowVisibility(float3 worldPosition, uint index, bool filtered = false) {
     ShadowDepthIndex shadowDepth = directionalShadowDepths.maps[index];
     if (shadowDepth.available == 0) {
         return 1.0;
     }
     float4 clip = mul(directionalShadowViews.matrices[index], float4(worldPosition, 1.0));
     float3 ndc = clip.xyz / clip.w;
+    // Evaluate derivatives before pixels outside the projection leave the quad.
+    // Clip Y points up while texture rows increase from the top.
+    float2 uv = ndc.xy * float2(0.5, -0.5) + 0.5;
+    float3 dx = ddx(float3(uv, ndc.z));
+    float3 dy = ddy(float3(uv, ndc.z));
     if (any(abs(ndc.xy) > 1.0) || ndc.z < 0.0 || ndc.z > 1.0) {
         return 1.0;
     }
 
-    // Clip Y points up while texture rows increase from the top.
-    float2 uv = ndc.xy * float2(0.5, -0.5) + 0.5;
     uint textureIndex = shadowDepth.textureIndex;
     uint2 dimensions;
     shadowResources.textures[textureIndex].GetDimensions(dimensions.x, dimensions.y);
-    uint2 texel = min(uint2(uv * dimensions), dimensions - 1);
-    float storedDepth = shadowResources.textures[textureIndex].Load(int3(texel, 0));
-
+    float2 position = uv * dimensions;
+    int2 last = int2(dimensions) - 1;
+    int2 center = min(int2(position), last);
     static const float depthBias = 0.001;
-    return ndc.z - depthBias <= storedDepth ? 1.0 : 0.0;
+    float receiverDepth = ndc.z - depthBias;
+    if (!filtered) {
+        float storedDepth = shadowResources.textures[textureIndex].Load(int3(center, 0));
+        return receiverDepth <= storedDepth ? 1.0 : 0.0;
+    }
+
+    // Compare at each texel center on the receiver plane. A constant reference
+    // depth makes neighboring samples on an inclined surface shadow each other.
+    float3 plane = cross(dx, dy);
+    float2 depthPerTexel = float2(0.0);
+    if (abs(plane.z) > 1e-6 * length(plane)) {
+        depthPerTexel = -plane.xy / (plane.z * float2(dimensions));
+    }
+
+    float2 offset = position - (float2(center) + 0.5);
+    float3 weightsX = shadowWeights(offset.x);
+    float3 weightsY = shadowWeights(offset.y);
+    float visibility = 0.0;
+    [unroll]
+    for (int y = 0; y < 3; ++y) {
+        [unroll]
+        for (int x = 0; x < 3; ++x) {
+            int2 texel = clamp(center + int2(x, y) - 1, int2(0), last);
+            float depth = shadowResources.textures[textureIndex].Load(int3(texel, 0));
+            float2 delta = float2(texel - center) - offset;
+            float reference = receiverDepth + dot(delta, depthPerTexel);
+            visibility += reference <= depth ? weightsX[x] * weightsY[y] : 0.0;
+        }
+    }
+    return visibility;
 }

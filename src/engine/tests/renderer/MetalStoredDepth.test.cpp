@@ -952,6 +952,8 @@ struct ShadowReceiverCase {
     bool hdr{false};
     Vec3f receiverEmission{0.0f};
     bool reflections{false};
+    bool probeEdge{false};
+    bool filtered{false};
 };
 
 std::ostream& operator<<(
@@ -1020,16 +1022,29 @@ TEST_P(ShadowReceivers, ForwardShadowsFollowMovingCasters) {
 
     const Vec3f lightDirection{0.0f, -0.8f, 0.6f};
     const auto normal = glm::normalize(lightDirection + Vec3f{0, 0, 1});
-    const std::array casterTriangle{
+    std::array casterTriangle{
         Vertex3{{-0.3f, -0.32f, 0.75f}, normal, {}},
         Vertex3{{0.3f, -0.32f, 0.75f}, normal, {}},
         Vertex3{{0.0f, 0.32f, 0.75f}, normal, {}},
     };
-    const std::array receiverTriangle{
+    std::array receiverTriangle{
         Vertex3{{-1.0f, -1.0f, 0.4f}, normal, {}},
         Vertex3{{3.0f, -1.0f, 0.4f}, normal, {}},
         Vertex3{{-1.0f, 3.0f, 0.4f}, normal, {}},
     };
+    if (sample.probeEdge) {
+        // A thin upright triangle meets the sloped floor at y = 0.
+        casterTriangle = {
+            Vertex3{{-0.25f, 0, 0.4f}, normal, {}},
+            Vertex3{{0.25f, 0, 0.4f}, normal, {}},
+            Vertex3{{0, 0, 0.85f}, normal, {}},
+        };
+        receiverTriangle = {
+            Vertex3{{-1, -1, 0.3f}, normal, {}},
+            Vertex3{{3, -1, 0.3f}, normal, {}},
+            Vertex3{{-1, 3, 0.7f}, normal, {}},
+        };
+    }
     const auto upload = [&](const auto& triangle) {
         Bytes bytes(sizeof(triangle));
         std::memcpy(bytes.data(), triangle.data(), bytes.size());
@@ -1104,7 +1119,8 @@ TEST_P(ShadowReceivers, ForwardShadowsFollowMovingCasters) {
                 {unlit, {.supportsRigidDepth = true}},
             },
         .coverage = {.shadowDistance = 0.7f, .casterReach = 0.3f},
-        .resolution = size,
+        .resolution = sample.probeEdge ? size / 2 : size,
+        .filterDirectionalShadows = sample.filtered,
     };
     if (sample.comparePointShadows) {
         const auto shadowSampler = resources.createSampler({
@@ -1209,6 +1225,9 @@ TEST_P(ShadowReceivers, ForwardShadowsFollowMovingCasters) {
         std::vector<DrawGroup> items{
             makeItem(receiverPrimitive, lit, identity), std::move(casterItem)
         };
+        // Only the filtered path compensates for depth variation across
+        // the floor at this deliberately coarse map resolution.
+        items.front().castsShadows = sample.filtered;
         if (sample.hdr) {
             // Draw the far receiver second so the foreground needs depth.
             std::swap(items.front(), items.back());
@@ -1323,6 +1342,35 @@ TEST_P(ShadowReceivers, ForwardShadowsFollowMovingCasters) {
         const auto intensity = [&](u32 x, u32 y) {
             return pixels[(y * size + x) * channels];
         };
+        if (sample.probeEdge) {
+            const u32 column = secondFrame ? 23 : 8;
+            EXPECT_NEAR(intensity(0, 15), sample.lit, 1);
+            EXPECT_NEAR(intensity(31, 15), sample.lit, 1);
+            EXPECT_NEAR(intensity(31 - column, 12), sample.lit, 1);
+            EXPECT_LT(
+                intensity(column, 15), (sample.lit + sample.shadowed) / 2
+            );
+            EXPECT_NEAR(intensity(column, 13), sample.shadowed, 2);
+
+            // The caster spans four map texels at its base. Eight screen
+            // pixels to either side clears even the outermost filter tap.
+            EXPECT_NEAR(intensity(column - 8, 12), sample.lit, 1);
+            EXPECT_NEAR(intensity(column + 8, 12), sample.lit, 1);
+            EXPECT_NEAR(intensity(column, 0), sample.lit, 1);
+            int partial = 0;
+            for (u32 x = column - 7; x <= column + 7; ++x) {
+                const auto value = intensity(x, 12);
+                if (value > sample.shadowed + 1 && value < sample.lit - 1) {
+                    ++partial;
+                }
+            }
+            if (sample.filtered) {
+                EXPECT_GE(partial, 2);
+            } else {
+                EXPECT_EQ(partial, 0);
+            }
+            continue;
+        }
         if (sample.hdr) {
             const u32 casterColumn = casterX < 0.0f ? 8 : 23;
             const auto casterPixel = (16 * size + casterColumn) * channels;
@@ -1396,6 +1444,27 @@ INSTANTIATE_TEST_SUITE_P(
             .name = "OpposingDirectionalShadows",
             .usesMetallicRoughness = false,
             .opposingDirectional = true
+        },
+        ShadowReceiverCase{
+            .name = "HardEdge",
+            .usesMetallicRoughness = false,
+            .lit = 235,
+            .shadowed = 64,
+            .probeEdge = true
+        },
+        ShadowReceiverCase{
+            .name = "FilteredEdge",
+            .usesMetallicRoughness = false,
+            .lit = 235,
+            .shadowed = 64,
+            .probeEdge = true,
+            .filtered = true
+        },
+        ShadowReceiverCase{
+            .name = "FilteredDielectric",
+            .lit = 56,
+            .probeEdge = true,
+            .filtered = true
         },
         ShadowReceiverCase{.name = "Dielectric", .lit = 56},
         ShadowReceiverCase{.name = "Metal", .metallic = 1.0f, .lit = 93},

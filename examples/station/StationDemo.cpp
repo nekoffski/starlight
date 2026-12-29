@@ -209,6 +209,7 @@ Result<void> StationDemo::setupRenderPath(
               {.supportsRigidDepth = true, .receiver = *shadowedHandle}}},
         .coverage = {.shadowDistance = 45.0f, .casterReach = 20.0f},
         .resolution = 2048,
+        .filterDirectionalShadows = true,
     };
     ForwardRenderPathBuilder builder;
     builder.useToneMapping(settings).enableShadows(shadows).enableBloom(bloom);

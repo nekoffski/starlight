@@ -30,6 +30,7 @@ struct ForwardShadowSettings {
     DirectionalShadowCoverage coverage;
     u32 resolution{1024};
     Opt<ForwardPointShadowSettings> point;
+    bool filterDirectionalShadows{false};
 };
 
 struct Unshadowed {};
