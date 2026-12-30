@@ -314,6 +314,11 @@ Result<void> StationDemo::setupMotion() {
         return Error::unexpected(dark.error());
     }
 
+    const auto light = beacon->read<PointLightComponent>();
+    if (not light) {
+        return Error::unexpected(light.error());
+    }
+
     const auto fan = findMovingModel(m_scene, "fan");
     if (not fan) {
         return Error::unexpected(fan.error());
@@ -322,6 +327,7 @@ Result<void> StationDemo::setupMotion() {
     m_fan = *fan;
     m_fanRest = m_fan.get<Transform>().entityToWorld();
     m_beacon = *beacon;
+    m_beaconLight = *light;
     m_beaconLit = m_beacon.get<ModelComponent>().model;
     m_beaconDark = *dark;
     return {};
@@ -353,10 +359,18 @@ Result<void> StationDemo::update(const Window& window, f32 deltaTime) {
     constexpr f32 pulseSeconds = 0.42f;
     m_beaconSeconds =
         std::fmod(m_beaconSeconds + deltaTime, blinkPeriodSeconds);
-    const auto& lens =
-        m_beaconSeconds < pulseSeconds ? m_beaconLit : m_beaconDark;
+    const bool lit = m_beaconSeconds < pulseSeconds;
+    const auto& lens = lit ? m_beaconLit : m_beaconDark;
     if (m_beacon.get<ModelComponent>().model != lens) {
-        if (auto changed = m_beacon.set(ModelComponent{lens}); not changed) {
+        auto light = m_beaconLight;
+        if (not lit) {
+            light.intensity = 0.0f;
+        }
+        const auto changed = m_beacon.transaction([&](EntityWriter& writer) {
+            writer.set(ModelComponent{lens});
+            writer.set(light);
+        });
+        if (not changed) {
             return changed;
         }
     }

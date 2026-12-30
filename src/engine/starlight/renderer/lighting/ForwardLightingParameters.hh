@@ -25,6 +25,7 @@ struct ForwardDirectionalLightParameters {
     static constexpr std::string_view blockName = "forwardLighting";
     static constexpr u32 capacity = 64;
     std::array<Vec4f, capacity> lights{};
+
     static Result<ForwardDirectionalLightParameters> fromLights(
         std::span<const DirectionalLightRef> lights, u16 limit = capacity
     );
@@ -32,6 +33,7 @@ struct ForwardDirectionalLightParameters {
 
 struct DirectionalShadowCascadeParameters {
     static constexpr std::string_view blockName = "directionalShadowCascades";
+
     struct MapRange {
         u32 first{};
         u32 count{};
@@ -52,16 +54,59 @@ static_assert(offsetof(DirectionalShadowCascadeParameters, lights) == 48);
 struct ForwardPointLightParameters {
     static constexpr std::string_view blockName = "forwardPointLight";
     static constexpr u32 capacity = 128;
+
     struct Record {
         Vec4f positionAndRange;
         Vec4f colorAndIntensity;
     };
+
     std::array<Record, capacity> lights{};
+
     static Result<ForwardPointLightParameters> fromLights(
         std::span<const PointLight> lights, u16 limit = capacity
     );
 };
 
+struct ForwardDirectionalColors {
+    static constexpr std::string_view blockName = "forwardDirectionalColors";
+
+    std::array<Vec4f, ForwardDirectionalLightParameters::capacity> values{};
+};
+
+struct ForwardSpotCones {
+    static constexpr std::string_view blockName = "forwardSpotCones";
+
+    struct Record {
+        Vec4f directionAndOuter;
+        Vec4f innerAndPadding;
+    };
+
+    std::array<Record, ForwardPointLightParameters::capacity> records{};
+};
+
+struct ForwardDirectionalLightBlocks {
+    ForwardDirectionalLightParameters parameters;
+    ForwardDirectionalColors colors{};
+
+    static Result<ForwardDirectionalLightBlocks> fromLights(
+        std::span<const DirectionalLightRef> lights,
+        u16 limit = ForwardDirectionalLightParameters::capacity
+    );
+};
+
+struct ForwardPointLightBlocks {
+    ForwardPointLightParameters parameters;
+    ForwardSpotCones cones{};
+
+    static Result<ForwardPointLightBlocks> fromLights(
+        std::span<const PointLight> lights,
+        u16 limit = ForwardPointLightParameters::capacity
+    );
+};
+
+static_assert(sizeof(ForwardDirectionalColors) == 1024);
+static_assert(sizeof(ForwardSpotCones) == 4096);
+static_assert(offsetof(ForwardSpotCones::Record, innerAndPadding) == 16);
 static_assert(sizeof(ForwardDirectionalLightParameters) == 1024);
 static_assert(sizeof(ForwardPointLightParameters) == 4096);
 static_assert(

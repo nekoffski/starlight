@@ -957,6 +957,7 @@ struct ShadowReceiverCase {
     bool probeEdge{false};
     bool filtered{false};
     bool cascades{false};
+    Vec3f sunColor{1.0f};
 };
 
 std::ostream& operator<<(
@@ -1158,9 +1159,12 @@ TEST_P(ShadowReceivers, ForwardShadowsFollowMovingCasters) {
         .worldToView = glm::translate(identity, Vec3f{0.0f, 0.0f, -1.0f}),
         .viewToClip = glm::orthoRH_ZO(-1.0f, 1.0f, -1.0f, 1.0f, 0.1f, 2.0f),
     };
-    const auto light = std::make_shared<const DirectionalLight>(
-        DirectionalLight{.directionTo = lightDirection, .intensity = 0.75f}
-    );
+    const auto light =
+        std::make_shared<const DirectionalLight>(DirectionalLight{
+            .directionTo = lightDirection,
+            .intensity = 0.75f,
+            .color = sample.sunColor
+        });
     const ShaderResourceDependencies materialResources{
         .textures = {*white}, .samplers = {*sampler}
     };
@@ -1570,6 +1574,9 @@ INSTANTIATE_TEST_SUITE_P(
             .filtered = true
         },
         ShadowReceiverCase{.name = "Dielectric", .lit = 56},
+        ShadowReceiverCase{
+            .name = "TintedDielectric", .lit = 28, .sunColor = {1, 0.75f, 0.5f}
+        },
         ShadowReceiverCase{.name = "Metal", .metallic = 1.0f, .lit = 93},
         ShadowReceiverCase{
             .name = "ReflectiveMetal",
@@ -1595,6 +1602,21 @@ INSTANTIATE_TEST_SUITE_P(
             .pointContribution = {29, 7, 4},
             .pointLights =
                 {{.position = {-0.75f, 0.46875f, 1.4f}, .range = 12.0f}},
+        },
+        ShadowReceiverCase{
+            .name = "SpotLightLeft",
+            .metallic = 1.0f,
+            .lit = 93,
+            .pointContribution = {29, 0, 0},
+            .pointLights =
+                {{.position = {-0.75f, 0.46875f, 1.4f},
+                  .range = 12.0f,
+                  .cone =
+                      SpotCone{
+                          .directionFrom = {0, 0, -1},
+                          .innerAngleDegrees = 15,
+                          .outerAngleDegrees = 30,
+                      }}},
         },
         ShadowReceiverCase{
             .name = "PointLightRight",

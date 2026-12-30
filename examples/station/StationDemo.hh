@@ -7,6 +7,7 @@
 #include "starlight/asset/Shader.hh"
 #include "starlight/camera/EulerCamera.hh"
 #include "starlight/camera/FlyCameraController.hh"
+#include "starlight/scene/SceneComponents.hh"
 #include "starlight/scene/ecs/Registry.hh"
 
 namespace sl::sandbox {
@@ -38,6 +39,7 @@ class StationDemo {
     Mat4f m_fanRest{1.0f};
     f32 m_fanRadians{0.0f};
     Entity m_beacon;
+    PointLightComponent m_beaconLight;
     ModelRef m_beaconLit;
     ModelRef m_beaconDark;
     f32 m_beaconSeconds{0.0f};

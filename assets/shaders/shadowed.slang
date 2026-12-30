@@ -5,7 +5,7 @@
 
 [shader("fragment")]
 float4 fragmentMain(VertexOutput input) : SV_Target {
-    float lighting = forwardLightFactor(
+    float3 lighting = forwardLightFactor(
         input.worldNormal, input.worldPosition
     );
     float4 color = sampleBaseColor(input.uv);

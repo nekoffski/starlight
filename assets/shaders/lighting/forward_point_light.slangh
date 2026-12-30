@@ -6,9 +6,26 @@ struct PointLightRecord {
 struct ForwardPointLightParameters { PointLightRecord lights[128]; };
 ConstantBuffer<ForwardPointLightParameters> forwardPointLight;
 
+struct SpotConeRecord {
+    float4 directionAndOuter;
+    float4 innerAndPadding;
+};
+struct ForwardSpotCones { SpotConeRecord cones[128]; };
+ConstantBuffer<ForwardSpotCones> forwardSpotCones;
+
+float spotConeWeight(uint index, float3 fromLight) {
+    SpotConeRecord cone = forwardSpotCones.cones[index];
+    float3 axis = cone.directionAndOuter.xyz;
+    if (all(axis == 0.0)) {
+        return 1.0;
+    }
+    float cosine = dot(axis, fromLight);
+    return smoothstep(cone.directionAndOuter.w, cone.innerAndPadding.x, cosine);
+}
+
 static const float minimumPointDistanceSquared = 0.0001;
 
-float pointLightAttenuation(float3 toLight, float range) {
+float pointLightAttenuation(uint index, float3 toLight, float range) {
     float distanceSquared = dot(toLight, toLight);
     if (distanceSquared <= 0.0 || !isfinite(distanceSquared)) {
         return 0.0;
@@ -21,5 +38,6 @@ float pointLightAttenuation(float3 toLight, float range) {
     float ratio = distance / range;
     float ratioSquared = ratio * ratio;
     float fade = saturate(1.0 - ratioSquared * ratioSquared);
-    return fade * fade / max(distanceSquared, minimumPointDistanceSquared);
+    float angular = spotConeWeight(index, -toLight / distance);
+    return angular * fade * fade / max(distanceSquared, minimumPointDistanceSquared);
 }

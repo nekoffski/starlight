@@ -39,6 +39,7 @@ ForwardDirectionalLightParameters::fromLights(
             "Too many directional lights: {} (limit {})", lights.size(), limit
         );
     }
+
     ForwardDirectionalLightParameters result;
     for (size_t i = 0; i < lights.size(); ++i) {
         if (not lights[i]) {
@@ -67,6 +68,7 @@ Result<ForwardPointLightParameters> ForwardPointLightParameters::fromLights(
             "Too many point lights: {} (limit {})", lights.size(), limit
         );
     }
+
     ForwardPointLightParameters result;
     for (size_t i = 0; i < lights.size(); ++i) {
         const auto& light = lights[i];
@@ -76,6 +78,52 @@ Result<ForwardPointLightParameters> ForwardPointLightParameters::fromLights(
         result.lights[i] = {
             Vec4f{light.position, light.range},
             Vec4f{light.color, light.intensity}
+        };
+    }
+    return result;
+}
+
+Result<ForwardDirectionalLightBlocks> ForwardDirectionalLightBlocks::fromLights(
+    std::span<const DirectionalLightRef> lights, u16 limit
+) {
+    const auto parameters =
+        ForwardDirectionalLightParameters::fromLights(lights, limit);
+    if (not parameters) {
+        return Error::unexpected(parameters.error());
+    }
+
+    ForwardDirectionalLightBlocks result{.parameters = *parameters};
+    for (size_t i = 0; i < lights.size(); ++i) {
+        result.colors.values[i] = Vec4f{lights[i]->color, 0.0f};
+    }
+    return result;
+}
+
+Result<ForwardPointLightBlocks> ForwardPointLightBlocks::fromLights(
+    std::span<const PointLight> lights, u16 limit
+) {
+    const auto parameters =
+        ForwardPointLightParameters::fromLights(lights, limit);
+    if (not parameters) {
+        return Error::unexpected(parameters.error());
+    }
+
+    ForwardPointLightBlocks result{.parameters = *parameters};
+    for (size_t i = 0; i < lights.size(); ++i) {
+        const auto& cone = lights[i].cone;
+        if (not cone) {
+            continue;
+        }
+
+        const auto cosines = cone->cosines();
+        if (not cosines) {
+            return Error::unexpected(cosines.error());
+        }
+
+        const Vec3f axis{glm::normalize(Vec3d{cone->directionFrom})};
+        result.cones.records[i] = {
+            .directionAndOuter = Vec4f{axis, cosines->outer},
+            .innerAndPadding = Vec4f{cosines->inner, 0, 0, 0},
         };
     }
     return result;

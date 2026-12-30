@@ -26,6 +26,7 @@ DirectionalLightValues DirectionalLightValues::fromLight(
     const auto horizontal = std::hypot(direction.x, direction.z);
     values.m_directionTo = light.directionTo;
     values.intensity = light.intensity;
+    values.color = light.color;
     values.m_azimuthDegrees =
         horizontal == 0
             ? 0
@@ -71,6 +72,7 @@ Result<DirectionalLightValues> DirectionalLightValues::fromLightAndAngles(
 
     values.m_directionTo = light.directionTo;
     values.intensity = light.intensity;
+    values.color = light.color;
     return values;
 }
 

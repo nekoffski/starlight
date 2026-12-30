@@ -42,6 +42,7 @@ PointLight PointLightComponent::atPosition(Vec3f position) const {
         .intensity = intensity,
         .range = range,
         .castsShadows = castsShadows,
+        .cone = cone,
     };
 }
 
@@ -55,9 +56,9 @@ DirectionalLightComponent::DirectionalLightComponent(
 )
     : m_values(values),
       m_light(
-          std::make_shared<const DirectionalLight>(DirectionalLight{
-              .directionTo = values.directionTo(), .intensity = values.intensity
-          })
+          std::make_shared<const DirectionalLight>(
+              values.directionTo(), values.intensity, values.color
+          )
       ) {}
 
 namespace details {

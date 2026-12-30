@@ -56,6 +56,7 @@ Result<Entity> Scene::addPointLight(const PointLight& light) {
                                .intensity = light.intensity,
                                .range = light.range,
                                .castsShadows = light.castsShadows,
+                               .cone = light.cone,
                            }
     );
 }

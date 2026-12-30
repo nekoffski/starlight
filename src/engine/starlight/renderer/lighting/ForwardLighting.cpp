@@ -329,15 +329,14 @@ Result<LightingBlocks> prepareLightBlocks(
     const RenderScene& scene, ForwardLightLimits limits,
     bool filterDirectionalShadows
 ) {
-    const auto directional = ForwardDirectionalLightParameters::fromLights(
+    const auto directional = ForwardDirectionalLightBlocks::fromLights(
         scene.directionalLights, limits.directional
     );
     if (not directional) {
         return Error::unexpected(directional.error());
     }
-    const auto point = ForwardPointLightParameters::fromLights(
-        scene.pointLights, limits.point
-    );
+    const auto point =
+        ForwardPointLightBlocks::fromLights(scene.pointLights, limits.point);
     if (not point) {
         return Error::unexpected(point.error());
     }
@@ -372,13 +371,20 @@ Result<LightingBlocks> prepareLightBlocks(
         0,
     };
     return LightingBlocks{
-        .directional = *directional,
+        .directional = directional->parameters,
         .parameters = std::array{
             ShaderParameterBlock::fromValue(
-                Str{ForwardDirectionalLightParameters::blockName}, *directional
+                Str{ForwardDirectionalLightParameters::blockName},
+                directional->parameters
             ),
             ShaderParameterBlock::fromValue(
-                Str{ForwardPointLightParameters::blockName}, *point
+                Str{ForwardPointLightParameters::blockName}, point->parameters
+            ),
+            ShaderParameterBlock::fromValue(
+                Str{ForwardDirectionalColors::blockName}, directional->colors
+            ),
+            ShaderParameterBlock::fromValue(
+                Str{ForwardSpotCones::blockName}, point->cones
             ),
             ShaderParameterBlock::fromValue("diffuseIrradiance", irradiance),
             ShaderParameterBlock::fromValue(

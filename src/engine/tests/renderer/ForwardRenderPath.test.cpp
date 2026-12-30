@@ -63,6 +63,8 @@ TEST(ForwardRenderPath, BindsSharedLightingAndPreservesCustomLightBlocks) {
         {0, sizeof(CameraMatrices), "view"},
         {1, sizeof(ForwardDirectionalLightParameters), forwardLightingBlock},
         {2, sizeof(ForwardPointLightParameters), "forwardPointLight"},
+        {3, sizeof(ForwardDirectionalColors), "forwardDirectionalColors"},
+        {4, sizeof(ForwardSpotCones), "forwardSpotCones"},
     };
     Renderer renderer{{}, device};
     const auto primitive = renderer.createPrimitive(ProceduralGeometry::cube());
@@ -86,6 +88,12 @@ TEST(ForwardRenderPath, BindsSharedLightingAndPreservesCustomLightBlocks) {
         .intensity = 2.0f,
         .range = 4.0f,
     };
+    const auto colors = ShaderParameterBlock::fromValue(
+        "forwardDirectionalColors",
+        ForwardDirectionalColors{{Vec4f{1, 1, 1, 0}}}
+    );
+    const auto cones =
+        ShaderParameterBlock::fromValue("forwardSpotCones", ForwardSpotCones{});
     const auto pointBlock = ShaderParameterBlock::fromValue(
         "forwardPointLight",
         ForwardPointLightParameters{{ForwardPointLightParameters::Record{
@@ -124,13 +132,15 @@ TEST(ForwardRenderPath, BindsSharedLightingAndPreservesCustomLightBlocks) {
         const auto& view = viewIndex == 0 ? firstView : secondView;
         const auto& stockBlocks = bindings[2 * viewIndex];
         const auto& customBlocks = bindings[2 * viewIndex + 1];
-        ASSERT_EQ(stockBlocks.size(), 3);
+        ASSERT_EQ(stockBlocks.size(), 5);
         ASSERT_EQ(customBlocks.size(), 2);
         EXPECT_EQ(stockBlocks[0].bytes, view.bytes);
         EXPECT_EQ(stockBlocks[1].name, stockLight.name);
         EXPECT_EQ(stockBlocks[1].bytes, stockLight.bytes);
         EXPECT_EQ(stockBlocks[2].name, pointBlock.name);
         EXPECT_EQ(stockBlocks[2].bytes, pointBlock.bytes);
+        EXPECT_EQ(stockBlocks[3].bytes, colors.bytes);
+        EXPECT_EQ(stockBlocks[4].bytes, cones.bytes);
         EXPECT_EQ(customBlocks[0].name, customLight.name);
         EXPECT_EQ(customBlocks[0].bytes, customLight.bytes);
         EXPECT_EQ(customBlocks[1].bytes, view.bytes);
@@ -169,6 +179,8 @@ TEST(ForwardRenderPath, RejectsInvalidTypedInputsBeforeQueueing) {
              DirectionalLight{.directionTo = {infinity, 0, 0}},
              DirectionalLight{.intensity = -1.0f},
              DirectionalLight{.intensity = infinity},
+             DirectionalLight{.color = {1, infinity, 0}},
+             DirectionalLight{.color = {1, 0, 1.1f}},
          }) {
         request.scene.directionalLights = {
             std::make_shared<const DirectionalLight>(light)
@@ -281,7 +293,15 @@ TEST(ForwardRenderPath, RejectsInvalidPointLightsBeforeQueueing) {
         );
     }
 
-    request.scene.pointLights.resize(65);
+    request.scene.pointLights = {
+        PointLight{.cone = SpotCone{.directionFrom = {0, 0, 0}}}
+    };
+    const auto rejectedCone = renderer.submit(request);
+    ASSERT_FALSE(rejectedCone);
+    EXPECT_EQ(rejectedCone.error().code(), kc::ErrorCode::invalidArgument);
+    EXPECT_FALSE(renderer.hasPendingFrames());
+
+    request.scene.pointLights.assign(65, PointLight{});
     const auto r = renderer.submit(request);
     ASSERT_FALSE(r);
     EXPECT_EQ(r.error().message(), "Too many point lights: 65 (limit 64)");

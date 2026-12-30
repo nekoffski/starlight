@@ -125,22 +125,50 @@ const ComponentRule rules[] = {
         PointLightComponent,
         [](const SceneField& field, i64) {
             field.rejectUnknownFields(
-                {"color", "intensity", "range", "castsShadows"}
+                {"color", "intensity", "range", "castsShadows", "cone"}
             );
-            return PointLightComponent{
+            auto light = PointLightComponent{
                 .color = field["color"].vec3(),
                 .intensity = field["intensity"].number(),
                 .range = field["range"].number(),
                 .castsShadows = field["castsShadows"].boolean()
             };
+
+            if (field.has("cone")) {
+                const auto cone = field["cone"];
+                cone.rejectUnknownFields(
+                    {"directionFrom", "innerAngleDegrees", "outerAngleDegrees"}
+                );
+
+                light.cone = SpotCone{
+                    .directionFrom = cone["directionFrom"].vec3(),
+                    .innerAngleDegrees = cone["innerAngleDegrees"].number(),
+                    .outerAngleDegrees = cone["outerAngleDegrees"].number(),
+                };
+                if (const auto cosines = light.cone->cosines(); not cosines) {
+                    cone.fail(cosines.error().message());
+                }
+            }
+            return light;
         },
         [](const PointLightComponent& light) {
-            return SceneObject{
+            SceneObject result{
                 {"color", SceneField::encode(light.color)},
                 {"intensity", light.intensity},
                 {"range", light.range},
                 {"castsShadows", light.castsShadows}
             };
+
+            if (light.cone) {
+                const auto& cone = *light.cone;
+                SceneObject coneFields{
+                    {"directionFrom", SceneField::encode(cone.directionFrom)},
+                    {"innerAngleDegrees", cone.innerAngleDegrees},
+                    {"outerAngleDegrees", cone.outerAngleDegrees},
+                };
+                result.emplace("cone", std::move(coneFields));
+            }
+            return result;
         }>("pointLight"),
     ComponentRule::make<
         DirectionalLightComponent,
@@ -148,14 +176,18 @@ const ComponentRule rules[] = {
            i64 version) -> Result<DirectionalLightComponent> {
             const DirectionalLight light{
                 .directionTo = field["directionTo"].vec3(),
-                .intensity = field["intensity"].number()
+                .intensity = field["intensity"].number(),
+                .color =
+                    field.has("color") ? field["color"].vec3() : Vec3f{1.0f},
             };
             if (version == 1) {
-                field.rejectUnknownFields({"directionTo", "intensity"});
+                field.rejectUnknownFields(
+                    {"directionTo", "intensity", "color"}
+                );
                 return DirectionalLightComponent{light};
             }
             field.rejectUnknownFields(
-                {"directionTo", "intensity", "azimuthDegrees",
+                {"directionTo", "intensity", "color", "azimuthDegrees",
                  "elevationDegrees"}
             );
             const auto values = DirectionalLightValues::fromLightAndAngles(
@@ -169,12 +201,16 @@ const ComponentRule rules[] = {
         },
         [](const DirectionalLightComponent& component) {
             const auto light = component.light();
-            return SceneObject{
+            SceneObject result{
                 {"directionTo", SceneField::encode(light->directionTo)},
                 {"intensity", light->intensity},
                 {"azimuthDegrees", component.values().azimuthDegrees()},
                 {"elevationDegrees", component.values().elevationDegrees()}
             };
+            if (light->color != Vec3f{1.0f}) {
+                result.emplace("color", SceneField::encode(light->color));
+            }
+            return result;
         }>("directionalLight"),
     {.key = "model",
      .type = typeid(ModelComponent),

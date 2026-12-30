@@ -23,6 +23,7 @@ class DirectionalLightValues {
     bool operator==(const DirectionalLightValues&) const = default;
 
     f32 intensity{1};
+    Vec3f color{1.0f};
 
    private:
     f32 m_azimuthDegrees{};

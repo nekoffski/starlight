@@ -6,6 +6,7 @@
 #include "TransformValues.hh"
 #include "ecs/Registry.hh"
 #include "starlight/asset/Model.hh"
+#include "starlight/core/Core.hh"
 #include "starlight/core/Error.hh"
 #include "starlight/math/Math.hh"
 #include "starlight/renderer/lighting/DirectionalLight.hh"
@@ -58,6 +59,7 @@ struct PointLightComponent {
     f32 intensity{1.0f};
     f32 range{1.0f};
     bool castsShadows{true};
+    Opt<SpotCone> cone{};
 
     PointLight atPosition(Vec3f position) const;
     bool operator==(const PointLightComponent&) const = default;

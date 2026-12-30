@@ -200,7 +200,14 @@ TEST_F(SceneFiles, SavesExactAuthoredValuesWithoutAssets) {
     };
     const auto transform = Transform::fromValues(authored);
     ASSERT_TRUE(transform);
-    auto angles = DirectionalLightValues::fromLight({.directionTo = {0, 3, 0}});
+    const SpotCone cone{
+        .directionFrom = {0, -2, 1},
+        .innerAngleDegrees = 18,
+        .outerAngleDegrees = 30,
+    };
+    auto angles = DirectionalLightValues::fromLight(
+        {.directionTo = {0, 3, 0}, .color = {1, 0.6f, 0.2f}}
+    );
     ASSERT_TRUE(angles.setAnglesDegrees(73.123456f, 90));
     {
         Scene scene;
@@ -208,6 +215,9 @@ TEST_F(SceneFiles, SavesExactAuthoredValuesWithoutAssets) {
         ASSERT_TRUE(entity);
         ASSERT_TRUE(entity->add<Transform>(*transform));
         ASSERT_TRUE(entity->add<DirectionalLightComponent>(angles));
+        ASSERT_TRUE(
+            entity->add<PointLightComponent>(PointLightComponent{.cone = cone})
+        );
         ASSERT_TRUE(entity->add<BoundingBoxComponent>(
             CustomBounds{{1, 2, 3}, {4, 5, 6}}
         ));
@@ -221,6 +231,7 @@ TEST_F(SceneFiles, SavesExactAuthoredValuesWithoutAssets) {
     const auto entities = (*loaded)->entitiesWith<>();
     ASSERT_EQ(entities.size(), 1u);
     EXPECT_EQ(entities.front().get<Transform>(), *transform);
+    EXPECT_EQ(entities.front().get<PointLightComponent>().cone, cone);
     EXPECT_EQ(
         entities.front().get<BoundingBoxComponent>(),
         (BoundingBoxComponent{CustomBounds{{1, 2, 3}, {4, 5, 6}}})
@@ -241,7 +252,7 @@ TEST_F(SceneFiles, SavesExactAuthoredValuesWithoutAssets) {
 TEST_F(SceneFiles, LoadsLegacyDataAndRejectsMalformedAuthoredFields) {
     ASSERT_TRUE(fs.writeFile(
         path,
-        R"({"version":1,"entities":[{"components":{"transform":{"entityToWorld":[[1,0,0,0],[0.2,1,0,0],[0,0,1,0],[1,2,3,1]]},"directionalLight":{"directionTo":[0,3,0],"intensity":2}}}]})"
+        R"({"version":1,"entities":[{"components":{"transform":{"entityToWorld":[[1,0,0,0],[0.2,1,0,0],[0,0,1,0],[1,2,3,1]]},"directionalLight":{"directionTo":[0,3,0],"intensity":2},"pointLight":{"color":[1,1,1],"intensity":1,"range":3,"castsShadows":false}}}]})"
     ));
     const SceneSerializer serializer;
     auto loaded = serializer.load(path);
@@ -250,6 +261,8 @@ TEST_F(SceneFiles, LoadsLegacyDataAndRejectsMalformedAuthoredFields) {
     ASSERT_EQ(entities.size(), 1u);
     const auto entity = entities.front();
     EXPECT_FALSE(entity.get<Transform>().authoredValues());
+    EXPECT_EQ(entity.get<DirectionalLightComponent>().light()->color, Vec3f(1));
+    EXPECT_FALSE(entity.get<PointLightComponent>().cone);
     EXPECT_EQ(
         entity.get<DirectionalLightComponent>().values().directionTo(),
         Vec3f(0, 3, 0)
@@ -262,6 +275,9 @@ TEST_F(SceneFiles, LoadsLegacyDataAndRejectsMalformedAuthoredFields) {
     EXPECT_EQ(restored.front().get<Transform>(), entity.get<Transform>());
 
     const Str invalid[] = {
+        R"({"version":1,"entities":[{"components":{"directionalLight":{"directionTo":[0,1,0],"intensity":1,"color":[1,-1,0]}}}]})",
+        R"({"version":2,"entities":[{"components":{"pointLight":{"color":[1,1,1],"intensity":1,"range":3,"castsShadows":false,"cone":{"directionFrom":[0,-1,0],"innerAngleDegrees":45,"outerAngleDegrees":15}}}}]})",
+        R"({"version":2,"entities":[{"components":{"pointLight":{"color":[1,1,1],"intensity":1,"range":3,"castsShadows":false,"cone":{"directionFrom":[0,-1,0],"innerAngleDegrees":10,"outerAngleDegrees":15,"extra":0}}}}]})",
         R"({"version":2,"entities":[{"components":{"transform":{"position":[1,2,3],"scale":[1,1,1]}}}]})",
         R"({"version":2,"entities":[{"components":{"directionalLight":{"directionTo":[0,1,0],"intensity":1,"azimuthDegrees":73,"elevationDegrees":10}}}]})",
         R"({"version":3,"entities":[]})",
@@ -443,7 +459,7 @@ TEST(Scene, DirectionalLightEditsKeepEarlierSnapshotsImmutable) {
     ));
     EXPECT_TRUE(scene.entitiesWith<>().empty());
 
-    DirectionalLight settings{.intensity = 0.5f};
+    DirectionalLight settings{.intensity = 0.5f, .color = {1, 0.5f, 0.2f}};
     const auto entity = scene.addDirectionalLight(settings);
     ASSERT_TRUE(entity);
     RenderRequestBuilder beforeEdit;
@@ -456,8 +472,10 @@ TEST(Scene, DirectionalLightEditsKeepEarlierSnapshotsImmutable) {
     ASSERT_TRUE(original);
     EXPECT_EQ(original->light()->intensity, 0.5f);
 
-    settings.intensity = 2.0f;
-    ASSERT_TRUE(entity->set(DirectionalLightComponent{settings}));
+    auto values = original->values();
+    ASSERT_TRUE(values.setAnglesDegrees(25, 30));
+    values.intensity = 2.0f;
+    ASSERT_TRUE(entity->set(DirectionalLightComponent{values}));
     RenderRequestBuilder afterEdit;
     afterEdit.setScene(scene);
     settings.intensity = 3.0f;
@@ -471,6 +489,7 @@ TEST(Scene, DirectionalLightEditsKeepEarlierSnapshotsImmutable) {
     EXPECT_EQ(before->scene.directionalLights.front(), original->light());
     EXPECT_EQ(before->scene.directionalLights.front()->intensity, 0.5f);
     EXPECT_EQ(after->scene.directionalLights.front()->intensity, 2.0f);
+    EXPECT_EQ(after->scene.directionalLights.front()->color, settings.color);
     EXPECT_TRUE(scene.entitiesWith<DirectionalLightComponent>().empty());
 }
 
@@ -481,6 +500,11 @@ TEST(Scene, PointLightRequestsCapturePositionsWhenScenesAreCollected) {
         .color = {0.25f, 0.5f, 1},
         .intensity = 2.0f,
         .range = 5.0f,
+        .cone = SpotCone{
+            .directionFrom = {0, -2, 0},
+            .innerAngleDegrees = 15,
+            .outerAngleDegrees = 25,
+        },
     };
     const Vec3f movedPosition{3, 2, 1};
     const auto entity = scene.addPointLight(light);
@@ -508,6 +532,7 @@ TEST(Scene, PointLightRequestsCapturePositionsWhenScenesAreCollected) {
     EXPECT_EQ(snapshot.color, light.color);
     EXPECT_EQ(snapshot.intensity, light.intensity);
     EXPECT_EQ(snapshot.range, light.range);
+    EXPECT_EQ(snapshot.cone, light.cone);
 
     const auto removed = RenderRequestBuilder{}.setScene(scene).build();
     ASSERT_TRUE(removed);
@@ -524,6 +549,20 @@ TEST(Scene, PointLightsShareEntityLifetimeAndRejectInvalidEdits) {
     ASSERT_TRUE(entity);
     EXPECT_EQ(scene.entitiesWith<>(), (std::vector{*entity}));
     const auto infinity = std::numeric_limits<f32>::infinity();
+    const SpotCone invalidCones[] = {
+        {.directionFrom = {0, 0, 0}},
+        {.directionFrom = {0, infinity, 0}},
+        {.innerAngleDegrees = -1, .outerAngleDegrees = 20},
+        {.innerAngleDegrees = 20, .outerAngleDegrees = 20},
+        {.innerAngleDegrees = 0, .outerAngleDegrees = 0.001f},
+        {.innerAngleDegrees = 30, .outerAngleDegrees = 91},
+    };
+    for (const auto& cone : invalidCones) {
+        EXPECT_TRUE(
+            hasInvalidArgument(entity->set(PointLightComponent{.cone = cone}))
+        );
+    }
+    EXPECT_FALSE(entity->get<PointLightComponent>().cone);
     EXPECT_TRUE(hasInvalidArgument(
         entity->get<Transform>().withPosition({0, infinity, 0})
     ));

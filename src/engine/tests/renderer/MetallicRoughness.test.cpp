@@ -152,6 +152,7 @@ TEST(MetallicRoughness, RendersDirectLightForOpaqueMaterials) {
         Opt<SpecularEnvironment> reflections;
         SurfaceMapParameters maps{};
         TransformParameters transform{};
+        Vec3f sunlight{1.0f};
     };
     // Expected linear RGB bytes for base color (0.7, 0.3, 0.15).
     const std::array cases{
@@ -393,7 +394,8 @@ TEST(MetallicRoughness, RendersDirectLightForOpaqueMaterials) {
             request.scene.directionalLights.push_back(
                 std::make_shared<const DirectionalLight>(DirectionalLight{
                     .directionTo = sample.directionTo,
-                    .intensity = sample.intensity
+                    .intensity = sample.intensity,
+                    .color = sample.sunlight,
                 })
             );
         }
@@ -525,6 +527,51 @@ TEST(MetallicRoughness, RendersDirectLightForOpaqueMaterials) {
     for (const auto& sample : pointCases) {
         check(sample);
     }
+
+    LightingCase daylight{
+        "double daylight", {0.65f, 1.0f}, ortho, {80, 34, 17}, 1.0f
+    };
+    check(daylight);
+
+    daylight.label = "dusk tint";
+    daylight.sunlight = {1.0f, 0.5f, 0.25f};
+    daylight.rgb = {80, 17, 4};
+    check(daylight);
+
+    auto beam = pointAt("on axis", 1.0f, {39, 8, 17});
+    auto& lamp = beam.pointLights.front();
+    lamp.cone = SpotCone{
+        .directionFrom = {0, 0, -2},
+        .innerAngleDegrees = 10,
+        .outerAngleDegrees = 35,
+    };
+    check(beam);
+
+    // Axis dot product 0.9 lies near the midpoint of the cosine ramp.
+    beam.label = "penumbra";
+    lamp.cone->directionFrom = {std::sqrt(0.19f), 0, -0.9f};
+    beam.rgb = {19, 4, 8};
+    check(beam);
+
+    beam.label = "outside beam";
+    lamp.cone->directionFrom = {1, 0, -1};
+    beam.rgb = {0, 0, 0};
+    check(beam);
+
+    beam.label = "behind source";
+    lamp.cone->directionFrom = {0, 0, 1};
+    check(beam);
+
+    beam.label = "disabled source";
+    lamp.cone->directionFrom = {0, 0, -1};
+    lamp.intensity = 0;
+    check(beam);
+
+    beam.label = "coincident spotlight";
+    lamp.position = Vec3f{0.0f};
+    lamp.intensity = 1;
+    check(beam);
+
     auto mixed = pointAt(
         "first and last lights plus emission", 1.0f, {111, 89, 153}, 0.5f
     );

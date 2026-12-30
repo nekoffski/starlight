@@ -2,6 +2,11 @@ struct ForwardLightingParameters {
     float4 directionToAndIntensity[64];
 };
 
+struct ForwardDirectionalColors {
+    float4 colors[64];
+};
+ConstantBuffer<ForwardDirectionalColors> forwardDirectionalColors;
+
 struct LightCounts {
     uint2 counts;
     uint filterDirectionalShadows;
@@ -20,16 +25,16 @@ float3 normalizeLightingDirection(float3 direction) {
     return normalize(direction / largest);
 }
 
-float forwardLightFactor(float3 worldNormal, float3 worldPosition) {
+float3 forwardLightFactor(float3 worldNormal, float3 worldPosition) {
     float3 normal = normalizeLightingDirection(worldNormal);
-    float lighting = 0.25;
+    float3 lighting = float3(0.25);
     for (uint i = 0; i < forwardLightCounts.counts.x; ++i) {
         float4 light = forwardLighting.directionToAndIntensity[i];
         float diffuse = saturate(dot(normal, light.xyz));
 #ifdef DIRECTIONAL_SHADOWS
         diffuse *= shadowVisibility(worldPosition, i, forwardLightCounts.filterDirectionalShadows != 0);
 #endif
-        lighting += light.w * diffuse;
+        lighting += forwardDirectionalColors.colors[i].rgb * light.w * diffuse;
     }
     return lighting;
 }
