@@ -139,6 +139,11 @@ Result<void> StationDemo::setupRenderPath(
     if (not toneMapping) {
         return Error::unexpected(toneMapping.error());
     }
+    const auto heightFog =
+        assets.loadShader("shaders/postprocess/height_fog.metallib");
+    if (not heightFog) {
+        return Error::unexpected(heightFog.error());
+    }
     const auto bloomExtract =
         assets.loadShader("shaders/postprocess/bloom_extract.metallib");
     if (not bloomExtract) {
@@ -172,6 +177,10 @@ Result<void> StationDemo::setupRenderPath(
     if (not toneMappingHandle) {
         return Error::unexpected(toneMappingHandle.error());
     }
+    const auto heightFogHandle = heightFog->handle();
+    if (not heightFogHandle) {
+        return Error::unexpected(heightFogHandle.error());
+    }
     const auto bloomExtractHandle = bloomExtract->handle();
     if (not bloomExtractHandle) {
         return Error::unexpected(bloomExtractHandle.error());
@@ -198,6 +207,14 @@ Result<void> StationDemo::setupRenderPath(
         .fullscreenTriangle = kc::unwrap(triangle.handle()),
         .exposure = 0.31f,
     };
+    const HeightFogSettings fog{
+        .shader = *heightFogHandle,
+        .color = {0.95f, 1.12f, 1.38f},
+        .density = 0.023f,
+        .baseHeight = 1.8f,
+        .heightFalloff = 0.22f,
+        .maxDistance = 400.0f,
+    };
     const BloomSettings bloom{
         .filters = {.extract = *bloomExtractHandle, .blur = *bloomBlurHandle},
         .strength = 0.18f,
@@ -212,12 +229,16 @@ Result<void> StationDemo::setupRenderPath(
         .filterDirectionalShadows = true,
     };
     ForwardRenderPathBuilder builder;
-    builder.useToneMapping(settings).enableShadows(shadows).enableBloom(bloom);
+    builder.useToneMapping(settings)
+        .enableShadows(shadows)
+        .enableHeightFog(fog)
+        .enableBloom(bloom);
     auto path = builder.build();
     if (not path) {
         return Error::unexpected(path.error());
     }
     m_toneMappingShader = *toneMapping;
+    m_heightFogShader = *heightFog;
     m_bloomExtractShader = *bloomExtract;
     m_bloomBlurShader = *bloomBlur;
     m_materialShader = *material;

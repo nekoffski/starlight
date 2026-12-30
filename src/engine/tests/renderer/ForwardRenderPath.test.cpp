@@ -13,6 +13,7 @@
 #include <limits>
 #include <string_view>
 #include <unordered_map>
+#include <variant>
 
 #include "RecordingDevice.hh"
 #include "starlight/geometry/ProceduralGeometry.hh"
@@ -26,6 +27,7 @@
 #include "starlight/renderer/lighting/ForwardLightingParameters.hh"
 #include "starlight/renderer/lighting/PointShadowParameters.hh"
 #include "starlight/renderer/postprocess/Bloom.hh"
+#include "starlight/renderer/postprocess/HeightFog.hh"
 #include "starlight/renderer/postprocess/ToneMapping.hh"
 #include "starlight/renderer/sky/SkyboxDrawBuilder.hh"
 
@@ -1503,6 +1505,131 @@ TEST(ForwardRenderPathBuilder, ValidatesSettingsOnBuild) {
         builder.disableBloom().useToneMapping({.exposure = 0.0f}).build();
     ASSERT_FALSE(invalidExposure);
     EXPECT_EQ(invalidExposure.error().code(), kc::ErrorCode::invalidArgument);
+}
+
+TEST(ForwardHeightFog, RejectsInvalidSettingsAndUnsupportedViews) {
+    using namespace sl;
+    ForwardRenderPathBuilder builder;
+    const HeightFogSettings fog{.shader = {4}, .density = 0.1f};
+    const auto direct = builder.enableHeightFog(fog).build();
+    ASSERT_FALSE(direct);
+    EXPECT_EQ(direct.error().code(), kc::ErrorCode::invalidArgument);
+
+    builder.useToneMapping({.shader = {2}, .fullscreenTriangle = {3}});
+    constexpr auto infinity = std::numeric_limits<f32>::infinity();
+    for (const auto& invalid : {
+             HeightFogSettings{},
+             HeightFogSettings{.shader = {4}, .color = {-1, 0, 0}},
+             HeightFogSettings{.shader = {4}, .density = -1},
+             HeightFogSettings{.shader = {4}, .baseHeight = infinity},
+             HeightFogSettings{.shader = {4}, .heightFalloff = -1},
+             HeightFogSettings{.shader = {4}, .maxDistance = 0},
+             HeightFogSettings{
+                 .shader = {4}, .density = std::numeric_limits<f32>::max()
+             },
+         }) {
+        const auto path = builder.enableHeightFog(invalid).build();
+        ASSERT_FALSE(path);
+        EXPECT_EQ(path.error().code(), kc::ErrorCode::invalidArgument);
+    }
+
+    const auto path = builder.enableHeightFog(fog).build();
+    ASSERT_TRUE(path);
+    RenderRequest request{.views = {{.target = {0}, .drawableSize = {3, 5}}}};
+    auto& camera = request.views.front().camera;
+    const auto rejectsView = [&] {
+        const auto frame = (*path)->prepare(request, {});
+        ASSERT_FALSE(frame);
+        EXPECT_EQ(frame.error().code(), kc::ErrorCode::invalidArgument);
+    };
+    rejectsView();
+    camera = CameraMatrices{};
+    rejectsView();
+    camera->viewToClip = glm::perspectiveRH_ZO(1.0f, 1.0f, 0.1f, 50.0f);
+    camera->worldToView = Mat4f{0.0f};
+    rejectsView();
+}
+
+TEST(ForwardHeightFog, SharesStoredDepthAndFeedsBloomAndToneMapping) {
+    using namespace sl;
+    ForwardRenderPathBuilder builder;
+    builder.useToneMapping({.shader = {2}, .fullscreenTriangle = {3}});
+    const auto zero = builder.enableHeightFog({.shader = {4}}).build();
+    ASSERT_TRUE(zero);
+    const auto fog =
+        builder.enableHeightFog({.shader = {4}, .density = 0.1f}).build();
+    ASSERT_TRUE(fog);
+    const auto disabled = builder.disableHeightFog().build();
+    ASSERT_TRUE(disabled);
+    RenderRequest request{.views = {{.target = {0}, .drawableSize = {3, 5}}}};
+    for (const auto& path : {*zero, *disabled}) {
+        const auto frame = path->prepare(request, {});
+        ASSERT_TRUE(frame);
+        ASSERT_EQ(frame->passes.size(), 2);
+        EXPECT_EQ(
+            frame->passes.front().description.depthAttachment.value().storeOp,
+            StoreOp::discard
+        );
+    }
+
+    const auto bloom =
+        builder.enableHeightFog({.shader = {4}, .density = 0.1f})
+            .enableBloom({.filters = {.extract = {5}, .blur = {6}}})
+            .build();
+    ASSERT_TRUE(bloom);
+    request.views.front().camera = CameraMatrices{
+        .viewToClip = glm::perspectiveRH_ZO(1.0f, 1.0f, 0.1f, 50.0f),
+    };
+    const auto colorOutput = [](const FramePassDescription& pass) {
+        return std::get<FrameColorId>(pass.colorAttachments.at(0).target);
+    };
+    for (const auto& path : {*fog, *bloom}) {
+        const bool usesBloom = path == *bloom;
+        SCOPED_TRACE(usesBloom);
+        const auto frame = path->prepare(request, {});
+        ASSERT_TRUE(frame) << frame.error().message();
+        ASSERT_EQ(frame->passes.size(), usesBloom ? 6 : 3);
+        const auto& scene = frame->passes.front().description;
+        ASSERT_TRUE(scene.depthAttachment);
+        EXPECT_EQ(scene.depthAttachment->storeOp, StoreOp::store);
+        const auto depth = std::get<Depth2D>(scene.depthAttachment->target).id;
+
+        const auto sceneColor = colorOutput(scene);
+        const auto& pass = frame->passes.at(1).description;
+        EXPECT_EQ(pass.frameDepthReads.at(0).id, depth);
+        EXPECT_EQ(pass.frameColorReads.at(0).id, sceneColor);
+        const auto foggedColor = colorOutput(pass);
+        EXPECT_EQ(
+            frame->colorTextures.at(foggedColor.value),
+            frame->colorTextures.at(sceneColor.value)
+        );
+
+        const auto& reads = frame->passes.back().description.frameColorReads;
+        ASSERT_EQ(reads.size(), 2);
+        EXPECT_EQ(reads.front().id, foggedColor);
+        if (usesBloom) {
+            const auto& extract = frame->passes.at(2).description;
+            const auto& finalBlur =
+                frame->passes.at(frame->passes.size() - 2).description;
+            EXPECT_EQ(extract.frameColorReads.at(0).id, foggedColor);
+            EXPECT_EQ(reads.back().id, colorOutput(finalBlur));
+        } else {
+            EXPECT_EQ(reads.back().id, foggedColor);
+        }
+    }
+
+    request.boundingBoxes = {
+        .primitive = {7},
+        .shader = {8},
+        .boxes = {{.center = {}, .halfExtents = Vec3f{0.5f}, .color = Vec4f{1}}}
+    };
+    const auto overlay = (*fog)->prepare(request, {});
+    ASSERT_TRUE(overlay) << overlay.error().message();
+    const auto& passes = overlay->passes;
+    EXPECT_EQ(
+        passes.back().description.frameDepthReads.at(0).id,
+        passes.at(1).description.frameDepthReads.at(0).id
+    );
 }
 
 TEST(ForwardRenderPathBuilder, BloomToggleKeepsExistingPathsAndShader) {

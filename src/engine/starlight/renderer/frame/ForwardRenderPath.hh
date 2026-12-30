@@ -5,6 +5,7 @@
 #include "RenderPath.hh"
 #include "starlight/renderer/lighting/ForwardLighting.hh"
 #include "starlight/renderer/postprocess/Bloom.hh"
+#include "starlight/renderer/postprocess/HeightFog.hh"
 #include "starlight/renderer/postprocess/ToneMapping.hh"
 
 namespace sl {
@@ -30,6 +31,7 @@ class ForwardRenderPath final : public RenderPath {
     ForwardLightingMode m_lighting;
     std::variant<SurfaceOutput, ToneMappedOutput> m_output;
     BloomMode m_bloom;
+    Opt<HeightFogSettings> m_heightFog;
 };
 
 class ForwardRenderPathBuilder {
@@ -44,6 +46,10 @@ class ForwardRenderPathBuilder {
     ForwardRenderPathBuilder& disableShadows();
     ForwardRenderPathBuilder& enableBloom(const BloomSettings& settings);
     ForwardRenderPathBuilder& disableBloom();
+    ForwardRenderPathBuilder& enableHeightFog(
+        const HeightFogSettings& settings
+    );
+    ForwardRenderPathBuilder& disableHeightFog();
 
     // Each successful build shares an immutable snapshot of the configuration.
     Result<std::shared_ptr<const ForwardRenderPath>> build() const;

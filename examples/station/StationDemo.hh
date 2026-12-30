@@ -41,6 +41,7 @@ class StationDemo {
     f32 m_beaconSeconds{0.0f};
 
     ShaderRef m_toneMappingShader;
+    ShaderRef m_heightFogShader;
     ShaderRef m_bloomExtractShader;
     ShaderRef m_bloomBlurShader;
     ShaderRef m_materialShader;

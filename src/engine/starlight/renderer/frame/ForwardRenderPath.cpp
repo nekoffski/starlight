@@ -119,7 +119,7 @@ struct HdrScene {
 
 Result<HdrScene> prepareHdrScene(
     FramePlan&& frame, RenderView&& view, ForwardViewLighting&& lighting,
-    const SceneViewInputs& inputs, bool showBoxes
+    const SceneViewInputs& inputs, bool storeDepth
 ) {
     const auto surface = view.target;
     const auto size = view.drawableSize;
@@ -139,10 +139,9 @@ Result<HdrScene> prepareHdrScene(
             .loadOp = LoadOp::clear,
             .clearColor = inputs.clearColor,
         }},
-        // The overlay samples scene depth after tone mapping.
         .depthAttachment = PassDepth{
             .target = Depth2D{sceneDepth},
-            .storeOp = showBoxes ? StoreOp::store : StoreOp::discard
+            .storeOp = storeDepth ? StoreOp::store : StoreOp::discard
         },
     };
     auto scene = appendScenePass(
@@ -163,9 +162,29 @@ Result<HdrScene> prepareHdrScene(
 
 Result<FramePlan> finishHdrView(
     HdrScene&& scene, const ToneMappingSettings& toneMapping,
-    const BloomMode& bloomMode
+    const BloomMode& bloomMode, const HeightFogSettings* fog,
+    const Opt<CameraMatrices>& camera
 ) {
     auto& frame = scene.frame;
+    if (fog) {
+        if (not camera) {
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument, "Height fog requires a camera"
+            );
+        }
+        const HeightFog::Inputs inputs{
+            .color = scene.color,
+            .depth = scene.depth,
+            .camera = *camera,
+            .fullscreenTriangle = toneMapping.fullscreenTriangle,
+        };
+        const auto fogged = HeightFog::append(frame, inputs, *fog);
+        if (not fogged) {
+            return Error::unexpected(fogged.error());
+        }
+        scene.color = *fogged;
+    }
+
     // Bind both shader inputs using the single scene texture when bloom is off.
     ToneMapping::Inputs compositeInputs{
         .destination = scene.surface,
@@ -312,16 +331,21 @@ Result<FramePlan> ForwardRenderPath::prepare(
         .camera = view.camera,
         .drawableSize = view.drawableSize
     };
+
+    const auto* fog =
+        m_heightFog && m_heightFog->density > 0.0f ? &*m_heightFog : nullptr;
     auto scene = prepareHdrScene(
         std::move(frame), std::move(request.views.front()),
-        std::move(lighting->views.front()), inputs, showBoxes
+        std::move(lighting->views.front()), inputs, showBoxes || fog
     );
     if (not scene) {
         return Error::unexpected(scene.error());
     }
 
     const auto sceneDepth = scene->depth;
-    auto finished = finishHdrView(std::move(*scene), output->settings, m_bloom);
+    auto finished = finishHdrView(
+        std::move(*scene), output->settings, m_bloom, fog, overlayView.camera
+    );
     if (not finished) {
         return finished;
     }
@@ -370,6 +394,18 @@ ForwardRenderPathBuilder& ForwardRenderPathBuilder::disableBloom() {
     return *this;
 }
 
+ForwardRenderPathBuilder& ForwardRenderPathBuilder::enableHeightFog(
+    const HeightFogSettings& settings
+) {
+    m_path.m_heightFog = settings;
+    return *this;
+}
+
+ForwardRenderPathBuilder& ForwardRenderPathBuilder::disableHeightFog() {
+    m_path.m_heightFog.reset();
+    return *this;
+}
+
 Result<std::shared_ptr<const ForwardRenderPath>>
 ForwardRenderPathBuilder::build() const {
     const auto* output =
@@ -381,6 +417,17 @@ ForwardRenderPathBuilder::build() const {
             );
         }
         if (const auto r = Bloom::validateStrength(bloom->strength); not r) {
+            return Error::unexpected(r.error());
+        }
+    }
+    if (m_path.m_heightFog) {
+        if (not output) {
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument,
+                "Height fog requires tone mapping"
+            );
+        }
+        if (const auto r = m_path.m_heightFog->validate(); not r) {
             return Error::unexpected(r.error());
         }
     }
