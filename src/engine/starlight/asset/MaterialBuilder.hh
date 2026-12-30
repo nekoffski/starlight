@@ -30,12 +30,27 @@ class MaterialBuilder {
         TextureRef texture, SamplerRef sampler
     );
 
+    MaterialBuilder& withNormalTexture(
+        TextureRef texture, SamplerRef sampler, f32 scale = 1.0f
+    );
+    MaterialBuilder& withMetallicRoughnessTexture(
+        TextureRef texture, SamplerRef sampler
+    );
+    MaterialBuilder& withEmissiveTexture(
+        TextureRef texture, SamplerRef sampler
+    );
+
     MaterialBuilder& withBaseColor(Vec4f color);
     MaterialBuilder& withShadowCasting(bool enabled = true);
 
     Result<MaterialRef> build() const;
 
    private:
+    MaterialBuilder& withTexture(
+        Str name, TextureRef texture, SamplerRef sampler
+    );
+
+    f32 m_normalScale{1.0f};
     MaterialDescription m_description;
 };
 

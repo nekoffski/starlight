@@ -1,3 +1,4 @@
+#define TANGENT_FRAME
 #include "../textured.slangh"
 #include "forward_lighting.slangh"
 #include "forward_point_light.slangh"
@@ -131,7 +132,7 @@ float3 environmentResponse(float3 f0, float roughness, float noV) {
     return max(f0 * response.x + response.y, float3(0.0));
 }
 
-float3 evaluateSpecularEnvironment(float3 normal, float3 toView, float3 color) {
+float3 evaluateSpecularEnvironment(float3 normal, float3 toView, float3 color, float roughness, float metallic) {
     float noV = saturate(dot(normal, toView));
     if (specularEnvironment.enabled == 0 || noV <= 0.0) {
         return float3(0.0);
@@ -139,7 +140,7 @@ float3 evaluateSpecularEnvironment(float3 normal, float3 toView, float3 color) {
 
     float3 reflected = reflect(-toView, normal);
     float3 worldRay = mul(reflected, (float3x3)view.worldToView);
-    float roughness = saturate(surface.perceptualRoughness);
+    roughness = saturate(roughness);
     uint edge, height, levels;
     uint index = specularEnvironment.textureIndex;
     reflections.cubes[index].GetDimensions(0, edge, height, levels);
@@ -147,15 +148,57 @@ float3 evaluateSpecularEnvironment(float3 normal, float3 toView, float3 color) {
     float3 radiance = reflections.cubes[index].SampleLevel(
         resources.samplers[specularEnvironment.samplerIndex], worldRay, lod
     ).rgb;
-    float3 f0 = lerp(float3(dielectricReflectance), color, saturate(surface.metallic));
+    float3 f0 = lerp(float3(dielectricReflectance), color, saturate(metallic));
     return radiance * environmentResponse(f0, roughness, noV);
+}
+
+struct SurfaceMapParameters {
+    float normalScale;
+    uint hasNormal;
+    uint hasMetallicRoughness;
+    uint hasEmissive;
+};
+ConstantBuffer<SurfaceMapParameters> surfaceMaps;
+ConstantBuffer<DrawParameters> metallicRoughnessMap;
+ConstantBuffer<DrawParameters> emissiveMap;
+ConstantBuffer<DrawParameters> normalMap;
+
+float3 sampleSurfaceNormal(VertexOutput input) {
+    float3 n = normalizeLightingDirection(input.worldNormal);
+    if (surfaceMaps.hasNormal != 0 && surfaceMaps.normalScale != 0.0) {
+        float3 t = input.worldTangent.xyz;
+        t = normalizeLightingDirection(t - n * dot(t, n));
+        float3 b = cross(n, t) * sign(input.worldTangent.w);
+        float3 sample = resources.textures[normalMap.textureIndex].Sample(
+            resources.samplers[normalMap.samplerIndex], input.uv).xyz * 2.0 - 1.0;
+        sample.xy *= surfaceMaps.normalScale;
+        float3 mapped = normalizeLightingDirection(t * sample.x + b * sample.y + n * sample.z);
+        if (any(b != 0.0) && any(mapped != 0.0)) {
+            return mapped;
+        }
+    }
+    return n;
 }
 
 float3 shadeMetallicRoughness(
     VertexOutput input, float3 color
 ) {
+    float roughness = surface.perceptualRoughness;
+    float metallic = surface.metallic;
+    if (surfaceMaps.hasMetallicRoughness != 0) {
+        float2 packed = resources.textures[metallicRoughnessMap.textureIndex].Sample(
+            resources.samplers[metallicRoughnessMap.samplerIndex], input.uv).gb;
+        roughness *= packed.x;
+        metallic *= packed.y;
+    }
+    float3 emission = surface.emissiveRadiance.rgb;
+    if (surfaceMaps.hasEmissive != 0) {
+        emission *= resources.textures[emissiveMap.textureIndex].Sample(
+            resources.samplers[emissiveMap.samplerIndex], input.uv).rgb;
+    }
+    float3 worldNormal = sampleSurfaceNormal(input);
     float3 normal = normalizeLightingDirection(
-        mul(view.worldToView, float4(input.worldNormal, 0.0)).xyz
+        mul(view.worldToView, float4(worldNormal, 0.0)).xyz
     );
     float3 toView = viewDirection(input.worldPosition);
     float3 direct = float3(0.0);
@@ -174,7 +217,7 @@ float3 shadeMetallicRoughness(
             );
             float3 response = evaluateMetallicRoughness(
                 normal, toLight, toView, color,
-                surface.perceptualRoughness, surface.metallic
+                roughness, metallic
             );
             direct += response * directional.w * directionalVisibility;
         }
@@ -197,16 +240,16 @@ float3 shadeMetallicRoughness(
                 );
                 float3 response = evaluateMetallicRoughness(
                     normal, toLight, toView, color,
-                    surface.perceptualRoughness, surface.metallic
+                    roughness, metallic
                 );
                 direct += response * pointColor.rgb * pointColor.w * attenuation * pointVisibility;
             }
         }
     }
     float3 indirectDiffuse = evaluateDiffuseEnvironment(
-        normalizeLightingDirection(input.worldNormal),
-        color * (1.0 - saturate(surface.metallic))
+        worldNormal,
+        color * (1.0 - saturate(metallic))
     );
-    float3 indirectSpecular = evaluateSpecularEnvironment(normal, toView, color);
-    return direct + indirectDiffuse + indirectSpecular + surface.emissiveRadiance.rgb;
+    float3 indirectSpecular = evaluateSpecularEnvironment(normal, toView, color, roughness, metallic);
+    return direct + indirectDiffuse + indirectSpecular + emission;
 }

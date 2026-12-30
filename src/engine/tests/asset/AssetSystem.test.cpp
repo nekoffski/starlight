@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <chrono>
 #include <cstddef>
@@ -15,6 +16,7 @@
 #include <latch>
 #include <limits>
 #include <new>
+#include <span>
 #include <thread>
 #include <type_traits>
 #include <variant>
@@ -24,6 +26,7 @@
 #include "starlight/asset/MaterialBuilder.hh"
 #include "starlight/asset/loaders/GltfFiles.hh"
 #include "starlight/asset/loaders/GltfLoader.hh"
+#include "starlight/asset/loaders/GltfTangents.hh"
 #include "starlight/asset/loaders/ImageLoader.hh"
 #include "starlight/geometry/GeometryDataBuilder.hh"
 #include "starlight/geometry/ProceduralGeometry.hh"
@@ -973,8 +976,72 @@ TEST_F(Assets, CreatesASingleRootModelFromPublishedGeometryAndMaterial) {
     EXPECT_FALSE(part.indexRange);
 }
 
+TEST(GltfTangents, SplitsMirroredCornersAndRespectsExpandedBudget) {
+    const Vec3f n{0, 0, 1};
+    const std::array<Vertex3, 4> vertices{{
+        {{0, 0, 0}, n, {0, 0}},
+        {{1, 0, 0}, n, {1, 0}},
+        {{0, 1, 0}, n, {0, 1}},
+        {{-1, 0, 0}, n, {1, 0}},
+    }};
+    const std::array<u32, 6> triangles{0, 1, 2, 0, 2, 3};
+    constexpr auto bytes = 6 * sizeof(Vertex3) + sizeof(triangles);
+    const auto geometry = GltfTangents::generate(vertices, triangles, bytes);
+    ASSERT_TRUE(geometry);
+    ASSERT_EQ(geometry->vertexCount, 6);
+    std::array<Vertex3, 6> output;
+    ASSERT_GE(geometry->vertexData.size(), sizeof(output));
+    std::memcpy(output.data(), geometry->vertexData.data(), sizeof(output));
+    EXPECT_EQ(output[0].tangent, Vec4f(1, 0, 0, 1));
+    EXPECT_EQ(output[3].tangent, Vec4f(-1, 0, 0, -1));
+
+    const auto overBudget =
+        GltfTangents::generate(vertices, triangles, bytes - 1);
+    ASSERT_FALSE(overBudget);
+    EXPECT_EQ(overBudget.error().code(), kc::ErrorCode::invalidArgument);
+
+    auto collapsed = vertices;
+    for (auto& vertex : collapsed) {
+        vertex.texCoord = Vec2f{0};
+    }
+    const auto flat = GltfTangents::generate(collapsed, triangles, bytes);
+    ASSERT_TRUE(flat);
+    Vertex3 fallback;
+    ASSERT_GE(flat->vertexData.size(), sizeof(fallback));
+    std::memcpy(&fallback, flat->vertexData.data(), sizeof(fallback));
+    EXPECT_EQ(fallback.tangent, Vec4f(0.0f));
+}
+
 class GlbModels : public Assets {
    protected:
+    void writeMappedShader() {
+        auto reflection = kc::Json::parse(R"({
+            "entryPoints": [{"stage":"vertex","name":"vertexMain","parameters":[]}],
+            "globalScope":{"parameters":[]}
+        })");
+
+        auto& blocks = reflection["globalScope"]["parameters"];
+        for (const auto* name :
+             {"surfaceMaps", "normalMap", "metallicRoughnessMap",
+              "emissiveMap"}) {
+            auto uniform = kc::Json::parse(R"({
+                "type":{"kind":"constantBuffer","elementVarLayout":{"type":{
+                    "sizes":[{"kind":"uniform","value":16}],"fields":[]
+                }}}
+            })");
+            uniform["name"] = name;
+            uniform["binding"]["index"] = blocks.size();
+            blocks.push_back(std::move(uniform));
+        }
+
+        ASSERT_TRUE(
+            kc::FileSystem{}.writeFile(
+                kc::Path::join(cfg.paths.assets, "shader.bin.json"),
+                reflection.dump()
+            )
+        );
+    }
+
     static kc::Json document() {
         return kc::Json::parse(R"({
             "asset": {"version": "2.0"},
@@ -1119,11 +1186,49 @@ class GlbModels : public Assets {
         return doc;
     }
 
-    void writeTexturedGlb(const kc::Json& doc) {
+    static Bytes embeddedImages() {
         Bytes images(test::baseColorPng.begin(), test::baseColorPng.end());
         images.resize((images.size() + 3) & ~u64{3});
         images.append_range(test::baseColorJpeg);
-        writeGlb(doc, 0, false, images);
+        return images;
+    }
+
+    void writeTexturedGlb(const kc::Json& doc) {
+        writeGlb(doc, 0, false, embeddedImages());
+    }
+
+    void writeGlbWithTangents(const Str& accessorType) {
+        auto doc = texturedDocument();
+        doc["materials"][0]["normalTexture"] = {{"index", 1}};
+        auto payload = embeddedImages();
+        payload.resize((payload.size() + 3) & ~u64{3});
+
+        const auto offset = geometryBytes().size() + payload.size();
+        const std::array<Vec4f, 3> authoredTangents{
+            Vec4f{0, 1, 0, -1}, Vec4f{0, 1, 0, -1}, Vec4f{0, 1, 0, -1}
+        };
+        const auto bytes = std::as_bytes(std::span{authoredTangents});
+        payload.resize(payload.size() + bytes.size());
+        std::memcpy(
+            payload.data() + payload.size() - bytes.size(), bytes.data(),
+            bytes.size()
+        );
+
+        doc["buffers"][0]["byteLength"] = offset + bytes.size();
+        doc["bufferViews"].push_back(
+            {{"buffer", 0},
+             {"byteOffset", offset},
+             {"byteLength", bytes.size()}}
+        );
+        doc["accessors"].push_back(
+            {{"bufferView", 5},
+             {"componentType", 5126},
+             {"type", accessorType},
+             {"count", 3}}
+        );
+        doc["meshes"][0]["primitives"][0]["attributes"]["TANGENT"] = 4;
+
+        writeGlb(doc, 0, false, payload);
     }
 
     Result<MaterialRef> makeMaterial() {
@@ -2045,7 +2150,7 @@ TEST_F(GlbModels, RejectsUnsupportedAuthoredMaterialsBeforeUploading) {
         R"({"alphaMode":"BLEND"})",
         R"({"alphaMode":"MASK"})",
         R"({"doubleSided":true})",
-        R"({"emissiveFactor":[0.5,0,0]})",
+        R"({"emissiveFactor":[1.1,0,0]})",
         R"({"pbrMetallicRoughness":{"baseColorTexture":{"index":0}}})",
         R"({"pbrMetallicRoughness":{"metallicRoughnessTexture":{"index":0}}})",
         R"({"normalTexture":{"index":0}})",
@@ -2080,6 +2185,86 @@ TEST_F(GlbModels, RejectsUnsupportedAuthoredMaterialsBeforeUploading) {
     const auto overrideMaterial = makeMaterial();
     ASSERT_TRUE(overrideMaterial);
     EXPECT_TRUE(assets->loadModel("model.glb", *overrideMaterial));
+}
+
+TEST_F(
+    GlbModels, ImportsSurfaceMapsWithRoleSpecificFormatsAndGeneratedTangents
+) {
+    auto doc = texturedDocument();
+    auto& material = doc["materials"][0];
+    material["normalTexture"] = {{"index", 1}, {"scale", 0.35}};
+    material["pbrMetallicRoughness"]["metallicRoughnessTexture"] = {
+        {"index", 0}
+    };
+    material["emissiveTexture"] = {{"index", 0}};
+    material["emissiveFactor"] = {0.5, 0.25, 1.0};
+    // Match the fixture's +Z normals with counterclockwise winding.
+    doc["meshes"][0]["primitives"][0].erase("indices");
+    writeTexturedGlb(doc);
+    const kc::Path path{(directory / "model.glb").string()};
+    const auto model = GltfLoader::load(path, GltfMaterialMode::authored);
+    ASSERT_TRUE(model) << model.error().message();
+    const auto& maps = model->materials.entries.front();
+    ASSERT_TRUE(
+        maps.normalMap && maps.metallicRoughnessMap && maps.emissiveMap
+    );
+    EXPECT_FLOAT_EQ(maps.normalScale, 0.35f);
+    EXPECT_EQ(maps.emissive, Vec3f(0.5f, 0.25f, 1.0f));
+    EXPECT_EQ(maps.baseColorMap.texture, maps.emissiveMap->texture);
+    EXPECT_EQ(maps.normalMap->texture, maps.metallicRoughnessMap->texture);
+    EXPECT_NE(maps.normalMap->sampler, maps.metallicRoughnessMap->sampler);
+    const auto& images = model->materials.textures;
+    EXPECT_EQ(
+        images.at(maps.normalMap->texture).format, TextureFormat::rgba8unorm
+    );
+    EXPECT_EQ(
+        images.at(maps.emissiveMap->texture).format,
+        TextureFormat::rgba8unormSrgb
+    );
+    const auto& geometry = model->meshes.front().primitives.front().geometry;
+    Vertex3 vertex;
+    ASSERT_GE(geometry.vertexData.size(), sizeof(vertex));
+    std::memcpy(&vertex, geometry.vertexData.data(), sizeof(vertex));
+    EXPECT_EQ(vertex.tangent, Vec4f(1, 0, 0, 1));
+}
+
+TEST_F(GlbModels, PreservesAuthoredTangentDirectionAndHandedness) {
+    writeGlbWithTangents("VEC4");
+
+    const kc::Path path{(directory / "model.glb").string()};
+    const auto authored = GltfLoader::load(path, GltfMaterialMode::authored);
+    ASSERT_TRUE(authored) << authored.error().message();
+    const auto& data =
+        authored->meshes.front().primitives.front().geometry.vertexData;
+    Vertex3 vertex;
+    ASSERT_GE(data.size(), sizeof(vertex));
+    std::memcpy(&vertex, data.data(), sizeof(vertex));
+    EXPECT_EQ(vertex.tangent, Vec4f(0, 1, 0, -1));
+}
+
+TEST_F(GlbModels, RejectsTangentsWithoutHandedness) {
+    writeGlbWithTangents("VEC3");
+
+    const kc::Path path{(directory / "model.glb").string()};
+    const auto invalid = GltfLoader::load(path, GltfMaterialMode::authored);
+    ASSERT_FALSE(invalid);
+    EXPECT_EQ(invalid.error().code(), kc::ErrorCode::invalidArgument);
+}
+
+TEST_F(GlbModels, RequiresUvsOnEveryPrimitiveSharingANormalMap) {
+    auto doc = texturedDocument();
+    doc["materials"][0]["normalTexture"] = {{"index", 1}};
+    auto& second = doc["meshes"][0]["primitives"][1];
+    second["material"] = 0;
+    second["attributes"].erase("TEXCOORD_0");
+    writeTexturedGlb(doc);
+
+    const kc::Path path{(directory / "model.glb").string()};
+    const auto invalid = GltfLoader::load(path, GltfMaterialMode::authored);
+    ASSERT_FALSE(invalid);
+    EXPECT_EQ(invalid.error().code(), kc::ErrorCode::invalidArgument);
+    EXPECT_NE(invalid.error().message().find("TEXCOORD_0"), Str::npos);
+    EXPECT_TRUE(GltfLoader::load(path, GltfMaterialMode::override));
 }
 
 TEST_F(GlbModels, SharesEmbeddedImagesAndEffectiveSamplers) {
@@ -2164,16 +2349,16 @@ TEST_F(GlbModels, RejectsInvalidEmbeddedBaseColorBeforeUploading) {
 
     doc = texturedDocument();
     doc["samplers"][0]["magFilter"] = 9729;
-    check(doc, "Unsupported glTF base-color sampler");
+    check(doc, "Unsupported glTF material sampler");
 
     doc = texturedDocument();
     doc["samplers"][0]["wrapT"] = 10497;
-    check(doc, "Unsupported glTF base-color sampler");
+    check(doc, "Unsupported glTF material sampler");
 
     doc = texturedDocument();
     doc["samplers"][0]["wrapS"] = 33648;
     doc["samplers"][0]["wrapT"] = 33648;
-    check(doc, "Unsupported glTF base-color sampler");
+    check(doc, "Unsupported glTF material sampler");
 
     EXPECT_EQ(device.bufferAttempts, 0);
     EXPECT_TRUE(device.textures.empty());
@@ -2254,8 +2439,14 @@ TEST_F(GltfSidecars, CollectsEverySourceOnceAndRejectsTraversal) {
 }
 
 TEST_F(GltfSidecars, MatchesGlbWhenLoadedFromNestedDirectory) {
-    writeTexturedGlb(texturedDocument());
-    writeDocument(separateDocument());
+    auto binaryDoc = texturedDocument();
+    auto sidecarDoc = separateDocument();
+    for (auto* doc : {&binaryDoc, &sidecarDoc}) {
+        (*doc)["materials"][0]["emissiveTexture"] = {{"index", 2}};
+        (*doc)["materials"][0]["emissiveFactor"] = {0.5, 0.25, 1.0};
+    }
+    writeTexturedGlb(binaryDoc);
+    writeDocument(sidecarDoc);
     writeSidecars();
 
     const auto binary = GltfLoader::load(
@@ -2301,15 +2492,44 @@ TEST_F(GltfSidecars, MatchesGlbWhenLoadedFromNestedDirectory) {
         EXPECT_EQ(actualImages[i].pixels, expectedImages[i].pixels);
     }
 
+    writeMappedShader();
     const auto shader = assets->loadShader("shader.bin");
     ASSERT_TRUE(shader);
     publish();
-    const auto model = assets->loadModel(modelPath, *shader);
+    auto model = assets->loadModel(modelPath, *shader);
     ASSERT_TRUE(model) << model.error().message();
     EXPECT_EQ((*model)->nodes()[1].mesh, (*model)->nodes()[2].mesh);
+    const auto& parameters =
+        (*model)->nodes()[1].mesh->parts().front().material->parameters();
+    ASSERT_EQ(parameters.resources.textures.size(), 2);
+    const auto block = std::ranges::find(
+        parameters.blocks, "surfaceMaps", &ShaderParameterBlock::name
+    );
+    ASSERT_NE(block, parameters.blocks.end());
+    SurfaceMapParameters maps;
+    ASSERT_EQ(block->bytes.size(), sizeof(maps));
+    std::memcpy(&maps, block->bytes.data(), sizeof(maps));
+    EXPECT_EQ(maps.hasEmissive, 1u);
+    EXPECT_EQ(maps.hasNormal, 0u);
     EXPECT_EQ(device.buffers.size(), 8);
     EXPECT_EQ(device.textures.size(), 3);
     EXPECT_EQ(device.samplers.size(), 2);
+
+    RenderRequestBuilder builder;
+    builder.addModel({.model = *model});
+    model->reset();
+    ASSERT_TRUE(assets->waitForPending());
+    const auto request = builder.build();
+    ASSERT_TRUE(request) << request.error().message();
+    ASSERT_FALSE(request->scene.drawGroups.empty());
+    const auto& sampled = request->scene.drawGroups.front().sampledResources;
+    EXPECT_EQ(sampled.textures, parameters.resources.textures);
+    ASSERT_EQ(sampled.samplers.size(), 1);
+    EXPECT_EQ(sampled.samplers.front(), parameters.resources.samplers.front());
+    for (const auto handle : sampled.textures) {
+        EXPECT_TRUE(device.textures.contains(handle));
+        EXPECT_TRUE(std::ranges::contains(request->resources.textures, handle));
+    }
 }
 
 TEST_F(GltfSidecars, RejectsInvalidUrisBeforeUploading) {
@@ -2437,10 +2657,14 @@ TEST_F(GlbModels, LoadsGuidWithBundledShaderAndRetriesFailedUpload) {
 }
 
 TEST_F(GlbModels, RetiresResourcesWhenAuthoredMaterialUploadsFail) {
+    writeMappedShader();
     const auto shader = assets->loadShader("shader.bin");
     ASSERT_TRUE(shader);
     publish();
-    writeTexturedGlb(texturedDocument());
+    auto doc = texturedDocument();
+    doc["materials"][0]["emissiveTexture"] = {{"index", 2}};
+    doc["materials"][0]["emissiveFactor"] = {0.5, 0.25, 1.0};
+    writeTexturedGlb(doc);
 
     for (const bool failTexture : {true, false}) {
         device.failTextureCreation = failTexture;

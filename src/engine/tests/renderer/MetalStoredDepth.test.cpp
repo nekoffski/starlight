@@ -1178,6 +1178,21 @@ TEST_P(ShadowReceivers, ForwardShadowsFollowMovingCasters) {
         if (usesMetallicRoughness && shader == lit) {
             item.parameters.push_back(
                 ShaderParameterBlock::fromValue(
+                    "surfaceMaps", SurfaceMapParameters{.hasEmissive = 1}
+                )
+            );
+            for (const auto* name : {"normalMap", "metallicRoughnessMap"}) {
+                item.parameters.push_back(
+                    ShaderParameterBlock::fromValue(name, Vec4u{})
+                );
+            }
+            item.parameters.push_back(
+                ShaderParameterBlock::fromValue(
+                    "emissiveMap", Vec4u{white->id, sampler->id, 0, 0}
+                )
+            );
+            item.parameters.push_back(
+                ShaderParameterBlock::fromValue(
                     Str{MetallicRoughnessParameters::blockName},
                     MetallicRoughnessParameters{
                         .perceptualRoughness = 0.65f,

@@ -9,6 +9,15 @@
 
 namespace sl {
 
+struct SurfaceMapParameters {
+    f32 normalScale{1.0f};
+    u32 hasNormal{0};
+    u32 hasMetallicRoughness{0};
+    u32 hasEmissive{0};
+};
+
+static_assert(sizeof(SurfaceMapParameters) == 16);
+
 struct MetallicRoughnessParameters {
     static constexpr std::string_view blockName = "surface";
 

@@ -69,20 +69,34 @@ Result<std::vector<MaterialRef>> publishModelMaterials(
         const MetallicRoughnessParameters surface{
             .perceptualRoughness = description.roughness,
             .metallic = description.metallic,
+            .emissiveRadiance = description.emissive,
         };
-        auto material =
-            MaterialBuilder{}
-                .withShader(shader)
-                .withBaseColorTexture(
-                    textures[description.textureSlot],
-                    samplers[description.samplerSlot]
-                )
-                .withBaseColor(description.baseColor)
-                .addParameter(
-                    Str{MetallicRoughnessParameters::blockName}, surface
-                )
-                .withShadowCasting()
-                .build();
+        MaterialBuilder builder;
+        builder.withShader(shader)
+            .withBaseColorTexture(
+                textures[description.baseColorMap.texture],
+                samplers[description.baseColorMap.sampler]
+            )
+            .withBaseColor(description.baseColor)
+            .addParameter(Str{MetallicRoughnessParameters::blockName}, surface)
+            .withShadowCasting();
+        if (const auto& map = description.normalMap) {
+            builder.withNormalTexture(
+                textures[map->texture], samplers[map->sampler],
+                description.normalScale
+            );
+        }
+        if (const auto& map = description.metallicRoughnessMap) {
+            builder.withMetallicRoughnessTexture(
+                textures[map->texture], samplers[map->sampler]
+            );
+        }
+        if (const auto& map = description.emissiveMap) {
+            builder.withEmissiveTexture(
+                textures[map->texture], samplers[map->sampler]
+            );
+        }
+        auto material = builder.build();
         if (not material) {
             return Error::unexpected(material.error());
         }

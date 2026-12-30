@@ -11,6 +11,8 @@ Adapted for Starlight with linear filtering and scene placement.
 Reworked the siding, timber, doors, hardware and concrete with new textures
 and materials. Added door casings, handles, thresholds and tread edges.
 Extended the supports into the slope and repaired mesh winding and normals.
+Added a cedar grain normal map, packed steel wear and illuminated 05 plates
+with original textures and geometry above the cabin doors.
 
 mast.glb — Radio tower — Poly by Google
 https://poly.pizza/m/eWEYV9ppUjv

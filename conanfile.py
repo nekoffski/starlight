@@ -20,6 +20,7 @@ class StarlightConan(ConanFile):
         self.requires("spdlog/1.14.1")
         self.requires("stduuid/1.2.3")
         self.requires("stb/cci.20240531")
+        self.requires("mikktspace/cci.20200325")
         self.requires("fastgltf/1.0.1")
         self.requires("sdl/3.4.14")
         self.requires("glm/1.0.3")

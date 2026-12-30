@@ -13,6 +13,7 @@ add_library(starlight STATIC
     "starlight/asset/loaders/GltfDocument.cpp"
     "starlight/asset/loaders/GltfFileReader.cpp"
     "starlight/asset/loaders/GltfLoader.cpp"
+    "starlight/asset/loaders/GltfTangents.cpp"
     "starlight/asset/loaders/HdrPanoramaLoader.cpp"
     "starlight/asset/loaders/ImageLoader.cpp"
     "starlight/asset/loaders/RadiancePanorama.cpp"
@@ -98,6 +99,7 @@ target_include_directories(starlight
 )
 
 find_package(stb CONFIG REQUIRED)
+find_package(mikktspace CONFIG REQUIRED)
 find_package(fastgltf CONFIG REQUIRED)
 find_package(SDL3 CONFIG REQUIRED)
 find_package(glm CONFIG REQUIRED)
@@ -105,6 +107,7 @@ find_package(glm CONFIG REQUIRED)
 
 target_link_libraries(starlight
     PRIVATE
+        mikktspace::mikktspace
         fastgltf::fastgltf
     PUBLIC
         kcore::kcore

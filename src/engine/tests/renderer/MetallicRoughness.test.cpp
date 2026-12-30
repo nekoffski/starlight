@@ -23,9 +23,9 @@ using namespace sl;
 Result<DeviceBufferHandle> uploadTestSurface(MetalResourcePool& resources) {
     const Vec3f normal{0, 0, 1};
     const std::array vertices{
-        Vertex3{{-4, -4, 0}, normal, {}},
-        Vertex3{{8, -4, 0}, normal, {}},
-        Vertex3{{-4, 8, 0}, normal, {}},
+        Vertex3{{-4, -4, 0}, normal, {}, {1, 0, 0, 1}},
+        Vertex3{{8, -4, 0}, normal, {}, {1, 0, 0, 1}},
+        Vertex3{{-4, 8, 0}, normal, {}, {1, 0, 0, 1}},
     };
     Bytes bytes(sizeof(vertices));
     std::memcpy(bytes.data(), vertices.data(), bytes.size());
@@ -79,6 +79,21 @@ TEST(MetallicRoughness, RendersDirectLightForOpaqueMaterials) {
     const auto white = resources.createTexture(
         {.width = 1, .height = 1, .pixels = {255, 255, 255, 128}}
     );
+    const auto packed = resources.createTexture(
+        {.width = 1, .height = 1, .pixels = {42, 166, 0, 255}}
+    );
+    const auto tilted = resources.createTexture(
+        {.width = 1, .height = 1, .pixels = {128, 255, 128, 255}}
+    );
+    const auto glow = resources.createTexture(
+        {.width = 1,
+         .height = 1,
+         .format = TextureFormat::rgba8unormSrgb,
+         .pixels = {128, 255, 0, 255}}
+    );
+    ASSERT_TRUE(packed);
+    ASSERT_TRUE(tilted);
+    ASSERT_TRUE(glow);
     const auto sampler = resources.createSampler({});
     ASSERT_TRUE(vertices);
     ASSERT_TRUE(white);
@@ -135,6 +150,8 @@ TEST(MetallicRoughness, RendersDirectLightForOpaqueMaterials) {
         std::vector<PointLight> pointLights;
         DiffuseIrradiance diffuseIrradiance;
         Opt<SpecularEnvironment> reflections;
+        SurfaceMapParameters maps{};
+        TransformParameters transform{};
     };
     // Expected linear RGB bytes for base color (0.7, 0.3, 0.15).
     const std::array cases{
@@ -359,7 +376,7 @@ TEST(MetallicRoughness, RendersDirectLightForOpaqueMaterials) {
     };
 
     const ShaderResourceDependencies sampledResources{
-        .textures = {*white}, .samplers = {*sampler}
+        .textures = {*white, *packed, *tilted, *glow}, .samplers = {*sampler}
     };
     const auto check = [&](const LightingCase& sample,
                            Config::Renderer config = {},
@@ -403,14 +420,22 @@ TEST(MetallicRoughness, RendersDirectLightForOpaqueMaterials) {
         ASSERT_TRUE(frame) << frame.error().message();
         const DrawGroup item{
             .parameters = {
-                ShaderParameterBlock::fromValue(
-                    "transform", TransformParameters{}
-                ),
+                ShaderParameterBlock::fromValue("transform", sample.transform),
                 ShaderParameterBlock::fromValue(
                     "draw", Vec4u{white->id, sampler->id, 0, 0}
                 ),
                 ShaderParameterBlock::fromValue(
                     "baseColor", Vec4f{0.7f, 0.3f, 0.15f, 0.2f}
+                ),
+                ShaderParameterBlock::fromValue("surfaceMaps", sample.maps),
+                ShaderParameterBlock::fromValue(
+                    "normalMap", Vec4u{tilted->id, sampler->id, 0, 0}
+                ),
+                ShaderParameterBlock::fromValue(
+                    "metallicRoughnessMap", Vec4u{packed->id, sampler->id, 0, 0}
+                ),
+                ShaderParameterBlock::fromValue(
+                    "emissiveMap", Vec4u{glow->id, sampler->id, 0, 0}
                 ),
                 ShaderParameterBlock::fromValue(
                     Str{MetallicRoughnessParameters::blockName}, sample.surface
@@ -448,6 +473,46 @@ TEST(MetallicRoughness, RendersDirectLightForOpaqueMaterials) {
         }
         EXPECT_EQ(pixels[start + 3], 255);
     };
+
+    auto skyMapped = reflectionCases[1];
+    skyMapped.label = "packed blue suppresses sky metal reflectance";
+    skyMapped.surface.metallic = 1;
+    skyMapped.maps.hasMetallicRoughness = 1;
+    check(skyMapped);
+
+    auto mapped = cases.front();
+    mapped.label = "linear roughness G and metallic B modulate the factors";
+    mapped.surface.perceptualRoughness = 1.0f;
+    mapped.surface.metallic = 1.0f;
+    mapped.maps.hasMetallicRoughness = 1;
+    check(mapped);
+
+    mapped.label = "zero normal scale preserves direct lighting";
+    mapped.maps.hasNormal = 1;
+    mapped.maps.normalScale = 0;
+    check(mapped);
+
+    mapped.label = "tangent normal turns away from head-on lighting";
+    mapped.maps.normalScale = 1;
+    mapped.rgb = {0, 0, 0};
+    check(mapped);
+
+    mapped.label = "a negative model scale flips the bitangent sign";
+    mapped.transform.modelToWorld[0][0] = -1;
+    mapped.transform.normalToWorld[0][0] = -1;
+    mapped.directionTo = {0, -1, 0};
+    check(mapped);
+
+    mapped.intensity = 0;
+    mapped.maps.hasEmissive = 1;
+    mapped.label = "zero emissive factor keeps the mask dark";
+    check(mapped);
+
+    mapped.label = "emissive sRGB times linear radiance";
+    mapped.surface.emissiveRadiance = {1, 0.5f, 1};
+    mapped.rgb = {55, 128, 0};
+    check(mapped);
+
     for (const auto& sample : cases) {
         check(sample);
     }

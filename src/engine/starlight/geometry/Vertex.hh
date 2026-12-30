@@ -10,6 +10,7 @@ struct Vertex3 {
     Vec3f position;
     Vec3f normal;
     Vec2f texCoord;
+    Vec4f tangent{0.0f};
 
     static VertexLayout layout();
 };
