@@ -64,6 +64,10 @@ int StationDemo::run() {
             log::error("Failed to set up Station lighting: {}", setup.error());
             return 1;
         }
+        if (auto setup = demo.setupWestWindow(); not setup) {
+            log::error("Failed to set up the west window: {}", setup.error());
+            return 1;
+        }
         if (auto setup = demo.setupMotion(); not setup) {
             log::error("Failed to set up Station motion: {}", setup.error());
             return 1;
@@ -83,6 +87,8 @@ StationDemo::StationDemo(Application& app, WindowId windowId, Scene& scene)
         }
         if (event.key == Key::r) {
             resetView();
+        } else if (event.key == Key::l) {
+            m_windowTogglePending = not m_windowTogglePending;
         } else if (event.key == Key::o) {
             const bool enable = m_drawOptions.path == m_withoutOcclusion;
             m_drawOptions.path = enable ? m_withOcclusion : m_withoutOcclusion;
@@ -97,6 +103,7 @@ StationDemo::StationDemo(Application& app, WindowId windowId, Scene& scene)
     log::info(
         "Two-finger swipe or right-drag to look around. "
         "WASD moves, Q/E lowers or raises. R resets the view. "
+        "L toggles the west window. "
         "O toggles SSAO (starts enabled). Escape exits."
     );
 }
@@ -304,6 +311,74 @@ Result<void> StationDemo::setupRenderPath(
     return {};
 }
 
+Result<void> StationDemo::setupWestWindow() {
+    const auto lit = m_scene.resources().model("window");
+    if (not lit) {
+        return Error::unexpected(lit.error());
+    }
+    const auto dark = m_scene.resources().model("window-dark");
+    if (not dark) {
+        return Error::unexpected(dark.error());
+    }
+
+    Opt<Entity> emitter;
+    for (const auto& entity : m_scene.entitiesWith<Tag<Str>, Transform>()) {
+        if (entity.get<Tag<Str>>().get() != "west-window") {
+            continue;
+        }
+
+        if (entity.read<RectLightComponent>()) {
+            if (emitter) {
+                return Error::unexpected(
+                    kc::ErrorCode::invalidArgument,
+                    "Multiple west window lights"
+                );
+            }
+            emitter = entity;
+            continue;
+        }
+
+        const auto pane = entity.read<ModelComponent>();
+        if (not pane || pane->model != *lit) {
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument, "Invalid west window pane"
+            );
+        }
+        m_westPanes.push_back(entity);
+    }
+
+    if (not emitter || m_westPanes.empty()) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument, "Missing west window panes or light"
+        );
+    }
+
+    m_westEmitter = *emitter;
+    m_westLight = emitter->get<RectLightComponent>();
+    m_windowLit = *lit;
+    m_windowDark = *dark;
+    return {};
+}
+
+Result<void> StationDemo::setWestWindowLit(bool lit) {
+    auto light = m_westLight;
+    if (not lit) {
+        light.radiance = Vec3f{0.0f};
+    }
+    const ModelComponent glass{lit ? m_windowLit : m_windowDark};
+    for (const auto& pane : m_westPanes) {
+        if (auto changed = pane.set(glass); not changed) {
+            return changed;
+        }
+    }
+    if (auto changed = m_westEmitter.set(light); not changed) {
+        return changed;
+    }
+    m_westWindowLit = lit;
+    log::info("West window {}", lit ? "on" : "off");
+    return {};
+}
+
 Result<void> StationDemo::setupMotion() {
     const auto beacon = findMovingModel(m_scene, "beacon");
     if (not beacon) {
@@ -353,6 +428,13 @@ Result<void> StationDemo::update(const Window& window, f32 deltaTime) {
     if (auto moved = m_controller.update(m_camera, window, deltaTime, input);
         not moved) {
         return moved;
+    }
+
+    if (m_windowTogglePending) {
+        if (auto changed = setWestWindowLit(not m_westWindowLit); not changed) {
+            return changed;
+        }
+        m_windowTogglePending = false;
     }
 
     constexpr f32 blinkPeriodSeconds = 2.0f;

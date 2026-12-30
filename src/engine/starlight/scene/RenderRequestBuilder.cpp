@@ -139,6 +139,15 @@ RenderRequestBuilder& RenderRequestBuilder::setScene(const Scene& scene) {
         );
     }
 
+    for (const auto& entity :
+         scene.entitiesWith<Transform, RectLightComponent>()) {
+        const auto& transform = entity.get<Transform>();
+        const auto& light = entity.get<RectLightComponent>();
+        snapshot.rectLights.push_back(
+            light.atPosition(Vec3f{transform.entityToWorld()[3]})
+        );
+    }
+
     for (const auto& entity : scene.entitiesWith<Transform, ModelComponent>()) {
         models.push_back({
             .model = entity.get<ModelComponent>().model,

@@ -171,6 +171,27 @@ const ComponentRule rules[] = {
             return result;
         }>("pointLight"),
     ComponentRule::make<
+        RectLightComponent,
+        [](const SceneField& field, i64) {
+            field.rejectUnknownFields(
+                {"halfWidth", "halfHeight", "radiance", "range"}
+            );
+            return RectLightComponent{
+                .halfWidth = field["halfWidth"].vec3(),
+                .halfHeight = field["halfHeight"].vec3(),
+                .radiance = field["radiance"].vec3(),
+                .range = field["range"].number(),
+            };
+        },
+        [](const RectLightComponent& light) {
+            return SceneObject{
+                {"halfWidth", SceneField::encode(light.halfWidth)},
+                {"halfHeight", SceneField::encode(light.halfHeight)},
+                {"radiance", SceneField::encode(light.radiance)},
+                {"range", light.range},
+            };
+        }>("rectLight"),
+    ComponentRule::make<
         DirectionalLightComponent,
         [](const SceneField& field,
            i64 version) -> Result<DirectionalLightComponent> {

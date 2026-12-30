@@ -61,6 +61,18 @@ Result<Entity> Scene::addPointLight(const PointLight& light) {
     );
 }
 
+Result<Entity> Scene::addRectLight(const RectLight& light) {
+    auto matrix = Mat4f{1.0f};
+    matrix[3] = Vec4f{light.center, 1.0f};
+    const RectLightComponent emitter{
+        .halfWidth = light.halfWidth,
+        .halfHeight = light.halfHeight,
+        .radiance = light.radiance,
+        .range = light.range,
+    };
+    return m_registry->createEntity(Transform{matrix}, emitter);
+}
+
 Result<bool> Scene::replaceEnvironment(
     EnvironmentTarget target, DisplacedEnvironment displaced
 ) {

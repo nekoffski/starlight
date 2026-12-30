@@ -65,8 +65,13 @@ TEST(ForwardRenderPath, BindsSharedLightingAndPreservesCustomLightBlocks) {
         {2, sizeof(ForwardPointLightParameters), "forwardPointLight"},
         {3, sizeof(ForwardDirectionalColors), "forwardDirectionalColors"},
         {4, sizeof(ForwardSpotCones), "forwardSpotCones"},
+        {5, sizeof(Vec4u), "forwardLightCounts"},
+        {6, sizeof(ForwardRectLightParameters), "forwardRectLights"},
     };
-    Renderer renderer{{}, device};
+    constexpr auto capacity = ForwardRectLightParameters::capacity;
+    Config config;
+    config.renderer.maxRectLights = capacity;
+    Renderer renderer{config, device};
     const auto primitive = renderer.createPrimitive(ProceduralGeometry::cube());
     ASSERT_TRUE(primitive);
     const CameraMatrices first;
@@ -88,6 +93,31 @@ TEST(ForwardRenderPath, BindsSharedLightingAndPreservesCustomLightBlocks) {
         .intensity = 2.0f,
         .range = 4.0f,
     };
+    const RectLight rect{
+        .center = {3, 2, 1},
+        .halfWidth = {2, 0, 0},
+        .halfHeight = {0, 0, 1},
+        .radiance = {5, 3, 1},
+        .range = 6,
+    };
+    ForwardRectLightParameters rectangles;
+    rectangles.lights.fill({
+        .centerAndRange = {0, 0, 0, 1},
+        .halfWidth = {0.5f, 0, 0, 0},
+        .halfHeight = {0, 0.5f, 0, 0},
+        .radiance = {1, 1, 1, 0},
+    });
+    rectangles.lights.back() = {
+        .centerAndRange = {3, 2, 1, 6},
+        .halfWidth = {2, 0, 0, 0},
+        .halfHeight = {0, 0, 1, 0},
+        .radiance = {5, 3, 1, 0},
+    };
+    const auto rectBlock =
+        ShaderParameterBlock::fromValue("forwardRectLights", rectangles);
+    const auto counts = ShaderParameterBlock::fromValue(
+        "forwardLightCounts", Vec4u{1, 1, 0, capacity}
+    );
     const auto colors = ShaderParameterBlock::fromValue(
         "forwardDirectionalColors",
         ForwardDirectionalColors{{Vec4f{1, 1, 1, 0}}}
@@ -117,10 +147,14 @@ TEST(ForwardRenderPath, BindsSharedLightingAndPreservesCustomLightBlocks) {
             {.target = SurfaceHandle{1}, .camera = second}
         },
     };
+    const auto withoutRects = request;
+    request.scene.rectLights.resize(capacity);
+    request.scene.rectLights.back() = rect;
     ASSERT_TRUE(renderer.submit(request));
     request.views.clear();
     request.scene.directionalLights.clear();
     request.scene.pointLights.clear();
+    request.scene.rectLights.clear();
     ASSERT_EQ(renderer.processPendingFrame(), sl::FrameProgress::consumed);
 
     const auto& bindings = device.frame.bindings;
@@ -132,7 +166,7 @@ TEST(ForwardRenderPath, BindsSharedLightingAndPreservesCustomLightBlocks) {
         const auto& view = viewIndex == 0 ? firstView : secondView;
         const auto& stockBlocks = bindings[2 * viewIndex];
         const auto& customBlocks = bindings[2 * viewIndex + 1];
-        ASSERT_EQ(stockBlocks.size(), 5);
+        ASSERT_EQ(stockBlocks.size(), 7);
         ASSERT_EQ(customBlocks.size(), 2);
         EXPECT_EQ(stockBlocks[0].bytes, view.bytes);
         EXPECT_EQ(stockBlocks[1].name, stockLight.name);
@@ -141,10 +175,22 @@ TEST(ForwardRenderPath, BindsSharedLightingAndPreservesCustomLightBlocks) {
         EXPECT_EQ(stockBlocks[2].bytes, pointBlock.bytes);
         EXPECT_EQ(stockBlocks[3].bytes, colors.bytes);
         EXPECT_EQ(stockBlocks[4].bytes, cones.bytes);
+        EXPECT_EQ(stockBlocks[5].bytes, counts.bytes);
+        EXPECT_EQ(stockBlocks[6].bytes, rectBlock.bytes);
         EXPECT_EQ(customBlocks[0].name, customLight.name);
         EXPECT_EQ(customBlocks[0].bytes, customLight.bytes);
         EXPECT_EQ(customBlocks[1].bytes, view.bytes);
     }
+
+    ASSERT_TRUE(renderer.submit(withoutRects));
+    ASSERT_EQ(renderer.processPendingFrame(), FrameProgress::consumed);
+    const auto noRects = ShaderParameterBlock::fromValue(
+        "forwardLightCounts", Vec4u{1, 1, 0, 0}
+    );
+    ASSERT_GE(device.frame.bindings.size(), 2u);
+    const auto& stock = device.frame.bindings[device.frame.bindings.size() - 2];
+    ASSERT_EQ(stock.size(), 7);
+    EXPECT_EQ(stock[5].bytes, noRects.bytes);
 }
 
 TEST(ForwardRenderPath, RejectsInvalidTypedInputsBeforeQueueing) {
@@ -220,6 +266,9 @@ TEST(ForwardRenderPathDeathTest, RejectsUnsupportedConfigurationAtStartup) {
     config.renderer.maxPointLights = ForwardPointLightParameters::capacity + 1;
     EXPECT_DEATH_IF_SUPPORTED(Renderer(config, device), "");
     config.renderer = {};
+    config.renderer.maxRectLights = ForwardRectLightParameters::capacity + 1;
+    EXPECT_DEATH_IF_SUPPORTED(Renderer(config, device), "");
+    config.renderer = {};
     config.renderer.maxDirectionalShadowLights = resourceTableCapacity + 1;
     EXPECT_DEATH_IF_SUPPORTED(Renderer(config, device), "");
     config.renderer = {};
@@ -262,6 +311,37 @@ TEST(ForwardRenderPath, HonorsIndependentRendererLimitsAcrossPaths) {
         );
         EXPECT_FALSE(renderer.hasPendingFrames());
     }
+}
+
+TEST(ForwardRenderPath, RejectsInvalidRectLightsBeforeQueueing) {
+    using namespace sl;
+    RecordingDevice device;
+    Renderer renderer{{}, device};
+    RenderRequest request;
+    request.views.push_back({.target = SurfaceHandle{0}});
+    const auto infinity = std::numeric_limits<f32>::infinity();
+    for (const auto& light : std::array{
+             RectLight{.center = {0, infinity, 0}},
+             RectLight{.halfWidth = {0, 0, 0}},
+             RectLight{.halfHeight = {1, 1, 0}},
+             RectLight{.radiance = {1, -1, 0}},
+             RectLight{.range = 0},
+             RectLight{.range = std::numeric_limits<f32>::max()},
+         }) {
+        request.scene.rectLights = {light};
+        const auto result = renderer.submit(request);
+        ASSERT_FALSE(result);
+        EXPECT_EQ(result.error().code(), kc::ErrorCode::invalidArgument);
+        EXPECT_FALSE(renderer.hasPendingFrames());
+    }
+
+    request.scene.rectLights.assign(
+        Config::Renderer{}.maxRectLights + 1, RectLight{}
+    );
+    const auto excess = renderer.submit(request);
+    ASSERT_FALSE(excess);
+    EXPECT_EQ(excess.error().code(), kc::ErrorCode::invalidArgument);
+    EXPECT_FALSE(renderer.hasPendingFrames());
 }
 
 TEST(ForwardRenderPath, RejectsInvalidPointLightsBeforeQueueing) {

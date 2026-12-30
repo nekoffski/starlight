@@ -1,0 +1,111 @@
+struct RectLightRecord {
+    float4 centerAndRange;
+    float4 halfWidth;
+    float4 halfHeight;
+    float4 radiance;
+};
+struct ForwardRectLightParameters { RectLightRecord lights[16]; };
+ConstantBuffer<ForwardRectLightParameters> forwardRectLights;
+
+float3 closestEdgeOffset(float3 toCenter, float3 halfEdge) {
+    float fraction = dot(toCenter, halfEdge) / dot(halfEdge, halfEdge);
+    return clamp(fraction, -1.0, 1.0) * halfEdge;
+}
+
+// Integrate the projected solid angle divided by pi. Traverse clockwise
+// around the emitting normal so the receiver sees positive winding.
+float rectCosineIntegral(float3 center, float3 width, float3 height, float3 normal) {
+    float3 corners[4] = {
+        center - width - height, center - width + height,
+        center + width + height, center + width - height
+    };
+    // Clipping a convex quad against one horizon adds at most one vertex.
+    float3 polygon[5];
+    uint count = 0;
+    float3 previous = corners[3];
+    float previousZ = dot(previous, normal);
+    for (uint i = 0; i < 4; ++i) {
+        float3 current = corners[i];
+        float z = dot(current, normal);
+        if ((z > 0.0) != (previousZ > 0.0)) {
+            float t = previousZ / (previousZ - z);
+            polygon[count++] = normalizeLightingDirection(lerp(previous, current, t));
+        }
+        if (z > 0.0) {
+            polygon[count++] = normalizeLightingDirection(current);
+        }
+        previous = current;
+        previousZ = z;
+    }
+    if (count < 3) {
+        return 0.0;
+    }
+
+    float sum = 0.0;
+    previous = polygon[count - 1];
+    for (uint j = 0; j < count; ++j) {
+        float3 current = polygon[j];
+        float3 axis = cross(previous, current);
+        float sine = length(axis);
+        if (sine > 0.0) {
+            float angle = atan2(sine, dot(previous, current));
+            sum += dot(normal, axis / sine) * angle;
+        }
+        previous = current;
+    }
+    return saturate(0.5 * inversePi * sum);
+}
+
+// Shear the mirror direction onto the normal and narrow the cosine
+// lobe as roughness falls. The receiver horizon stays fixed.
+float3 glossyDirection(float3 ray, float3 normal, float3 shear, float alpha) {
+    float z = dot(ray, normal);
+    return ray + z * (shear + (alpha - 1.0) * normal);
+}
+
+float3 evaluateRectLights(
+    float3 position, float3 normal, float3 toView, float3 color,
+    float roughness, float metallic
+) {
+    float noV = saturate(dot(normal, toView));
+    if (noV <= 0.0) {
+        return float3(0.0);
+    }
+    roughness = clamp(roughness, minimumPerceptualRoughness, 1.0);
+    metallic = saturate(metallic);
+    float3 diffuse = color * (1.0 - metallic) * (1.0 - dielectricReflectance);
+    float3 f0 = lerp(float3(dielectricReflectance), color, metallic);
+    float3 specular = environmentResponse(f0, roughness, noV);
+    float alpha = roughness * roughness;
+    float3 shear = (toView - normal * noV) / max(noV, 0.001);
+
+    float3 result = float3(0.0);
+    for (uint i = 0; i < forwardLightCounts.rectLightCount; ++i) {
+        RectLightRecord light = forwardRectLights.lights[i];
+        float3 center = light.centerAndRange.xyz - position;
+        float3 width = light.halfWidth.xyz;
+        float3 height = light.halfHeight.xyz;
+        float3 axis = cross(normalize(width), normalize(height));
+        if (dot(axis, center) >= 0.0 || all(light.radiance.rgb == 0.0)) {
+            continue;
+        }
+        float3 nearest = center - closestEdgeOffset(center, width)
+                                - closestEdgeOffset(center, height);
+        float range = light.centerAndRange.w;
+        float ratioSquared = dot(nearest, nearest) / (range * range);
+        if (ratioSquared >= 1.0 || !isfinite(ratioSquared)) {
+            continue;
+        }
+
+        float fade = 1.0 - ratioSquared * ratioSquared;
+        float coverage = rectCosineIntegral(center, width, height, normal);
+        float highlight = rectCosineIntegral(
+            glossyDirection(center, normal, shear, alpha),
+            glossyDirection(width, normal, shear, alpha),
+            glossyDirection(height, normal, shear, alpha), normal
+        );
+        result += light.radiance.rgb * (fade * fade) *
+                  (diffuse * coverage + specular * highlight);
+    }
+    return result;
+}

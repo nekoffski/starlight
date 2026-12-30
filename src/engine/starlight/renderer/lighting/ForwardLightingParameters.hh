@@ -7,6 +7,7 @@
 
 #include "DirectionalLight.hh"
 #include "PointLight.hh"
+#include "RectLight.hh"
 #include "starlight/core/Config.hh"
 #include "starlight/core/Error.hh"
 
@@ -18,6 +19,7 @@ struct ForwardLightLimits {
     u16 point;
     u16 directionalShadows;
     u16 pointShadows;
+    u16 rect;
 };
 
 // Physical extents match the compiled Slang constant buffers.
@@ -66,6 +68,29 @@ struct ForwardPointLightParameters {
         std::span<const PointLight> lights, u16 limit = capacity
     );
 };
+
+struct ForwardRectLightParameters {
+    static constexpr std::string_view blockName = "forwardRectLights";
+    static constexpr u32 capacity = 16;
+
+    struct Record {
+        Vec4f centerAndRange;
+        Vec4f halfWidth;
+        Vec4f halfHeight;
+        Vec4f radiance;
+    };
+
+    std::array<Record, capacity> lights{};
+
+    static Result<ForwardRectLightParameters> fromLights(
+        std::span<const RectLight> lights, u16 limit = capacity
+    );
+};
+
+static_assert(sizeof(ForwardRectLightParameters) == 1024);
+static_assert(offsetof(ForwardRectLightParameters::Record, halfWidth) == 16);
+static_assert(offsetof(ForwardRectLightParameters::Record, halfHeight) == 32);
+static_assert(offsetof(ForwardRectLightParameters::Record, radiance) == 48);
 
 struct ForwardDirectionalColors {
     static constexpr std::string_view blockName = "forwardDirectionalColors";

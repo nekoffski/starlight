@@ -136,6 +136,8 @@ float3 environmentResponse(float3 f0, float roughness, float noV) {
     return max(f0 * response.x + response.y, float3(0.0));
 }
 
+#include "forward_rect_light.slangh"
+
 float3 evaluateSpecularEnvironment(float3 normal, float3 toView, float3 color, float roughness, float metallic) {
     float noV = saturate(dot(normal, toView));
     if (specularEnvironment.enabled == 0 || noV <= 0.0) {
@@ -250,6 +252,12 @@ float3 shadeMetallicRoughness(
             }
         }
     }
+    if (forwardLightCounts.rectLightCount > 0) {
+        float3 toViewWorld = mul(toView, (float3x3)view.worldToView);
+        direct += evaluateRectLights(input.worldPosition, worldNormal, toViewWorld,
+                                     color, roughness, metallic);
+    }
+
     float3 indirectDiffuse = evaluateDiffuseEnvironment(
         worldNormal,
         color * (1.0 - saturate(metallic))

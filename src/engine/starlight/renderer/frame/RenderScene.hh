@@ -9,6 +9,7 @@
 #include "starlight/renderer/lighting/DiffuseIrradiance.hh"
 #include "starlight/renderer/lighting/DirectionalLight.hh"
 #include "starlight/renderer/lighting/PointLight.hh"
+#include "starlight/renderer/lighting/RectLight.hh"
 #include "starlight/renderer/sky/Background.hh"
 
 namespace sl {
@@ -45,6 +46,7 @@ struct RenderScene {
     RenderBackground background;
     DiffuseIrradiance diffuseIrradiance;
     Opt<SpecularEnvironment> specularEnvironment;
+    std::vector<RectLight> rectLights;
 };
 
 }  // namespace sl

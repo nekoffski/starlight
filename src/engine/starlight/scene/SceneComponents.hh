@@ -11,6 +11,7 @@
 #include "starlight/math/Math.hh"
 #include "starlight/renderer/lighting/DirectionalLight.hh"
 #include "starlight/renderer/lighting/PointLight.hh"
+#include "starlight/renderer/lighting/RectLight.hh"
 
 namespace sl {
 
@@ -65,6 +66,16 @@ struct PointLightComponent {
     bool operator==(const PointLightComponent&) const = default;
 };
 
+struct RectLightComponent {
+    Vec3f halfWidth{0.5f, 0, 0};
+    Vec3f halfHeight{0, 0.5f, 0};
+    Vec3f radiance{1.0f};
+    f32 range{1.0f};
+
+    RectLight atPosition(Vec3f center) const;
+    bool operator==(const RectLightComponent&) const = default;
+};
+
 class DirectionalLightComponent {
    public:
     explicit DirectionalLightComponent(const DirectionalLight& light);
@@ -86,6 +97,8 @@ template <>
 Result<void> details::validateComponent(const BoundingBoxComponent& component);
 template <>
 Result<void> details::validateComponent(const PointLightComponent& component);
+template <>
+Result<void> details::validateComponent(const RectLightComponent& component);
 template <>
 Result<void> details::validateComponent(
     const DirectionalLightComponent& component

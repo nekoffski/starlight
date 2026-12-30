@@ -47,7 +47,7 @@ struct ForwardViewLighting {
 };
 
 // Shared light parameters and environment bindings for every opaque view.
-inline constexpr std::size_t forwardLightingBlockCount = 7;
+inline constexpr std::size_t forwardLightingBlockCount = 8;
 using ForwardLightingBlocks =
     std::array<ShaderParameterBlock, forwardLightingBlockCount>;
 

@@ -10,7 +10,8 @@ ForwardLightLimits::ForwardLightLimits(const Config::Renderer& config)
     : directional(config.maxDirectionalLights),
       point(config.maxPointLights),
       directionalShadows(config.maxDirectionalShadowLights),
-      pointShadows(config.maxPointShadowLights) {
+      pointShadows(config.maxPointShadowLights),
+      rect(config.maxRectLights) {
     log::expect(
         directionalShadows <= resourceTableCapacity,
         "maxDirectionalShadowLights exceeds the texture table capacity"
@@ -26,6 +27,10 @@ ForwardLightLimits::ForwardLightLimits(const Config::Renderer& config)
     log::expect(
         point <= ForwardPointLightParameters::capacity,
         "maxPointLights exceeds the shader capacity"
+    );
+    log::expect(
+        rect <= ForwardRectLightParameters::capacity,
+        "maxRectLights exceeds the shader capacity"
     );
 }
 
@@ -78,6 +83,32 @@ Result<ForwardPointLightParameters> ForwardPointLightParameters::fromLights(
         result.lights[i] = {
             Vec4f{light.position, light.range},
             Vec4f{light.color, light.intensity}
+        };
+    }
+    return result;
+}
+
+Result<ForwardRectLightParameters> ForwardRectLightParameters::fromLights(
+    std::span<const RectLight> lights, u16 limit
+) {
+    if (lights.size() > limit || lights.size() > capacity) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Too many rectangle lights: {} (limit {})", lights.size(), limit
+        );
+    }
+
+    ForwardRectLightParameters result;
+    for (size_t i = 0; i < lights.size(); ++i) {
+        const auto& light = lights[i];
+        if (const auto r = light.validate(); not r) {
+            return Error::unexpected(r.error());
+        }
+        result.lights[i] = {
+            Vec4f{light.center, light.range},
+            Vec4f{light.halfWidth, 0.0f},
+            Vec4f{light.halfHeight, 0.0f},
+            Vec4f{light.radiance, 0.0f},
         };
     }
     return result;

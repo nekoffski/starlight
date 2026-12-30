@@ -10,7 +10,7 @@ ConstantBuffer<ForwardDirectionalColors> forwardDirectionalColors;
 struct LightCounts {
     uint2 counts;
     uint filterDirectionalShadows;
-    uint padding;
+    uint rectLightCount;
 };
 ConstantBuffer<LightCounts> forwardLightCounts;
 ConstantBuffer<ForwardLightingParameters> forwardLighting;

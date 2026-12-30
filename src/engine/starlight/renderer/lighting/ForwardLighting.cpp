@@ -340,6 +340,11 @@ Result<LightingBlocks> prepareLightBlocks(
     if (not point) {
         return Error::unexpected(point.error());
     }
+    const auto rect =
+        ForwardRectLightParameters::fromLights(scene.rectLights, limits.rect);
+    if (not rect) {
+        return Error::unexpected(rect.error());
+    }
     if (const auto r = scene.diffuseIrradiance.validate(); not r) {
         return Error::unexpected(r.error());
     }
@@ -368,7 +373,7 @@ Result<LightingBlocks> prepareLightBlocks(
         u32(scene.directionalLights.size()),
         u32(scene.pointLights.size()),
         u32(filterDirectionalShadows),
-        0,
+        u32(scene.rectLights.size()),
     };
     return LightingBlocks{
         .directional = directional->parameters,
@@ -391,6 +396,9 @@ Result<LightingBlocks> prepareLightBlocks(
                 Str{environmentBlock}, environmentIndices
             ),
             ShaderParameterBlock::fromValue("forwardLightCounts", lightCounts),
+            ShaderParameterBlock::fromValue(
+                Str{ForwardRectLightParameters::blockName}, *rect
+            ),
         },
     };
 }

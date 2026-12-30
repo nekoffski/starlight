@@ -50,6 +50,8 @@ class Scene : public kc::NonCopyable, public kc::NonMovable {
 
     Result<Entity> addPointLight(const PointLight& light);
 
+    Result<Entity> addRectLight(const RectLight& light);
+
     Result<bool> replaceEnvironment(
         EnvironmentTarget target, DisplacedEnvironment displaced
     );

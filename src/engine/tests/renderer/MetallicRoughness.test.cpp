@@ -7,6 +7,8 @@
 #include <glm/ext/matrix_clip_space.hpp>
 #include <glm/gtc/packing.hpp>
 #include <kcore/io/FileSystem.hh>
+#include <string_view>
+#include <vector>
 
 #include "starlight/asset/loaders/ShaderLoader.hh"
 #include "starlight/geometry/Vertex.hh"
@@ -32,6 +34,133 @@ Result<DeviceBufferHandle> uploadTestSurface(MetalResourcePool& resources) {
     return resources.createBuffer(
         {.usage = DeviceBufferUsage::vertexBuffer, .bytes = std::move(bytes)}
     );
+}
+
+struct LightingCase {
+    std::string_view label;
+    MetallicRoughnessParameters surface;
+    const CameraMatrices& camera;
+    std::array<int, 3> rgb;
+    f32 intensity{0.5f};
+    Vec3f directionTo{0, 0, 1};
+    u32 column{1};
+    std::vector<PointLight> pointLights;
+    DiffuseIrradiance diffuseIrradiance;
+    Opt<SpecularEnvironment> reflections;
+    SurfaceMapParameters maps{};
+    TransformParameters transform{};
+    Vec3f sunlight{1.0f};
+    std::vector<RectLight> rectLights;
+};
+
+void checkRectLights(
+    const auto& check, const CameraMatrices& ortho,
+    const CameraMatrices& rotatedOrtho
+) {
+    constexpr RectLight panel{
+        .center = {0, 0, 1},
+        .halfWidth = {-0.5f, 0, 0},
+        .range = 10,
+    };
+
+    // Midpoint integration over the unit square of z² / (pi * distance⁴)
+    // gives 0.23946 at one meter and 0.07348 at two. At unit roughness
+    // both lobes use that coverage with weights 0.96 * base and 0.015696.
+    LightingCase diffuse{
+        .label = "square panel at one meter",
+        .surface = {1, 0},
+        .camera = ortho,
+        .rgb = {42, 19, 10},
+        .intensity = 0,
+        .rectLights = {panel},
+    };
+    check(diffuse);
+
+    auto& emitter = diffuse.rectLights.front();
+    diffuse.label = "warm panel";
+    emitter.radiance = {2, 1, 0};
+    diffuse.rgb = {84, 19, 0};
+    check(diffuse);
+
+    diffuse.label = "farther panel covers less of the hemisphere";
+    emitter = panel;
+    emitter.center.z = 2;
+    diffuse.rgb = {13, 6, 3};
+    check(diffuse);
+
+    diffuse.label = "range ends at the nearest edge";
+    emitter.range = 2;
+    diffuse.rgb = {0, 0, 0};
+    check(diffuse);
+
+    diffuse.label = "back of panel";
+    emitter = panel;
+    emitter.halfWidth.x *= -1;
+    diffuse.rgb = {0, 0, 0};
+    check(diffuse);
+
+    diffuse.label = "disabled panel";
+    emitter = panel;
+    emitter.radiance = Vec3f{0.0f};
+    diffuse.rgb = {0, 0, 0};
+    check(diffuse);
+
+    diffuse.label = "nearly touching panel covers the hemisphere";
+    emitter = panel;
+    emitter.center.z = 0.001f;
+    diffuse.rgb = {175, 77, 41};
+    check(diffuse);
+
+    diffuse.label = "vertical panel straddling receiver horizon";
+    emitter.center = {0.5f, 0, 0};
+    emitter.halfWidth = {0, 0, 0.5f};
+    diffuse.rgb = {20, 9, 5};
+    check(diffuse);
+
+    diffuse.label = "panel entirely below receiver horizon";
+    emitter.center.z = -1;
+    diffuse.rgb = {0, 0, 0};
+    check(diffuse);
+
+    LightingCase glossy{
+        .label = "polished metal reflects the panel at center",
+        .surface = {0.2f, 1},
+        .camera = ortho,
+        .rgb = {156, 67, 34},
+        .intensity = 0,
+        .rectLights = {RectLight{
+            .center = {0, 0, 1},
+            .halfWidth = {-0.25f, 0, 0},
+            .halfHeight = {0, 0.25f, 0},
+            .range = 10,
+        }},
+    };
+    check(glossy);
+
+    const LightingCase oblique{
+        .label = "view rotation moves the reflection off center",
+        .surface = glossy.surface,
+        .camera = rotatedOrtho,
+        .rgb = {0, 0, 0},
+        .intensity = 0,
+        .rectLights = glossy.rectLights,
+    };
+    check(oblique);
+
+    glossy.label = "narrow panel misses the flank";
+    glossy.column = 2;
+    glossy.rgb = {0, 0, 0};
+    check(glossy);
+
+    glossy.label = "wider panel reaches the flank";
+    glossy.rectLights.front().halfWidth.x = -0.85f;
+    glossy.rgb = {156, 67, 34};
+    check(glossy);
+
+    glossy.label = "roughness softens the flank";
+    glossy.surface.perceptualRoughness = 0.7f;
+    glossy.rgb = {35, 15, 8};
+    check(glossy);
 }
 
 TEST(MetallicRoughness, RendersDirectLightForOpaqueMaterials) {
@@ -66,6 +195,12 @@ TEST(MetallicRoughness, RendersDirectLightForOpaqueMaterials) {
     );
     ASSERT_NE(point, shader->uniforms.end());
     EXPECT_EQ(point->size, sizeof(ForwardPointLightParameters));
+    const auto rect = std::ranges::find(
+        shader->uniforms, ForwardRectLightParameters::blockName,
+        &ShaderUniform::name
+    );
+    ASSERT_NE(rect, shader->uniforms.end());
+    EXPECT_EQ(rect->size, sizeof(ForwardRectLightParameters));
 
     const auto handle = resources.createShader(*shader);
     ASSERT_TRUE(handle) << handle.error().message();
@@ -139,21 +274,6 @@ TEST(MetallicRoughness, RendersDirectLightForOpaqueMaterials) {
         .viewToClip = ortho.viewToClip
     };
     const Vec3f headOn{0, 0, 1};
-    struct LightingCase {
-        std::string_view label;
-        MetallicRoughnessParameters surface;
-        const CameraMatrices& camera;
-        std::array<int, 3> rgb;
-        f32 intensity{0.5f};
-        Vec3f directionTo{0, 0, 1};
-        u32 column{1};
-        std::vector<PointLight> pointLights;
-        DiffuseIrradiance diffuseIrradiance;
-        Opt<SpecularEnvironment> reflections;
-        SurfaceMapParameters maps{};
-        TransformParameters transform{};
-        Vec3f sunlight{1.0f};
-    };
     // Expected linear RGB bytes for base color (0.7, 0.3, 0.15).
     const std::array cases{
         LightingCase{"dielectric", {0.65f, 0.0f}, ortho, {30, 14, 8}},
@@ -387,7 +507,8 @@ TEST(MetallicRoughness, RendersDirectLightForOpaqueMaterials) {
             .scene =
                 {.pointLights = sample.pointLights,
                  .diffuseIrradiance = sample.diffuseIrradiance,
-                 .specularEnvironment = sample.reflections},
+                 .specularEnvironment = sample.reflections,
+                 .rectLights = sample.rectLights},
             .views = {{.camera = sample.camera}},
         };
         if (sample.intensity > 0.0f) {
@@ -527,6 +648,8 @@ TEST(MetallicRoughness, RendersDirectLightForOpaqueMaterials) {
     for (const auto& sample : pointCases) {
         check(sample);
     }
+
+    checkRectLights(check, ortho, rotatedOrtho);
 
     LightingCase daylight{
         "double daylight", {0.65f, 1.0f}, ortho, {80, 34, 17}, 1.0f

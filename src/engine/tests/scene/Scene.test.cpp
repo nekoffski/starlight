@@ -275,6 +275,8 @@ TEST_F(SceneFiles, LoadsLegacyDataAndRejectsMalformedAuthoredFields) {
     EXPECT_EQ(restored.front().get<Transform>(), entity.get<Transform>());
 
     const Str invalid[] = {
+        R"({"version":2,"entities":[{"components":{"rectLight":{"halfWidth":[1,0,0],"halfHeight":[1,1,0],"radiance":[1,1,1],"range":4}}}]})",
+        R"({"version":2,"entities":[{"components":{"rectLight":{"halfWidth":[1,0,0],"halfHeight":[0,1,0],"radiance":[1,1,1],"range":4,"extra":0}}}]})",
         R"({"version":1,"entities":[{"components":{"directionalLight":{"directionTo":[0,1,0],"intensity":1,"color":[1,-1,0]}}}]})",
         R"({"version":2,"entities":[{"components":{"pointLight":{"color":[1,1,1],"intensity":1,"range":3,"castsShadows":false,"cone":{"directionFrom":[0,-1,0],"innerAngleDegrees":45,"outerAngleDegrees":15}}}}]})",
         R"({"version":2,"entities":[{"components":{"pointLight":{"color":[1,1,1],"intensity":1,"range":3,"castsShadows":false,"cone":{"directionFrom":[0,-1,0],"innerAngleDegrees":10,"outerAngleDegrees":15,"extra":0}}}}]})",
@@ -491,6 +493,47 @@ TEST(Scene, DirectionalLightEditsKeepEarlierSnapshotsImmutable) {
     EXPECT_EQ(after->scene.directionalLights.front()->intensity, 2.0f);
     EXPECT_EQ(after->scene.directionalLights.front()->color, settings.color);
     EXPECT_TRUE(scene.entitiesWith<DirectionalLightComponent>().empty());
+}
+
+TEST_F(SceneFiles, RectLightsRetainAuthoredEdgesAndCaptureIndependentValues) {
+    const RectLight light{
+        .center = {1, 2, 3},
+        .halfWidth = {0.6f, 0, 0.8f},
+        .halfHeight = {0, 0.5f, 0},
+        .radiance = {4, 2, 1},
+        .range = 5,
+    };
+    Scene scene;
+    ASSERT_TRUE(scene.addRectLight(light));
+    ASSERT_TRUE(SceneSerializer::save(scene, path, SceneWriteMode::createNew));
+    auto loaded = SceneSerializer{}.load(path);
+    ASSERT_TRUE(loaded) << loaded.error().message();
+    const auto entities =
+        (*loaded)->entitiesWith<RectLightComponent, Transform>();
+    ASSERT_EQ(entities.size(), 1u);
+    const auto& entity = entities.front();
+    auto emitter = entity.get<RectLightComponent>();
+    emitter.halfHeight = Vec3f{0.0f};
+    ASSERT_TRUE(hasInvalidArgument(entity.set(emitter)));
+
+    RenderRequestBuilder before;
+    before.setScene(**loaded);
+    const Vec3f center{4, 5, 6};
+    const auto moved = entity.get<Transform>().withPosition(center);
+    ASSERT_TRUE(moved);
+    ASSERT_TRUE(entity.set(*moved));
+    emitter = entity.get<RectLightComponent>();
+    emitter.radiance = Vec3f{0.0f};
+    ASSERT_TRUE(entity.set(emitter));
+
+    const auto original = before.build();
+    ASSERT_TRUE(original);
+    ASSERT_EQ(original->scene.rectLights.size(), 1u);
+    EXPECT_EQ(original->scene.rectLights.front(), light);
+    const auto current = RenderRequestBuilder{}.setScene(**loaded).build();
+    ASSERT_TRUE(current);
+    ASSERT_EQ(current->scene.rectLights.size(), 1u);
+    EXPECT_EQ(current->scene.rectLights.front(), emitter.atPosition(center));
 }
 
 TEST(Scene, PointLightRequestsCapturePositionsWhenScenesAreCollected) {

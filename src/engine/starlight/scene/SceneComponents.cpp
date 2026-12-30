@@ -46,6 +46,16 @@ PointLight PointLightComponent::atPosition(Vec3f position) const {
     };
 }
 
+RectLight RectLightComponent::atPosition(Vec3f center) const {
+    return {
+        .center = center,
+        .halfWidth = halfWidth,
+        .halfHeight = halfHeight,
+        .radiance = radiance,
+        .range = range
+    };
+}
+
 DirectionalLightComponent::DirectionalLightComponent(
     const DirectionalLight& light
 )
@@ -103,6 +113,11 @@ void completeComponentAddition<ModelComponent>(EntityWriter& writer) {
 
 template <>
 Result<void> validateComponent(const PointLightComponent& component) {
+    return component.atPosition(Vec3f{0.0f}).validate();
+}
+
+template <>
+Result<void> validateComponent(const RectLightComponent& component) {
     return component.atPosition(Vec3f{0.0f}).validate();
 }
 

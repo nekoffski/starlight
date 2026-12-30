@@ -70,6 +70,7 @@ add_library(starlight STATIC
     "starlight/renderer/lighting/ForwardLighting.cpp"
     "starlight/renderer/lighting/DirectionalLight.cpp"
     "starlight/renderer/lighting/PointLight.cpp"
+    "starlight/renderer/lighting/RectLight.cpp"
     "starlight/renderer/RenderExecutor.cpp"
     "starlight/renderer/RendererCommandDispatcher.cpp"
     "starlight/renderer/RendererCommandSubmitter.cpp"

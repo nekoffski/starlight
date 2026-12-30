@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <vector>
 
 #include "starlight/app/Application.hh"
 #include "starlight/asset/Model.hh"
@@ -27,6 +28,8 @@ class StationDemo {
     Result<void> setupRenderPath(
         AssetSystem& assets, const GeometryRef& triangle
     );
+    Result<void> setupWestWindow();
+    Result<void> setWestWindowLit(bool lit);
     Result<void> setupMotion();
     void resetView();
 
@@ -35,6 +38,15 @@ class StationDemo {
     FlyCameraController m_controller;
     Vec2f m_scrollDelta{0.0f};
     EventBus m_controls;
+
+    std::vector<Entity> m_westPanes;
+    Entity m_westEmitter;
+    RectLightComponent m_westLight;
+    ModelRef m_windowLit;
+    ModelRef m_windowDark;
+    bool m_westWindowLit{true};
+    bool m_windowTogglePending{false};
+
     Entity m_fan;
     Mat4f m_fanRest{1.0f};
     f32 m_fanRadians{0.0f};

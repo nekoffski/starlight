@@ -24,6 +24,7 @@ struct Config {
         u16 maxPointLights{64u};
         u16 maxDirectionalShadowLights{2u};
         u16 maxPointShadowLights{4u};
+        u16 maxRectLights{8u};
     };
 
     Log log;
