@@ -78,6 +78,8 @@ bool hasPointShadowBindings(const ShaderDescription& shader) {
 struct ReceiverInputs {
     bool directional{false};
     bool point{false};
+    bool cascades{false};
+    bool singleMapOnly{false};
 };
 
 struct ShadowReceiver {
@@ -95,12 +97,21 @@ Result<ShadowReceiver> reflectShadowReceiver(
             shader.uniforms, name, &ShaderUniform::name
         );
     };
+    const bool cascades =
+        declares(DirectionalShadowCascadeParameters::blockName);
+    const bool validCascades =
+        not cascades ||
+        hasUniform(
+            shader, DirectionalShadowCascadeParameters::blockName,
+            sizeof(DirectionalShadowCascadeParameters)
+        );
     const bool directional =
-        declares(shadowViewsBlock) || declares(shadowDepthBlock);
+        declares(shadowViewsBlock) || declares(shadowDepthBlock) || cascades;
     const bool point = declares(pointShadowDepthBlock) ||
                        declares(PointShadowParameters::blockName);
     const bool validDirectional =
-        not directional || hasDirectionalShadowBindings(shader);
+        not directional ||
+        (validCascades && hasDirectionalShadowBindings(shader));
     const bool validPoint = not point || hasPointShadowBindings(shader);
     const bool hasGraphicsStages =
         shader.entryPoints.contains(ShaderStage::vertex) &&
@@ -115,7 +126,12 @@ Result<ShadowReceiver> reflectShadowReceiver(
     }
     return ShadowReceiver{
         .shader = handle,
-        .inputs = {.directional = directional, .point = point},
+        .inputs = {
+            .directional = directional,
+            .point = point,
+            .cascades = cascades,
+            .singleMapOnly = directional && not cascades,
+        },
     };
 }
 
@@ -392,6 +408,7 @@ ReceiverInputs availableReceiverInputs(
     for (const auto& group : groups) {
         if (const auto* receiver = findReceiver(receivers, group)) {
             inputs.directional |= receiver->inputs.directional;
+            inputs.singleMapOnly |= receiver->inputs.singleMapOnly;
             inputs.point |= receiver->inputs.point;
         }
     }
@@ -417,6 +434,7 @@ ReceiverInputs selectShadowReceivers(
         }
         inputs.directional |= receiver->inputs.directional;
         inputs.point |= receiver->inputs.point;
+        inputs.cascades |= receiver->inputs.cascades;
         if (samplesPoint) {
             group.sampledResources.mergeWith(pointResources);
         }
@@ -424,6 +442,33 @@ ReceiverInputs selectShadowReceivers(
     }
     return inputs;
 }
+
+struct DirectionalMaps {
+    DirectionalViews matrices{};
+    DirectionalShadowCascadeParameters cascades{};
+
+    void append(
+        ForwardLightingPlan& plan, ForwardViewLighting& lighting,
+        const DepthTextureDescription& texture,
+        const std::shared_ptr<const DrawGroupList>& casters, u32 slot,
+        const Mat4f& projection
+    ) {
+        const FrameDepthId id{plan.depthTextures.size()};
+        plan.depthTextures.push_back(texture);
+        matrices[slot] = projection;
+        lighting.shadowPasses.push_back(makeShadowPass(
+            "Directional Shadow Pass", PassDepth{.target = Depth2D{id}},
+            casters,
+            ShaderParameterBlock::fromValue(Str{shadowViewBlock}, projection)
+        ));
+        lighting.shadowReads.push_back(
+            {id, Str{shadowDepthBlock}, TextureShape::texture2D,
+             DepthArrayElement{
+                 slot, ForwardDirectionalLightParameters::capacity
+             }}
+        );
+    }
+};
 
 Result<void> appendDirectionalShadows(
     ForwardLightingPlan& plan, std::span<const RenderView> views,
@@ -437,37 +482,68 @@ Result<void> appendDirectionalShadows(
     if (const auto r = texture.validate(); not r) {
         return r;
     }
+
+    constexpr auto count = DirectionalShadowCascades::count;
+    if (settings.directionalCascadeSplits &&
+        indices.size() > ForwardDirectionalLightParameters::capacity / count) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Too many directional shadow maps per view"
+        );
+    }
+
     for (auto [view, lighting] : std::views::zip(views, plan.views)) {
         if (not view.camera) {
             continue;
         }
-        DirectionalViews matrices{};
+        DirectionalMaps maps;
+        const auto& camera = *view.camera;
+        maps.cascades.viewDepth = -glm::transpose(camera.worldToView)[2];
+
         for (auto index : indices) {
-            const auto projection = DirectionalShadowProjection::fit(
-                *view.camera, Vec3f{lights.lights[index]}, settings.coverage
-            );
-            if (not projection) {
-                return Error::unexpected(projection.error());
+            const Vec3f direction{lights.lights[index]};
+            if (not settings.directionalCascadeSplits) {
+                const auto projection = DirectionalShadowProjection::fit(
+                    camera, direction, settings.coverage
+                );
+                if (not projection) {
+                    return Error::unexpected(projection.error());
+                }
+                maps.cascades.lights[index] = {.first = index, .count = 1};
+                maps.append(
+                    plan, lighting, texture, casters, index, *projection
+                );
+                continue;
             }
-            const FrameDepthId id{plan.depthTextures.size()};
-            plan.depthTextures.push_back(texture);
-            matrices[index] = *projection;
-            lighting.shadowPasses.push_back(makeShadowPass(
-                "Directional Shadow Pass", PassDepth{.target = Depth2D{id}},
-                casters,
-                ShaderParameterBlock::fromValue(
-                    Str{shadowViewBlock}, *projection
-                )
-            ));
-            lighting.shadowReads.push_back(
-                {id, Str{shadowDepthBlock}, TextureShape::texture2D,
-                 DepthArrayElement{
-                     index, ForwardDirectionalLightParameters::capacity
-                 }}
+
+            const auto slices = DirectionalShadowProjection::fitCascades(
+                camera, direction, settings.coverage,
+                *settings.directionalCascadeSplits, settings.resolution
             );
+            if (not slices) {
+                return Error::unexpected(slices.error());
+            }
+            const auto first = static_cast<u32>(lighting.shadowReads.size());
+            maps.cascades.lights[index] = {.first = first, .count = count};
+            maps.cascades.ends = Vec4f{slices->ends, 0.0f};
+            maps.cascades.blendStarts = Vec4f{slices->blendStarts, 0.0f};
+            for (u32 i = 0; i < count; ++i) {
+                maps.append(
+                    plan, lighting, texture, casters, first + i,
+                    slices->matrices[i]
+                );
+            }
         }
         lighting.parameters.push_back(
-            ShaderParameterBlock::fromValue(Str{shadowViewsBlock}, matrices)
+            ShaderParameterBlock::fromValue(
+                Str{shadowViewsBlock}, maps.matrices
+            )
+        );
+        lighting.parameters.push_back(
+            ShaderParameterBlock::fromValue(
+                Str{DirectionalShadowCascadeParameters::blockName},
+                maps.cascades
+            )
         );
     }
     return {};
@@ -542,6 +618,14 @@ void completeShadowInputs(
         }
         lighting.draws = shadowed;
         if (lighting.shadowPasses.empty() && inputs.directional) {
+            if (inputs.cascades) {
+                lighting.parameters.push_back(
+                    ShaderParameterBlock::fromValue(
+                        Str{DirectionalShadowCascadeParameters::blockName},
+                        DirectionalShadowCascadeParameters{}
+                    )
+                );
+            }
             lighting.parameters.push_back(
                 ShaderParameterBlock::fromValue(
                     Str{shadowViewsBlock}, DirectionalViews{}
@@ -648,6 +732,14 @@ Result<ForwardLightingPlan> planForwardLighting(
         availableReceiverInputs(scene.drawGroups, *receivers);
     const bool fitDirectionalShadows =
         wantsDirectionalShadow && available.directional;
+    const bool needsCascades =
+        fitDirectionalShadows && settings->directionalCascadeSplits;
+    if (needsCascades && available.singleMapOnly) {
+        return Error::unexpected(
+            kc::ErrorCode::invalidArgument,
+            "Directional shadow receiver lacks directionalShadowCascades"
+        );
+    }
     const bool renderPointShadow = wantsPointShadow && available.point;
     if (not fitDirectionalShadows && not renderPointShadow) {
         useDrawsForAllViews(plan, std::move(scene.drawGroups), opaque);

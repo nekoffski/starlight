@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <glm/ext/matrix_clip_space.hpp>
 #include <limits>
 
@@ -109,6 +110,109 @@ TEST(DirectionalShadowProjection, FitsAnOrthographicCamera) {
     EXPECT_NEAR(corner.x, -1.0f, tolerance);
     EXPECT_NEAR(corner.y, 1.0f, tolerance);
     EXPECT_NEAR(corner.z, 1.0f, tolerance);
+}
+
+constexpr Vec2f splits{0.25f, 0.5f};
+constexpr u32 resolution = 1024;
+
+TEST(DirectionalShadowProjection, CoversOverlapsAndUpstreamCasters) {
+    const auto cascades = DirectionalShadowProjection::fitCascades(
+        perspectiveCamera(), directionTo, coverage, splits, resolution
+    );
+    ASSERT_TRUE(cascades) << cascades.error().message();
+    EXPECT_EQ(cascades->ends, Vec3f(1.375f, 2.25f, 4.0f));
+    EXPECT_GT(cascades->matrices.front()[0].x, cascades->matrices.back()[0].x);
+
+    f32 start = 0.5f;
+    for (u32 i = 0; i < DirectionalShadowCascades::count; ++i) {
+        const auto& matrix = cascades->matrices[i];
+        for (const auto depth : {start, cascades->ends[i]}) {
+            for (const auto x : {-2.0f, 2.0f}) {
+                for (const auto y : {-1.0f, 1.0f}) {
+                    const Vec3f corner{x * depth, y * depth, -depth};
+                    const auto clip = project(matrix, corner);
+                    EXPECT_LT(std::abs(clip.x), 1.0f);
+                    EXPECT_LT(std::abs(clip.y), 1.0f);
+                    EXPECT_LE(clip.z, 1.0f + tolerance);
+                    const auto caster =
+                        corner + directionTo * coverage.casterReach;
+                    EXPECT_GE(project(matrix, caster).z, -tolerance);
+                }
+            }
+        }
+        EXPECT_LT(cascades->blendStarts[i], cascades->ends[i]);
+        start = cascades->blendStarts[i];
+    }
+}
+
+TEST(DirectionalShadowProjection, SnapsToWholeTexelsAndKeepsScaleWhenTurning) {
+    auto camera = perspectiveCamera();
+    const auto fit = [&] {
+        return DirectionalShadowProjection::fitCascades(
+            camera, directionTo, coverage, splits, resolution
+        );
+    };
+    const auto first = fit();
+    ASSERT_TRUE(first);
+    const auto texel = 2.0f / (resolution * first->matrices.front()[0].x);
+    const Vec3f point{0.1f, 0.0f, -1.0f};
+    for (const auto shift : {0.4f, 5.3f}) {
+        camera.worldToView =
+            glm::translate(Mat4f{1.0f}, Vec3f{-shift * texel, 0, 0});
+        const auto moved = fit();
+        ASSERT_TRUE(moved);
+        for (u32 i = 0; i < DirectionalShadowCascades::count; ++i) {
+            const auto before = project(first->matrices[i], point);
+            const auto after = project(moved->matrices[i], point);
+            const auto delta = (before.x - after.x) * resolution * 0.5f;
+            EXPECT_NEAR(delta, std::round(delta), tolerance);
+            if (i == 0) {
+                EXPECT_NEAR(delta, std::round(shift), tolerance);
+            }
+        }
+    }
+
+    camera.worldToView = glm::rotate(Mat4f{1.0f}, 0.7f, Vec3f{0, 1, 0});
+    const auto turned = fit();
+    ASSERT_TRUE(turned);
+    for (u32 i = 0; i < DirectionalShadowCascades::count; ++i) {
+        EXPECT_FLOAT_EQ(first->matrices[i][0].x, turned->matrices[i][0].x);
+        EXPECT_FLOAT_EQ(first->matrices[i][1].y, turned->matrices[i][1].y);
+    }
+}
+
+TEST(DirectionalShadowProjection, CapsOrthographicCascadesAtCameraFar) {
+    const CameraMatrices camera{
+        .viewToClip = glm::orthoRH_ZO(-3.0f, 1.0f, -1.0f, 2.0f, 0.0f, 2.0f)
+    };
+    const auto cascades = DirectionalShadowProjection::fitCascades(
+        camera, directionTo, coverage, splits, resolution
+    );
+    ASSERT_TRUE(cascades);
+    EXPECT_EQ(cascades->ends, Vec3f(0.5f, 1.0f, 2.0f));
+    const auto corner =
+        project(cascades->matrices.back(), {-3.0f, 2.0f, -2.0f});
+    EXPECT_LT(std::abs(corner.x), 1.0f);
+    EXPECT_LT(std::abs(corner.y), 1.0f);
+    EXPECT_NEAR(corner.z, 1.0f, tolerance);
+}
+
+TEST(
+    DirectionalShadowProjection, RejectsCollapsedCascadesAndInsufficientPadding
+) {
+    const auto expectInvalid = [](Vec2f fractions, u32 size) {
+        const auto result = DirectionalShadowProjection::fitCascades(
+            perspectiveCamera(), directionTo, coverage, fractions, size
+        );
+        ASSERT_FALSE(result);
+        EXPECT_EQ(result.error().code(), kc::ErrorCode::invalidArgument);
+    };
+    expectInvalid({0.0f, 0.5f}, resolution);
+    expectInvalid({0.6f, 0.5f}, resolution);
+    expectInvalid({0.5f, 1.0f}, resolution);
+    expectInvalid({0.5f, std::nextafter(0.5f, 1.0f)}, resolution);
+    expectInvalid({0.5f, std::numeric_limits<f32>::quiet_NaN()}, resolution);
+    expectInvalid(splits, 5);
 }
 
 TEST(DirectionalShadowProjection, RejectsInvalidCoverageAndCameraMatrices) {

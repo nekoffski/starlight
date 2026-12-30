@@ -30,6 +30,25 @@ struct ForwardDirectionalLightParameters {
     );
 };
 
+struct DirectionalShadowCascadeParameters {
+    static constexpr std::string_view blockName = "directionalShadowCascades";
+    struct MapRange {
+        u32 first{};
+        u32 count{};
+        Vec2u padding{};
+    };
+
+    Vec4f viewDepth{};
+    Vec4f ends{};
+    Vec4f blendStarts{};
+    std::array<MapRange, ForwardDirectionalLightParameters::capacity> lights{};
+};
+
+static_assert(sizeof(DirectionalShadowCascadeParameters) == 1072);
+static_assert(offsetof(DirectionalShadowCascadeParameters, ends) == 16);
+static_assert(offsetof(DirectionalShadowCascadeParameters, blendStarts) == 32);
+static_assert(offsetof(DirectionalShadowCascadeParameters, lights) == 48);
+
 struct ForwardPointLightParameters {
     static constexpr std::string_view blockName = "forwardPointLight";
     static constexpr u32 capacity = 128;

@@ -227,6 +227,7 @@ Result<void> StationDemo::setupRenderPath(
         .coverage = {.shadowDistance = 45.0f, .casterReach = 20.0f},
         .resolution = 2048,
         .filterDirectionalShadows = true,
+        .directionalCascadeSplits = Vec2f{0.18f, 0.45f},
     };
     ForwardRenderPathBuilder builder;
     builder.useToneMapping(settings)

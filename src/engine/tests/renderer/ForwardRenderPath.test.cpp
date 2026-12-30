@@ -6,11 +6,13 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cstring>
 #include <future>
 #include <glm/ext/matrix_clip_space.hpp>
 #include <initializer_list>
 #include <kcore/Functional.hh>
 #include <limits>
+#include <span>
 #include <string_view>
 #include <unordered_map>
 #include <variant>
@@ -388,6 +390,139 @@ sl::RenderRequest shadowRequest(sl::PrimitiveHandle primitive) {
             },
         .views = {{.target = SurfaceHandle{0}, .camera = camera}},
     };
+}
+
+void addCascadeInputs(ShadowPrograms& programs) {
+    using namespace sl;
+    programs.at(shadowedLitShader)
+        .uniforms.push_back(
+            {3, sizeof(DirectionalShadowCascadeParameters),
+             Str{DirectionalShadowCascadeParameters::blockName}}
+        );
+}
+
+TEST(ForwardShadows, PacksCascadesPerViewAndPreservesSkippedLightIndices) {
+    using namespace sl;
+    auto programs = makeShadowPrograms();
+    addCascadeInputs(programs);
+    auto settings = testShadowSettings;
+    settings.directionalCascadeSplits = Vec2f{0.25f, 0.5f};
+    auto request = shadowRequest(PrimitiveHandle{1, 1});
+    request.scene.directionalLights.insert(
+        request.scene.directionalLights.begin(),
+        std::make_shared<const DirectionalLight>(
+            DirectionalLight{.intensity = 0}
+        )
+    );
+    request.scene.directionalLights.push_back(
+        request.scene.directionalLights.back()
+    );
+    auto second = *request.views.front().camera;
+    second.worldToView = glm::translate(Mat4f{1.0f}, Vec3f{5, 0, -3});
+    request.views.push_back({.target = SurfaceHandle{1}, .camera = second});
+    request.views.push_back({.target = SurfaceHandle{2}});
+
+    const auto frame = prepareShadowFrame(request, programs, settings);
+    ASSERT_TRUE(frame) << frame.error().message();
+    ASSERT_EQ(frame->passes.size(), 15);
+    EXPECT_EQ(frame->depthTextures.size(), 12);
+    ASSERT_FALSE(frame->passes[0].parameters.empty());
+    ASSERT_FALSE(frame->passes[7].parameters.empty());
+    EXPECT_NE(
+        frame->passes[0].parameters.front().bytes,
+        frame->passes[7].parameters.front().bytes
+    );
+    for (u32 view : {0u, 1u}) {
+        const auto& pass = frame->passes[view * 7 + 6];
+        const auto& reads = pass.description.frameDepthReads;
+        ASSERT_EQ(reads.size(), 6);
+        const auto matrices = std::ranges::find(
+            pass.parameters, "directionalShadowViews",
+            &ShaderParameterBlock::name
+        );
+        ASSERT_NE(matrices, pass.parameters.end());
+        ASSERT_EQ(
+            matrices->bytes.size(),
+            sizeof(Mat4f) * ForwardDirectionalLightParameters::capacity
+        );
+        for (u32 slot = 0; slot < reads.size(); ++slot) {
+            const auto& producer = frame->passes[view * 7 + slot];
+            ASSERT_TRUE(producer.description.depthAttachment);
+            const auto* target = std::get_if<Depth2D>(
+                &producer.description.depthAttachment->target
+            );
+            ASSERT_NE(target, nullptr);
+            EXPECT_EQ(reads[slot].id, target->id);
+
+            const auto* element =
+                std::get_if<DepthArrayElement>(&reads[slot].destination);
+            ASSERT_NE(element, nullptr);
+            EXPECT_EQ(element->index, slot);
+
+            ASSERT_FALSE(producer.parameters.empty());
+            const auto matrix = std::span{matrices->bytes}.subspan(
+                slot * sizeof(Mat4f), sizeof(Mat4f)
+            );
+            EXPECT_TRUE(
+                std::ranges::equal(matrix, producer.parameters.front().bytes)
+            );
+        }
+
+        const auto block = std::ranges::find(
+            pass.parameters, DirectionalShadowCascadeParameters::blockName,
+            &ShaderParameterBlock::name
+        );
+        ASSERT_NE(block, pass.parameters.end());
+        DirectionalShadowCascadeParameters parameters;
+        ASSERT_EQ(block->bytes.size(), sizeof(parameters));
+        std::memcpy(&parameters, block->bytes.data(), sizeof(parameters));
+        EXPECT_EQ(parameters.viewDepth, Vec4f(0, 0, -1, view * 3));
+        EXPECT_FLOAT_EQ(parameters.ends.x, 2.075f);
+        EXPECT_FLOAT_EQ(parameters.ends.y, 4.05f);
+        EXPECT_FLOAT_EQ(parameters.ends.z, 8.0f);
+        EXPECT_EQ(parameters.lights[0].count, 0u);
+        EXPECT_EQ(parameters.lights[1].first, 0u);
+        EXPECT_EQ(parameters.lights[1].count, 3u);
+        EXPECT_EQ(parameters.lights[2].first, 3u);
+        EXPECT_EQ(parameters.lights[2].count, 3u);
+    }
+    EXPECT_TRUE(frame->passes.back().description.frameDepthReads.empty());
+    EXPECT_EQ(
+        frame->passes.back().drawLists.front().draws->groups.front().shader,
+        litShader
+    );
+}
+
+TEST(ForwardShadows, RejectsUnsupportedCascadeReceiversAndMapOverflow) {
+    using namespace sl;
+    auto programs = makeShadowPrograms();
+    auto settings = testShadowSettings;
+    settings.directionalCascadeSplits = Vec2f{0.25f, 0.5f};
+    auto request = shadowRequest(PrimitiveHandle{1, 1});
+    const auto unsupported = prepareShadowFrame(request, programs, settings);
+    ASSERT_FALSE(unsupported);
+    EXPECT_EQ(unsupported.error().code(), kc::ErrorCode::invalidArgument);
+    addCascadeInputs(programs);
+    auto& size = programs.at(shadowedLitShader).uniforms.back().size;
+    --size;
+    const auto malformed = prepareShadowFrame(request, programs, settings);
+    ASSERT_FALSE(malformed);
+    EXPECT_EQ(malformed.error().code(), kc::ErrorCode::invalidArgument);
+    ++size;
+
+    Config::Renderer config;
+    config.maxDirectionalLights = 22;
+    config.maxDirectionalShadowLights = 22;
+    request.scene.directionalLights.assign(
+        22, std::make_shared<const DirectionalLight>()
+    );
+    const auto excess = ForwardRenderPath{settings}.prepare(
+        request,
+        {.lookupShader = [&](ShaderHandle h) { return &programs.at(h); },
+         .limits = ForwardLightLimits{config}}
+    );
+    ASSERT_FALSE(excess);
+    EXPECT_EQ(excess.error().code(), kc::ErrorCode::invalidArgument);
 }
 
 TEST(ForwardShadows, BindsSpecularEnvironmentOnlyToOpaqueConsumers) {
@@ -774,6 +909,7 @@ TEST(
 ) {
     using namespace sl;
     auto programs = makeShadowPrograms();
+    addCascadeInputs(programs);
     auto& receiver = programs.at(shadowedLitShader);
     receiver = withPointShadowInputs(receiver);
     auto settings = testShadowSettings;
@@ -903,6 +1039,10 @@ TEST(
                 .samplerIndex = testPointShadows.sampler.id,
             };
             const std::array expected{
+                ShaderParameterBlock::fromValue(
+                    Str{DirectionalShadowCascadeParameters::blockName},
+                    DirectionalShadowCascadeParameters{}
+                ),
                 ShaderParameterBlock::fromValue(
                     "directionalShadowViews",
                     std::array<

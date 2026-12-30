@@ -12,6 +12,15 @@ ParameterBlock<ShadowResources> shadowResources;
 struct DirectionalShadowDepths { ShadowDepthIndex maps[64]; };
 ConstantBuffer<DirectionalShadowDepths> directionalShadowDepths;
 
+struct DirectionalShadowCascades {
+    float4 viewDepth;
+    float4 ends;
+    float4 blendStarts;
+    // First map and map count per source light, followed by two reserved words.
+    uint4 lights[64];
+};
+ConstantBuffer<DirectionalShadowCascades> directionalShadowCascades;
+
 // Quadratic weights for the neighboring, central and following texels.
 float3 shadowWeights(float offset) {
     float left = 0.5 - offset;
@@ -19,18 +28,18 @@ float3 shadowWeights(float offset) {
     return float3(0.5 * left * left, 0.75 - offset * offset, 0.5 * right * right);
 }
 
-float shadowVisibility(float3 worldPosition, uint index, bool filtered = false) {
+float mapVisibility(float3 worldPosition, float3 worldDx, float3 worldDy, uint index, bool filtered) {
     ShadowDepthIndex shadowDepth = directionalShadowDepths.maps[index];
     if (shadowDepth.available == 0) {
         return 1.0;
     }
-    float4 clip = mul(directionalShadowViews.matrices[index], float4(worldPosition, 1.0));
-    float3 ndc = clip.xyz / clip.w;
-    // Evaluate derivatives before pixels outside the projection leave the quad.
-    // Clip Y points up while texture rows increase from the top.
-    float2 uv = ndc.xy * float2(0.5, -0.5) + 0.5;
-    float3 dx = ddx(float3(uv, ndc.z));
-    float3 dy = ddy(float3(uv, ndc.z));
+    float4x4 projection = directionalShadowViews.matrices[index];
+    float3 ndc = mul(projection, float4(worldPosition, 1.0)).xyz;
+    // Orthographic maps have constant W. Flip clip Y for top-down texture rows.
+    float3 scale = float3(0.5, -0.5, 1.0);
+    float2 uv = ndc.xy * scale.xy + 0.5;
+    float3 dx = mul(projection, float4(worldDx, 0.0)).xyz * scale;
+    float3 dy = mul(projection, float4(worldDy, 0.0)).xyz * scale;
     if (any(abs(ndc.xy) > 1.0) || ndc.z < 0.0 || ndc.z > 1.0) {
         return 1.0;
     }
@@ -72,4 +81,37 @@ float shadowVisibility(float3 worldPosition, uint index, bool filtered = false) 
         }
     }
     return visibility;
+}
+
+float shadowVisibility(float3 worldPosition, uint index, bool filtered = false) {
+    // Adjacent pixels can choose different maps. Differentiate in world space
+    // while all pixels in the quad still use the same coordinate system.
+    float3 worldDx = ddx(worldPosition);
+    float3 worldDy = ddy(worldPosition);
+    uint2 maps = directionalShadowCascades.lights[index].xy;
+    if (maps.y == 0) {
+        return 1.0;
+    }
+    if (maps.y == 1) {
+        return mapVisibility(worldPosition, worldDx, worldDy, maps.x, filtered);
+    }
+
+    float depth = dot(directionalShadowCascades.viewDepth, float4(worldPosition, 1.0));
+    float3 ends = directionalShadowCascades.ends.xyz;
+    if (depth >= ends.z) {
+        return 1.0;
+    }
+    uint slice = depth < ends.x ? 0u : (depth < ends.y ? 1u : 2u);
+    uint slot = maps.x + slice;
+    float visibility = mapVisibility(worldPosition, worldDx, worldDy, slot, filtered);
+    float start = directionalShadowCascades.blendStarts[slice];
+    if (depth <= start) {
+        return visibility;
+    }
+
+    float next = 1.0;
+    if (slice + 1 < maps.y) {
+        next = mapVisibility(worldPosition, worldDx, worldDy, slot + 1, filtered);
+    }
+    return lerp(visibility, next, smoothstep(start, ends[slice], depth));
 }

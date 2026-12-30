@@ -31,6 +31,8 @@ struct ForwardShadowSettings {
     u32 resolution{1024};
     Opt<ForwardPointShadowSettings> point;
     bool filterDirectionalShadows{false};
+    // Fractions of the covered view depth. Omit for one directional map.
+    Opt<Vec2f> directionalCascadeSplits;
 };
 
 struct Unshadowed {};

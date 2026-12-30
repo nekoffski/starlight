@@ -1,6 +1,8 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <cmath>
+#include <cstddef>
 #include <glm/ext/matrix_clip_space.hpp>
 #include <ostream>
 
@@ -954,6 +956,7 @@ struct ShadowReceiverCase {
     bool reflections{false};
     bool probeEdge{false};
     bool filtered{false};
+    bool cascades{false};
 };
 
 std::ostream& operator<<(
@@ -1032,7 +1035,7 @@ TEST_P(ShadowReceivers, ForwardShadowsFollowMovingCasters) {
         Vertex3{{3.0f, -1.0f, 0.4f}, normal, {}},
         Vertex3{{-1.0f, 3.0f, 0.4f}, normal, {}},
     };
-    if (sample.probeEdge) {
+    if (sample.probeEdge || sample.cascades) {
         // A thin upright triangle meets the sloped floor at y = 0.
         casterTriangle = {
             Vertex3{{-0.25f, 0, 0.4f}, normal, {}},
@@ -1122,6 +1125,11 @@ TEST_P(ShadowReceivers, ForwardShadowsFollowMovingCasters) {
         .resolution = sample.probeEdge ? size / 2 : size,
         .filterDirectionalShadows = sample.filtered,
     };
+    if (sample.cascades) {
+        settings.directionalCascadeSplits = Vec2f{0.15f, 0.4f};
+        settings.coverage.shadowDistance = 4.1f;
+        settings.resolution = 56;
+    }
     if (sample.comparePointShadows) {
         const auto shadowSampler = resources.createSampler({
             .filter = TextureFilter::nearest,
@@ -1146,7 +1154,7 @@ TEST_P(ShadowReceivers, ForwardShadowsFollowMovingCasters) {
         return shader ? &shader->description() : nullptr;
     };
     const Mat4f identity{1.0f};
-    const CameraMatrices camera{
+    CameraMatrices camera{
         .worldToView = glm::translate(identity, Vec3f{0.0f, 0.0f, -1.0f}),
         .viewToClip = glm::orthoRH_ZO(-1.0f, 1.0f, -1.0f, 1.0f, 0.1f, 2.0f),
     };
@@ -1210,9 +1218,42 @@ TEST_P(ShadowReceivers, ForwardShadowsFollowMovingCasters) {
     MetalFrameTextures depthTextures{resources};
     std::array<u8, 3> ordinaryPointPixels{};
     u8 ordinaryGreen{};
-    for (const bool secondFrame : {false, true}) {
-        const f32 casterX =
-            secondFrame && not sample.comparePointShadows ? 0.47f : -0.47f;
+    // The orthographic view keeps each pixel on the same world point as the
+    // eye moves back. Probe both ends and the midpoint of each transition.
+    struct Transition {
+        f32 start;
+        f32 midpoint;
+        f32 end;
+    };
+    constexpr Transition nearBlend{0.64f, 0.67f, 0.70f};
+    constexpr Transition farBlend{1.60f, 1.65f, 1.70f};
+    constexpr Transition fade{3.86f, 3.98f, 4.10f};
+    constexpr std::array depths{
+        nearBlend.start,   nearBlend.midpoint,
+        nearBlend.end,     farBlend.start,
+        farBlend.midpoint, farBlend.end,
+        fade.start,        fade.midpoint,
+        fade.end,          4.2f,
+    };
+    constexpr u32 probeRow = 12;
+    constexpr u32 edgeColumn = 5;
+    constexpr auto receiverY = 1.0f - 2.0f * (probeRow + 0.5f) / size;
+    constexpr auto receiverZ = 0.4f + 0.1f * receiverY;
+    int edgeStart{};
+    int edgeMidpoint{};
+    const auto frameCount = sample.cascades ? depths.size() : 2u;
+    for (std::size_t frameIndex = 0; frameIndex < frameCount; ++frameIndex) {
+        const bool secondFrame = frameIndex == 1;
+        if (sample.cascades) {
+            const auto eyeZ = receiverZ + depths[frameIndex];
+            camera.worldToView = glm::translate(identity, Vec3f{0, 0, -eyeZ});
+            camera.viewToClip =
+                glm::orthoRH_ZO(-1.0f, 1.0f, -1.0f, 1.0f, 0.1f, 5.0f);
+        }
+
+        const bool moveCaster = secondFrame && not sample.comparePointShadows &&
+                                not sample.cascades;
+        const f32 casterX = moveCaster ? 0.47f : -0.47f;
         const bool pointShadows = secondFrame && sample.comparePointShadows;
         auto pointLights = sample.pointLights;
         Config::Renderer limits;
@@ -1267,7 +1308,8 @@ TEST_P(ShadowReceivers, ForwardShadowsFollowMovingCasters) {
         ASSERT_TRUE(frame) << frame.error().message();
         ASSERT_EQ(
             frame->passes.size(),
-            2u + (sample.opposingDirectional && secondFrame) +
+            2u + (sample.cascades ? 2u : 0u) +
+                (sample.opposingDirectional && secondFrame) +
                 (pointShadows ? 6u * sample.pointLights.size() : 0u) +
                 sample.hdr
         );
@@ -1357,6 +1399,38 @@ TEST_P(ShadowReceivers, ForwardShadowsFollowMovingCasters) {
         const auto intensity = [&](u32 x, u32 y) {
             return pixels[(y * size + x) * channels];
         };
+        if (sample.cascades) {
+            const auto depth = depths[frameIndex];
+            SCOPED_TRACE(depth);
+            EXPECT_NEAR(intensity(24, probeRow), sample.lit, 2);
+            const auto center = intensity(8, probeRow);
+            if (depth <= fade.start) {
+                EXPECT_NEAR(center, sample.shadowed, 3);
+            } else if (depth == fade.midpoint) {
+                EXPECT_NEAR(center, (sample.lit + sample.shadowed) / 2, 3);
+            } else {
+                EXPECT_NEAR(center, sample.lit, 2);
+            }
+
+            if (depth == nearBlend.start) {
+                EXPECT_LT(intensity(8, 15), (sample.lit + sample.shadowed) / 2);
+            }
+
+            // Adjacent maps disagree at the silhouette. The midpoint must
+            // blend the two endpoint readbacks equally.
+            const int edge = intensity(edgeColumn, probeRow);
+            if (depth == nearBlend.start || depth == farBlend.start) {
+                edgeStart = edge;
+            } else if (
+                depth == nearBlend.midpoint || depth == farBlend.midpoint
+            ) {
+                edgeMidpoint = edge;
+            } else if (depth == nearBlend.end || depth == farBlend.end) {
+                EXPECT_GT(std::abs(edgeStart - edge), 4);
+                EXPECT_NEAR(edgeMidpoint, 0.5f * (edgeStart + edge), 2);
+            }
+            continue;
+        }
         if (sample.probeEdge) {
             const u32 column = secondFrame ? 23 : 8;
             EXPECT_NEAR(intensity(0, 15), sample.lit, 1);
@@ -1449,6 +1523,20 @@ TEST_P(ShadowReceivers, ForwardShadowsFollowMovingCasters) {
 INSTANTIATE_TEST_SUITE_P(
     MetalShadow, ShadowReceivers,
     ::testing::Values(
+        ShadowReceiverCase{
+            .name = "CascadedDiffuse",
+            .usesMetallicRoughness = false,
+            .lit = 235,
+            .shadowed = 64,
+            .filtered = true,
+            .cascades = true
+        },
+        ShadowReceiverCase{
+            .name = "CascadedDielectric",
+            .lit = 56,
+            .filtered = true,
+            .cascades = true
+        },
         ShadowReceiverCase{
             .name = "LegacyDiffuse",
             .usesMetallicRoughness = false,
