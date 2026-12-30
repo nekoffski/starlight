@@ -3,6 +3,7 @@
 #include <memory>
 
 #include "RenderPath.hh"
+#include "starlight/renderer/lighting/AmbientOcclusion.hh"
 #include "starlight/renderer/lighting/ForwardLighting.hh"
 #include "starlight/renderer/postprocess/Bloom.hh"
 #include "starlight/renderer/postprocess/HeightFog.hh"
@@ -31,6 +32,7 @@ class ForwardRenderPath final : public RenderPath {
     ForwardLightingMode m_lighting;
     std::variant<SurfaceOutput, ToneMappedOutput> m_output;
     BloomMode m_bloom;
+    Opt<AmbientOcclusionSettings> m_ambientOcclusion;
     Opt<HeightFogSettings> m_heightFog;
 };
 
@@ -46,6 +48,10 @@ class ForwardRenderPathBuilder {
     ForwardRenderPathBuilder& disableShadows();
     ForwardRenderPathBuilder& enableBloom(const BloomSettings& settings);
     ForwardRenderPathBuilder& disableBloom();
+    ForwardRenderPathBuilder& enableAmbientOcclusion(
+        const AmbientOcclusionSettings& settings
+    );
+    ForwardRenderPathBuilder& disableAmbientOcclusion();
     ForwardRenderPathBuilder& enableHeightFog(
         const HeightFogSettings& settings
     );

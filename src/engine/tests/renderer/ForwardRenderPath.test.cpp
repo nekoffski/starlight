@@ -350,15 +350,19 @@ ShadowPrograms makeShadowPrograms() {
     };
 }
 
+sl::RenderPath::ShaderLookup shaderLookup(const ShadowPrograms& programs) {
+    return [&programs](sl::ShaderHandle handle) {
+        const auto found = programs.find(handle);
+        return found == programs.end() ? nullptr : &found->second;
+    };
+}
+
 sl::Result<sl::FramePlan> prepareShadowFrame(
     sl::RenderRequest request, const ShadowPrograms& programs,
     const sl::ForwardShadowSettings& settings = testShadowSettings
 ) {
     return sl::ForwardRenderPath{settings}.prepare(
-        std::move(request), {.lookupShader = [&](sl::ShaderHandle handle) {
-            const auto found = programs.find(handle);
-            return found == programs.end() ? nullptr : &found->second;
-        }}
+        std::move(request), {.lookupShader = shaderLookup(programs)}
     );
 }
 
@@ -399,6 +403,213 @@ void addCascadeInputs(ShadowPrograms& programs) {
             {3, sizeof(DirectionalShadowCascadeParameters),
              Str{DirectionalShadowCascadeParameters::blockName}}
         );
+}
+
+constexpr sl::ShaderHandle cameraDepth{21, 1};
+constexpr sl::ShaderHandle ambientLit{22, 1};
+constexpr sl::ShaderHandle ambientShadowed{23, 1};
+const sl::AmbientOcclusionSettings testOcclusion{
+    .depthShader = cameraDepth,
+    .receivers = {
+        {litShader, ambientLit}, {shadowedLitShader, ambientShadowed}
+    },
+};
+
+ShadowPrograms makeAmbientPrograms() {
+    using namespace sl;
+    auto programs = makeShadowPrograms();
+    addCascadeInputs(programs);
+    auto depth = programs.at(rigidDepthShader);
+    depth.uniforms.back() = {1, sizeof(CameraMatrices), "view"};
+    programs.emplace(cameraDepth, std::move(depth));
+    for (const auto& [source, handle] : testOcclusion.receivers) {
+        auto shader = programs.at(source);
+        shader.uniforms.push_back(
+            {6, sizeof(Mat4f) + 2 * sizeof(Vec4f), "ambientOcclusion"}
+        );
+        shader.uniforms.push_back({7, sizeof(Vec4u), "ambientDepthIndex"});
+        if (shader.resourceTables.empty()) {
+            shader.resourceTables =
+                programs.at(shadowedLitShader).resourceTables;
+        }
+        programs.emplace(handle, std::move(shader));
+    }
+    return programs;
+}
+
+TEST(
+    ForwardAmbientOcclusion, SelectsRigidNonCastersWithoutLightsAndHonorsDisable
+) {
+    using namespace sl;
+    const auto programs = makeAmbientPrograms();
+    const RenderPath::PrepareContext context{
+        .lookupShader = shaderLookup(programs)
+    };
+    auto request = shadowRequest({1, 1});
+    request.scene.directionalLights.clear();
+    request.views.front().drawableSize = {80, 60};
+
+    ForwardRenderPathBuilder builder;
+    builder.useToneMapping({.shader = {2}, .fullscreenTriangle = {3}});
+    auto zeroSettings = testOcclusion;
+    zeroSettings.strength = 0;
+    const auto zero = builder.enableAmbientOcclusion(zeroSettings).build();
+    const auto enabled = builder.enableAmbientOcclusion(testOcclusion).build();
+    const auto disabled = builder.disableAmbientOcclusion().build();
+    ASSERT_TRUE(zero && enabled && disabled);
+    for (const auto& path : {*zero, *disabled}) {
+        const auto frame = path->prepare(request, {});
+        ASSERT_TRUE(frame);
+        ASSERT_EQ(frame->passes.size(), 2);
+        EXPECT_EQ(
+            frame->passes[0].drawLists.front().draws->groups.front().shader,
+            litShader
+        );
+    }
+
+    const auto frame = (*enabled)->prepare(request, context);
+    ASSERT_TRUE(frame) << frame.error().message();
+    ASSERT_EQ(frame->passes.size(), 3);
+    const auto& depth = frame->passes[0];
+    const auto& groups = depth.drawLists.front().draws->groups;
+    ASSERT_EQ(groups.size(), 1);
+    EXPECT_EQ(groups.front().shader, cameraDepth);
+    ASSERT_EQ(groups.front().parameters.size(), 1);
+    EXPECT_EQ(groups.front().parameters.front().name, "transform");
+    const auto& opaque = frame->passes[1].drawLists.front().draws->groups;
+    EXPECT_EQ(opaque.front().shader, ambientLit);
+    EXPECT_EQ(opaque.back().shader, unlitShader);
+
+    request.scene.drawGroups.erase(request.scene.drawGroups.begin());
+    request.views.front().camera.reset();
+    const auto unused = (*enabled)->prepare(request, {});
+    ASSERT_TRUE(unused);
+    EXPECT_EQ(unused->passes.size(), 2);
+}
+
+TEST(
+    ForwardAmbientOcclusion, KeepsCascadesAndSceneDepthSeparateFromCameraSamples
+) {
+    using namespace sl;
+    auto programs = makeAmbientPrograms();
+    const SkyboxBackground sky{
+        .texture = {3, 1},
+        .sampler = {4, 1},
+        .shader = {15, 1},
+        .fullscreenTriangle = {6, 1}
+    };
+    programs.emplace(
+        sky.shader, ShaderDescription{
+                        .entryPoints = {
+                            {ShaderStage::vertex, "vertexMain"},
+                            {ShaderStage::fragment, "fragmentMain"}
+                        },
+                    }
+    );
+    auto request = shadowRequest({1, 1});
+    request.views.front().drawableSize = {80, 60};
+    request.scene.background = sky;
+    request.boundingBoxes = {
+        .primitive = {4},
+        .shader = {5},
+        .boxes = {{.center = {}, .halfExtents = Vec3f{0.5f}, .color = Vec4f{1}}}
+    };
+    auto settings = testShadowSettings;
+    settings.directionalCascadeSplits = Vec2f{0.25f, 0.5f};
+    const auto path =
+        ForwardRenderPathBuilder{}
+            .useToneMapping({.shader = {2}, .fullscreenTriangle = {3}})
+            .enableShadows(settings)
+            .enableAmbientOcclusion(testOcclusion)
+            .enableHeightFog({.shader = {4}, .density = 0.1f})
+            .build();
+    ASSERT_TRUE(path);
+    const auto frame =
+        (*path)->prepare(request, {.lookupShader = shaderLookup(programs)});
+    ASSERT_TRUE(frame) << frame.error().message();
+    ASSERT_EQ(frame->passes.size(), 8);
+    const auto& cameraDepthAttachment =
+        frame->passes[3].description.depthAttachment;
+    ASSERT_TRUE(cameraDepthAttachment);
+    const auto& depth = *cameraDepthAttachment;
+    const auto* cameraDepthTarget = std::get_if<Depth2D>(&depth.target);
+    ASSERT_NE(cameraDepthTarget, nullptr);
+    EXPECT_EQ(depth.storeOp, StoreOp::store);
+
+    const auto& scene = frame->passes[4];
+    const auto& reads = scene.description.frameDepthReads;
+    ASSERT_EQ(reads.size(), 4);
+    EXPECT_EQ(reads.back().parameterName, "ambientDepthIndex");
+    EXPECT_EQ(reads.back().id, cameraDepthTarget->id);
+    EXPECT_EQ(
+        scene.drawLists.front().draws->groups.front().shader, ambientShadowed
+    );
+    EXPECT_EQ(scene.drawLists.back().draws->groups.front().shader, sky.shader);
+
+    ASSERT_TRUE(scene.description.depthAttachment);
+    const auto* sceneTarget =
+        std::get_if<Depth2D>(&scene.description.depthAttachment->target);
+    ASSERT_NE(sceneTarget, nullptr);
+    const auto sceneDepth = sceneTarget->id;
+    EXPECT_NE(sceneDepth, reads.back().id);
+    for (const auto index : {5u, 7u}) {
+        const auto& depthReads =
+            frame->passes[index].description.frameDepthReads;
+        ASSERT_FALSE(depthReads.empty());
+        EXPECT_EQ(depthReads.front().id, sceneDepth);
+    }
+}
+
+TEST(ForwardAmbientOcclusion, RejectsInvalidSettingsViewAndBindings) {
+    using namespace sl;
+    ForwardRenderPathBuilder builder;
+    builder.enableAmbientOcclusion(testOcclusion);
+    const auto rejectsBuild = [&] {
+        const auto path = builder.build();
+        ASSERT_FALSE(path);
+        EXPECT_EQ(path.error().code(), kc::ErrorCode::invalidArgument);
+    };
+    rejectsBuild();
+
+    builder.useToneMapping({.shader = {2}, .fullscreenTriangle = {3}});
+    auto settings = testOcclusion;
+    settings.radius = 0;
+    builder.enableAmbientOcclusion(settings);
+    rejectsBuild();
+    settings = testOcclusion;
+    settings.strength = 1.1f;
+    builder.enableAmbientOcclusion(settings);
+    rejectsBuild();
+
+    auto programs = makeAmbientPrograms();
+    const auto path = builder.enableAmbientOcclusion(testOcclusion).build();
+    ASSERT_TRUE(path);
+    auto request = shadowRequest({1, 1});
+    request.views.front().drawableSize = {80, 60};
+    const auto rejects = [&] {
+        const auto frame =
+            (*path)->prepare(request, {.lookupShader = shaderLookup(programs)});
+        ASSERT_FALSE(frame);
+        EXPECT_EQ(frame.error().code(), kc::ErrorCode::invalidArgument);
+    };
+    auto& camera = request.views.front().camera;
+    const auto original = camera;
+    camera.reset();
+    rejects();
+    camera = CameraMatrices{};
+    rejects();
+    camera = original;
+    auto& shader = programs.at(ambientLit);
+    shader.resourceTables.front().arrays.front().count = 1;
+    rejects();
+    shader.resourceTables.clear();
+    rejects();
+    shader = makeAmbientPrograms().at(ambientLit);
+    shader.uniforms.pop_back();
+    rejects();
+    shader = makeAmbientPrograms().at(ambientLit);
+    request.scene.drawGroups.front().parameters.clear();
+    rejects();
 }
 
 TEST(ForwardShadows, PacksCascadesPerViewAndPreservesSkippedLightIndices) {

@@ -19,11 +19,7 @@ struct BaseColorParameters {
 };
 ConstantBuffer<BaseColorParameters> baseColor;
 
-struct ViewParameters {
-    float4x4 worldToView;
-    float4x4 viewToClip;
-};
-ConstantBuffer<ViewParameters> view;
+#include "view.slangh"
 
 struct VertexOutput {
     float4 position : SV_Position;

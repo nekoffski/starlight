@@ -78,9 +78,15 @@ StationDemo::StationDemo(Application& app, WindowId windowId, Scene& scene)
     resetView();
 
     m_controls.on<KeyPressedEvent>([this, windowId](const auto& event) {
-        if (event.window == windowId && event.key == Key::r &&
-            not event.repeat) {
+        if (event.window != windowId || event.repeat) {
+            return;
+        }
+        if (event.key == Key::r) {
             resetView();
+        } else if (event.key == Key::o) {
+            const bool enable = m_drawOptions.path == m_withoutOcclusion;
+            m_drawOptions.path = enable ? m_withOcclusion : m_withoutOcclusion;
+            log::info("SSAO {}", enable ? "enabled" : "disabled");
         }
     });
     m_controls.on<MouseWheelEvent>([this, windowId](const auto& event) {
@@ -90,7 +96,8 @@ StationDemo::StationDemo(Application& app, WindowId windowId, Scene& scene)
     });
     log::info(
         "Two-finger swipe or right-drag to look around. "
-        "WASD moves, Q/E lowers or raises. R resets the view. Escape exits."
+        "WASD moves, Q/E lowers or raises. R resets the view. "
+        "O toggles SSAO (starts enabled). Escape exits."
     );
 }
 
@@ -168,6 +175,22 @@ Result<void> StationDemo::setupRenderPath(
     if (not depth) {
         return Error::unexpected(depth.error());
     }
+    const auto ambientDepth =
+        assets.loadShader("shaders/ambient_depth.metallib");
+    if (not ambientDepth) {
+        return Error::unexpected(ambientDepth.error());
+    }
+    const auto ambientMaterial =
+        assets.loadShader("shaders/metallic_roughness_ao.metallib");
+    if (not ambientMaterial) {
+        return Error::unexpected(ambientMaterial.error());
+    }
+    const auto ambientShadowed =
+        assets.loadShader("shaders/metallic_roughness_shadowed_ao.metallib");
+    if (not ambientShadowed) {
+        return Error::unexpected(ambientShadowed.error());
+    }
+
     if (auto ready = assets.waitForPending(); not ready) {
         return ready;
     }
@@ -201,6 +224,18 @@ Result<void> StationDemo::setupRenderPath(
     if (not depthHandle) {
         return Error::unexpected(depthHandle.error());
     }
+    const auto ambientDepthHandle = ambientDepth->handle();
+    if (not ambientDepthHandle) {
+        return Error::unexpected(ambientDepthHandle.error());
+    }
+    const auto ambientMaterialHandle = ambientMaterial->handle();
+    if (not ambientMaterialHandle) {
+        return Error::unexpected(ambientMaterialHandle.error());
+    }
+    const auto ambientShadowedHandle = ambientShadowed->handle();
+    if (not ambientShadowedHandle) {
+        return Error::unexpected(ambientShadowedHandle.error());
+    }
 
     const ToneMappingSettings settings{
         .shader = *toneMappingHandle,
@@ -229,15 +264,30 @@ Result<void> StationDemo::setupRenderPath(
         .filterDirectionalShadows = true,
         .directionalCascadeSplits = Vec2f{0.18f, 0.45f},
     };
+
     ForwardRenderPathBuilder builder;
     builder.useToneMapping(settings)
         .enableShadows(shadows)
         .enableHeightFog(fog)
         .enableBloom(bloom);
-    auto path = builder.build();
-    if (not path) {
-        return Error::unexpected(path.error());
+    const auto withoutOcclusion = builder.build();
+    if (not withoutOcclusion) {
+        return Error::unexpected(withoutOcclusion.error());
     }
+    const AmbientOcclusionSettings occlusion{
+        .depthShader = *ambientDepthHandle,
+        .receivers =
+            {{*materialHandle, *ambientMaterialHandle},
+             {*shadowedHandle, *ambientShadowedHandle}},
+        .radius = 0.5f,
+        .strength = 0.65f,
+    };
+    const auto withOcclusion =
+        builder.enableAmbientOcclusion(occlusion).build();
+    if (not withOcclusion) {
+        return Error::unexpected(withOcclusion.error());
+    }
+
     m_toneMappingShader = *toneMapping;
     m_heightFogShader = *heightFog;
     m_bloomExtractShader = *bloomExtract;
@@ -245,7 +295,12 @@ Result<void> StationDemo::setupRenderPath(
     m_materialShader = *material;
     m_shadowedShader = *shadowed;
     m_rigidDepthShader = *depth;
-    m_drawOptions.path = std::move(*path);
+    m_ambientDepthShader = *ambientDepth;
+    m_ambientMaterialShader = *ambientMaterial;
+    m_ambientShadowedShader = *ambientShadowed;
+    m_withoutOcclusion = *withoutOcclusion;
+    m_withOcclusion = *withOcclusion;
+    m_drawOptions.path = m_withOcclusion;
     return {};
 }
 

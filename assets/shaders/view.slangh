@@ -1,0 +1,5 @@
+struct ViewParameters {
+    float4x4 worldToView;
+    float4x4 viewToClip;
+};
+ConstantBuffer<ViewParameters> view;

@@ -1,0 +1,9 @@
+#pragma once
+
+#include "../sampled_depth.slangh"
+
+struct SceneDepthResources {
+    // Capacity matches renderer/core/Texture.hh.
+    [SampledDepth] DepthTexture2D textures[64];
+};
+ParameterBlock<SceneDepthResources> sceneDepthResources;

@@ -3,6 +3,10 @@
 #include "forward_lighting.slangh"
 #include "forward_point_light.slangh"
 
+#ifdef AMBIENT_OCCLUSION
+#include "ambient_occlusion.slangh"
+#endif
+
 struct MetallicRoughnessParameters {
     float perceptualRoughness;
     float metallic;
@@ -251,5 +255,10 @@ float3 shadeMetallicRoughness(
         color * (1.0 - saturate(metallic))
     );
     float3 indirectSpecular = evaluateSpecularEnvironment(normal, toView, color, roughness, metallic);
+#ifdef AMBIENT_OCCLUSION
+    float visibility = ambientVisibility(input);
+    indirectDiffuse *= visibility;
+    indirectSpecular *= lerp(1.0, visibility, saturate(roughness));
+#endif
     return direct + indirectDiffuse + indirectSpecular + emission;
 }

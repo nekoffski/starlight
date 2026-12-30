@@ -9,6 +9,8 @@ struct CameraMatrices {
     Mat4f viewToClip{1.0f};
 
     Mat4f worldToClip() const { return viewToClip * worldToView; }
+
+    bool hasFinitePerspective() const;
 };
 
 }  // namespace sl

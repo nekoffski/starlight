@@ -1,5 +1,7 @@
 #pragma once
 
+#include <memory>
+
 #include "starlight/app/Application.hh"
 #include "starlight/asset/Model.hh"
 #include "starlight/asset/Shader.hh"
@@ -47,6 +49,12 @@ class StationDemo {
     ShaderRef m_materialShader;
     ShaderRef m_shadowedShader;
     ShaderRef m_rigidDepthShader;
+    ShaderRef m_ambientDepthShader;
+    ShaderRef m_ambientMaterialShader;
+    ShaderRef m_ambientShadowedShader;
+
+    std::shared_ptr<const RenderPath> m_withOcclusion;
+    std::shared_ptr<const RenderPath> m_withoutOcclusion;
     DrawOptions m_drawOptions;
 };
 

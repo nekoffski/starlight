@@ -1,13 +1,8 @@
-#include "../sampled_depth.slangh"
+#include "scene_depth.slangh"
 #include "shadow_depth_index.slangh"
 struct DirectionalShadowViews { float4x4 matrices[64]; };
 ConstantBuffer<DirectionalShadowViews> directionalShadowViews;
 
-struct ShadowResources {
-    // Capacity matches renderer/core/Texture.hh.
-    [SampledDepth] DepthTexture2D textures[64];
-};
-ParameterBlock<ShadowResources> shadowResources;
 
 struct DirectionalShadowDepths { ShadowDepthIndex maps[64]; };
 ConstantBuffer<DirectionalShadowDepths> directionalShadowDepths;
@@ -46,14 +41,14 @@ float mapVisibility(float3 worldPosition, float3 worldDx, float3 worldDy, uint i
 
     uint textureIndex = shadowDepth.textureIndex;
     uint2 dimensions;
-    shadowResources.textures[textureIndex].GetDimensions(dimensions.x, dimensions.y);
+    sceneDepthResources.textures[textureIndex].GetDimensions(dimensions.x, dimensions.y);
     float2 position = uv * dimensions;
     int2 last = int2(dimensions) - 1;
     int2 center = min(int2(position), last);
     static const float depthBias = 0.001;
     float receiverDepth = ndc.z - depthBias;
     if (!filtered) {
-        float storedDepth = shadowResources.textures[textureIndex].Load(int3(center, 0));
+        float storedDepth = sceneDepthResources.textures[textureIndex].Load(int3(center, 0));
         return receiverDepth <= storedDepth ? 1.0 : 0.0;
     }
 
@@ -74,7 +69,7 @@ float mapVisibility(float3 worldPosition, float3 worldDx, float3 worldDy, uint i
         [unroll]
         for (int x = 0; x < 3; ++x) {
             int2 texel = clamp(center + int2(x, y) - 1, int2(0), last);
-            float depth = shadowResources.textures[textureIndex].Load(int3(texel, 0));
+            float depth = sceneDepthResources.textures[textureIndex].Load(int3(texel, 0));
             float2 delta = float2(texel - center) - offset;
             float reference = receiverDepth + dot(delta, depthPerTexel);
             visibility += reference <= depth ? weightsX[x] * weightsY[y] : 0.0;

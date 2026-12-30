@@ -67,7 +67,47 @@ struct SceneViewInputs {
     std::span<const ShaderParameterBlock> lightParameters;
     const RenderBackground& background;
     const RenderPath::ShaderLookup& lookupShader;
+    const AmbientOcclusionSettings* occlusion;
 };
+
+Result<void> appendAmbientDepth(
+    FramePlan& frame, PassPlan& scene, const RenderView& view,
+    const SceneViewInputs& inputs
+) {
+    auto& opaque = scene.drawLists.front();
+    auto prepared = AmbientOcclusion::prepare({
+        .draws = *opaque.draws,
+        .camera = view.camera,
+        .size = view.drawableSize,
+        .lookupShader = inputs.lookupShader,
+        .settings = *inputs.occlusion,
+    });
+    if (not prepared) {
+        return Error::unexpected(prepared.error());
+    }
+    if (not prepared->depth) {
+        return {};
+    }
+
+    const FrameDepthId depth{frame.depthTextures.size()};
+    const auto size = view.drawableSize;
+    frame.depthTextures.push_back({.width = size.x, .height = size.y});
+    frame.passes.push_back({
+        .description =
+            {
+                .label = "Ambient Depth Pass",
+                .depthAttachment = PassDepth{.target = Depth2D{depth}},
+            },
+        .parameters = {ShaderParameterBlock::fromValue("view", *view.camera)},
+        .drawLists = {
+            {.draws = std::move(prepared->depth), .depth = opaque.depth}
+        },
+    });
+    opaque.draws = std::move(prepared->receivers);
+    scene.description.frameDepthReads.push_back({depth, "ambientDepthIndex"});
+    scene.parameters.push_back(std::move(prepared->parameters));
+    return {};
+}
 
 Result<FramePlan> appendScenePass(
     FramePlan&& frame, RenderView&& view, ForwardViewLighting&& lighting,
@@ -82,6 +122,13 @@ Result<FramePlan> appendScenePass(
     );
     if (not pass) {
         return Error::unexpected(pass.error());
+    }
+
+    if (inputs.occlusion && inputs.occlusion->strength > 0) {
+        const auto result = appendAmbientDepth(frame, *pass, view, inputs);
+        if (not result) {
+            return Error::unexpected(result.error());
+        }
     }
 
     const auto* skybox = std::get_if<SkyboxBackground>(&inputs.background);
@@ -301,6 +348,7 @@ Result<FramePlan> ForwardRenderPath::prepare(
         .lightParameters = lighting->parameters,
         .background = background,
         .lookupShader = lookupShader,
+        .occlusion = m_ambientOcclusion ? &*m_ambientOcclusion : nullptr,
     };
 
     const bool showBoxes = not request.boundingBoxes.boxes.empty();
@@ -394,6 +442,18 @@ ForwardRenderPathBuilder& ForwardRenderPathBuilder::disableBloom() {
     return *this;
 }
 
+ForwardRenderPathBuilder& ForwardRenderPathBuilder::enableAmbientOcclusion(
+    const AmbientOcclusionSettings& settings
+) {
+    m_path.m_ambientOcclusion = settings;
+    return *this;
+}
+
+ForwardRenderPathBuilder& ForwardRenderPathBuilder::disableAmbientOcclusion() {
+    m_path.m_ambientOcclusion.reset();
+    return *this;
+}
+
 ForwardRenderPathBuilder& ForwardRenderPathBuilder::enableHeightFog(
     const HeightFogSettings& settings
 ) {
@@ -417,6 +477,17 @@ ForwardRenderPathBuilder::build() const {
             );
         }
         if (const auto r = Bloom::validateStrength(bloom->strength); not r) {
+            return Error::unexpected(r.error());
+        }
+    }
+    if (m_path.m_ambientOcclusion) {
+        if (not output) {
+            return Error::unexpected(
+                kc::ErrorCode::invalidArgument,
+                "Ambient occlusion requires tone mapping"
+            );
+        }
+        if (const auto r = m_path.m_ambientOcclusion->validate(); not r) {
             return Error::unexpected(r.error());
         }
     }

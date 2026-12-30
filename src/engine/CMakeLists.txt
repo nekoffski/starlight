@@ -37,6 +37,8 @@ add_library(starlight STATIC
     "starlight/geometry/IndexedPositions.cpp"
     "starlight/geometry/ProceduralGeometry.cpp"
     "starlight/geometry/Vertex.cpp"
+    # -- math
+    "starlight/math/CameraMatrices.cpp"
     # -- renderer
     "starlight/renderer/core/Texture.cpp"
     "starlight/renderer/core/Depth.cpp"
@@ -64,6 +66,7 @@ add_library(starlight STATIC
     "starlight/renderer/lighting/DirectionalShadowProjection.cpp"
     "starlight/renderer/lighting/PointShadowProjection.cpp"
     "starlight/renderer/lighting/ForwardLightingParameters.cpp"
+    "starlight/renderer/lighting/AmbientOcclusion.cpp"
     "starlight/renderer/lighting/ForwardLighting.cpp"
     "starlight/renderer/lighting/DirectionalLight.cpp"
     "starlight/renderer/lighting/PointLight.cpp"

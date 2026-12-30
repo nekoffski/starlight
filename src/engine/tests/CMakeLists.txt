@@ -96,6 +96,7 @@ if (APPLE)
     )
 
     add_starlight_test(starlight-metal-texture-tests
+        "renderer/MetalAmbientOcclusion.test.cpp"
         "renderer/MetalBloom.test.cpp"
         "renderer/MetalColorCube.test.cpp"
         "renderer/MetalFrameColor.test.cpp"
@@ -105,6 +106,11 @@ if (APPLE)
         "renderer/MetallicRoughness.test.cpp"
     )
     target_compile_definitions(starlight-metal-texture-tests PRIVATE
+        STARLIGHT_AMBIENT_DEPTH_SHADER="${PROJECT_SOURCE_DIR}/assets/shaders/ambient_depth.metallib"
+        STARLIGHT_METALLIC_ROUGHNESS_AO_SHADER="${PROJECT_SOURCE_DIR}/assets/shaders/metallic_roughness_ao.metallib"
+        STARLIGHT_METALLIC_ROUGHNESS_SHADOWED_SHADER="${PROJECT_SOURCE_DIR}/assets/shaders/metallic_roughness_shadowed.metallib"
+        STARLIGHT_METALLIC_ROUGHNESS_SHADOWED_AO_SHADER="${PROJECT_SOURCE_DIR}/assets/shaders/metallic_roughness_shadowed_ao.metallib"
+        STARLIGHT_SHADOW_CASTER_SHADER="${PROJECT_SOURCE_DIR}/assets/shaders/shadow_caster.metallib"
         STARLIGHT_BLOOM_EXTRACT_SHADER="${PROJECT_SOURCE_DIR}/assets/shaders/postprocess/bloom_extract.metallib"
         STARLIGHT_BLOOM_BLUR_SHADER="${PROJECT_SOURCE_DIR}/assets/shaders/postprocess/bloom_blur.metallib"
         STARLIGHT_HEIGHT_FOG_SHADER="${PROJECT_SOURCE_DIR}/assets/shaders/postprocess/height_fog.metallib"
